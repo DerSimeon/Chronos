@@ -6,9 +6,8 @@ export function errorMessage(e: unknown): string {
 
 export function formatDate(d: string | Date | null | undefined) {
   if (!d) return '—'
-  const t = new Date(d)
-  const z = (n: number) => String(n).padStart(2, '0')
-  return `${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())} ${z(t.getHours())}:${z(t.getMinutes())}:${z(t.getSeconds())}`
+  // sv-SE formats as "2026-12-03 23:24:20"; the zone is the browser's, also during SSR (plugins/timezone.ts).
+  return new Date(d).toLocaleString('sv-SE', { timeZone: tryUseNuxtApp()?.$displayTz as string | undefined, hour12: false })
 }
 
 /** "3m ago", "2h ago", "4d ago"; future times as "in 3m" (for titles and compact columns). */

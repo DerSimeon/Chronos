@@ -21,6 +21,8 @@ services:
       CHRONOS_ADMIN_DISCORD_ID: ${CHRONOS_ADMIN_DISCORD_ID:-}
       CHRONOS_AUTH_METHODS: ${CHRONOS_AUTH_METHODS:-password}
       CHRONOS_PUBLIC_URL: ${CHRONOS_PUBLIC_URL:-http://localhost:3000}
+      # true only behind a reverse proxy that sets X-Forwarded-For (login rate limit + audit IPs)
+      CHRONOS_TRUST_PROXY: ${CHRONOS_TRUST_PROXY:-false}
       NUXT_OAUTH_DISCORD_CLIENT_ID: ${NUXT_OAUTH_DISCORD_CLIENT_ID:-}
       NUXT_OAUTH_DISCORD_CLIENT_SECRET: ${NUXT_OAUTH_DISCORD_CLIENT_SECRET:-}
       # SFTP inside the container; empty = off. Use 0.0.0.0:2022 here and pick the host side below.

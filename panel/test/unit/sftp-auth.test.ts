@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createLoginLimiter, parseSftpUsername, sftpAccess, toRel } from '../../server/utils/sftp-auth'
+import { createLoginLimiter } from '../../server/utils/login-limit'
+import { parseSftpUsername, sftpAccess, toRel } from '../../server/utils/sftp-auth'
 import { ROLE_SCOPES, type Scope } from '../../shared/utils/scopes'
 
 describe('parseSftpUsername', () => {
@@ -51,5 +52,15 @@ describe('createLoginLimiter', () => {
     expect(l.blocked('other')).toBe(false)
     t = 1001
     expect(l.blocked('ip')).toBe(false)
+  })
+  it('reports Retry-After from the oldest failure and resets on success', () => {
+    let t = 0
+    const l = createLoginLimiter(2, 10_000, () => t)
+    l.fail('u')
+    t = 4000
+    l.fail('u')
+    expect(l.retryAfter('u')).toBe(6)
+    l.reset('u')
+    expect(l.blocked('u')).toBe(false)
   })
 })

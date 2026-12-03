@@ -6,7 +6,8 @@ export default defineNuxtConfig({
   // Flight Deck is dark only: no color-mode module, `dark` pinned on <html> so dark: variants apply.
   ui: { colorMode: false },
   compatibilityDate: '2026-06-30',
-  nitro: { preset: 'bun' },
+  // node-server, run by Bun: the bun preset buffers every request body in memory and drops the client IP.
+  nitro: { preset: 'node-server' },
   eslint: {
     config: { stylistic: { commaDangle: 'never', braceStyle: '1tbs' } }
   },

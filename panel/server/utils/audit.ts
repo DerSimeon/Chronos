@@ -23,7 +23,7 @@ export async function audit(event: H3Event | null, e: AuditInput) {
       result: e.result ?? 'ok',
       resourceType: e.resourceType,
       resourceId: e.resourceId,
-      ip: event ? getRequestIP(event) : e.ip,
+      ip: event ? clientIp(event) : e.ip,
       detail: e.detail as object | undefined
     }
   })

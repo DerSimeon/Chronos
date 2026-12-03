@@ -63,21 +63,6 @@ export async function sftpLogin(login: string, password: string): Promise<SftpSe
   return access ? { stack, access, actor: { type: 'user', id: user.id, name: user.username } } : null
 }
 
-/**
- * Failed logins per IP: after `max` failures in `windowMs`, further attempts are refused without
- * checking. ponytail: in-memory, per process; fine for one panel process.
- */
-export function createLoginLimiter(max = 10, windowMs = 10 * 60_000, now = () => Date.now()) {
-  const fails = new Map<string, number[]>()
-  const recent = (ip: string) => (fails.get(ip) ?? []).filter(t => now() - t < windowMs)
-  return {
-    blocked: (ip: string) => recent(ip).length >= max,
-    fail(ip: string) {
-      fails.set(ip, [...recent(ip), now()])
-    }
-  }
-}
-
 /** Maps SFTP paths (absolute, "/" = the stack's volumes/) to the driver's relative paths. `..` stops at "/". */
 export function toRel(p: string) {
   return path.posix.resolve('/', p.replace(/\\/g, '/')).slice(1)

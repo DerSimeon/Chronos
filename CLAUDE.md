@@ -13,7 +13,7 @@ Self-hosted panel for game servers and Docker Compose stacks. Plan: `docs/PLAN.m
 - `bun run dev`: Nuxt dev server on Bun (copy `.env.example` to `.env` first)
 - New migration (agents: `prisma migrate dev` is interactive-only): `mkdir prisma/migrations/<UTC yyyymmddHHMMSS>_<name>` then `bunx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script -o <dir>/migration.sql`, review, `bunx prisma migrate deploy && bunx prisma generate`. Never edit applied migrations
 - `bun run recover [username]`: break-glass one-time login link (prod: `docker compose exec chronos bun scripts/recover.ts [username]`)
-- `bun run typecheck`, `bun run lint`, `bun run test`: must all pass
+- `bun run typecheck`, `bun run lint`, `bun run test`: must all pass. API smoke against a running panel: `CHRONOS_SMOKE_URL=http://localhost:3000 CHRONOS_SMOKE_PASSWORD=... bunx vitest run test/int`
 - Prod: `cd deploy && docker compose up -d --build`
 
 ## Structure (panel/)
@@ -28,6 +28,8 @@ Self-hosted panel for game servers and Docker Compose stacks. Plan: `docs/PLAN.m
 - Every endpoint calls `requireScope` (or `requirePrincipal` / `requireSessionUser`). Every mutation calls `audit(...)`.
 - Login methods come from `authMethods()` only. Start sessions with `startSession()` (it audits). Never add a login path that bypasses `CHRONOS_AUTH_METHODS` except the recovery code.
 - `nuxt-auth-utils` callbacks are typed with `nuxt/server`'s `RequestEvent`; cast to h3's `H3Event` once at the top (see `server/routes/auth/discord.get.ts`).
+- Login paths call `assertLoginAllowed` before checking credentials and `loginFailed` on failure (`server/utils/login-limit.ts`); client IPs come from `clientIp(event)`. `test/unit/security.test.ts` fails if a handler skips its access check or a mutation skips `audit`.
+- Pages get a nonce CSP (`server/plugins/security-headers.ts`): no inline `<script>` outside what Nuxt renders, no third-party script/connect origins.
 - Errors: `throw createError({ statusCode, statusMessage, data: { code } })`. Never leak stack traces or secrets.
 - Zod: `import * as z from 'zod'` (the named `{ z }` import breaks under Bun's Vite SSR).
 - All user file access goes through `useNode().files` (root = the stack's `volumes/`, `pathGuard` in `server/node/local/files.ts`); wrap calls in `fileOp()` so escapes are audited and fs errors map to HTTP. Serve user files only as attachments (`application/octet-stream`, `nosniff`). Every compose save goes through `validateCompose` (raw YAML lint, then `docker compose config`, then normalized lint) unless `stack.unsafe`.

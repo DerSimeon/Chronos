@@ -10,16 +10,19 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 403, statusMessage: 'Password login is disabled', data: { code: 'method_disabled' } })
   }
   const { username, password } = await readValidatedBody(event, body.parse)
+  await assertLoginAllowed(event, username)
   const user = await usePrisma().user.findUnique({ where: { username } })
 
   dummyHash ??= hashPassword('dummy-password-for-timing')
   const ok = await verifyPassword(user?.passwordHash ?? await dummyHash, password)
 
   if (!user || !user.passwordHash || !ok || user.disabledAt) {
+    loginFailed(event, username)
     await audit(event, { action: 'auth.login', result: 'denied', actor: { type: 'anonymous', name: username }, detail: { method: 'password' } })
     throw createError({ statusCode: 401, statusMessage: 'Invalid username or password', data: { code: 'invalid_credentials' } })
   }
 
+  loginSucceeded(username)
   await startSession(event, user, 'password')
   return { ok: true }
 })
