@@ -242,3 +242,13 @@ model JobRun {
 
   @@index([stackId, startedAt])
 }
+
+/// Failed sign-ins for the login rate limit (server/utils/login-limit.ts). Rows past the 10 min window are pruned.
+model LoginFailure {
+  id  BigInt   @id @default(autoincrement())
+  key String
+  at  DateTime @default(now())
+
+  @@index([key, at])
+  @@index([at])
+}

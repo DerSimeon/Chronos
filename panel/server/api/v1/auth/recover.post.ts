@@ -15,7 +15,7 @@ export default defineEventHandler(async (event) => {
     : { count: 0 }
 
   if (!rc || claimed.count !== 1 || rc.user.disabledAt) {
-    loginFailed(event)
+    await loginFailed(event)
     await audit(event, { action: 'auth.recover', result: 'denied', actor: { type: 'anonymous', name: rc?.user.username } })
     throw createError({ statusCode: 401, statusMessage: 'Recovery code is invalid, expired or already used', data: { code: 'invalid_recovery_code' } })
   }

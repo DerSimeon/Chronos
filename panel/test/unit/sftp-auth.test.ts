@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createLoginLimiter } from '../../server/utils/login-limit'
+import { createLoginLimiter, memoryStore } from '../../server/utils/login-limit'
 import { parseSftpUsername, sftpAccess, toRel } from '../../server/utils/sftp-auth'
 import { ROLE_SCOPES, type Scope } from '../../shared/utils/scopes'
 
@@ -44,23 +44,23 @@ describe('toRel', () => {
 })
 
 describe('createLoginLimiter', () => {
-  it('blocks after max failures and forgets after the window', () => {
+  it('blocks after max failures and forgets after the window', async () => {
     let t = 0
-    const l = createLoginLimiter(3, 1000, () => t)
-    for (let i = 0; i < 3; i++) l.fail('ip')
-    expect(l.blocked('ip')).toBe(true)
-    expect(l.blocked('other')).toBe(false)
+    const l = createLoginLimiter(3, 1000, memoryStore(), () => t)
+    for (let i = 0; i < 3; i++) await l.fail('ip')
+    expect(await l.blocked('ip')).toBe(true)
+    expect(await l.blocked('other')).toBe(false)
     t = 1001
-    expect(l.blocked('ip')).toBe(false)
+    expect(await l.blocked('ip')).toBe(false)
   })
-  it('reports Retry-After from the oldest failure and resets on success', () => {
+  it('reports Retry-After from the oldest failure and resets on success', async () => {
     let t = 0
-    const l = createLoginLimiter(2, 10_000, () => t)
-    l.fail('u')
+    const l = createLoginLimiter(2, 10_000, memoryStore(), () => t)
+    await l.fail('u')
     t = 4000
-    l.fail('u')
-    expect(l.retryAfter('u')).toBe(6)
-    l.reset('u')
-    expect(l.blocked('u')).toBe(false)
+    await l.fail('u')
+    expect(await l.retryAfter('u')).toBe(6)
+    await l.reset('u')
+    expect(await l.blocked('u')).toBe(false)
   })
 })

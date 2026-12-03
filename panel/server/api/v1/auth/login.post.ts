@@ -17,12 +17,12 @@ export default defineEventHandler(async (event) => {
   const ok = await verifyPassword(user?.passwordHash ?? await dummyHash, password)
 
   if (!user || !user.passwordHash || !ok || user.disabledAt) {
-    loginFailed(event, username)
+    await loginFailed(event, username)
     await audit(event, { action: 'auth.login', result: 'denied', actor: { type: 'anonymous', name: username }, detail: { method: 'password' } })
     throw createError({ statusCode: 401, statusMessage: 'Invalid username or password', data: { code: 'invalid_credentials' } })
   }
 
-  loginSucceeded(username)
+  await loginSucceeded(username)
   await startSession(event, user, 'password')
   return { ok: true }
 })

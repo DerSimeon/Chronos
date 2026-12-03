@@ -38,13 +38,13 @@ function onConnection(conn: Connection, ip: string) {
 
   conn.on('authentication', async (ctx) => {
     if (ctx.method !== 'password') return ctx.reject(['password'])
-    if (limiter.blocked(ip) || ++tries > MAX_AUTH_TRIES) {
+    if (await limiter.blocked(`sftp:${ip}`) || ++tries > MAX_AUTH_TRIES) {
       ctx.reject()
       return conn.end()
     }
     const s = await sftpLogin(ctx.username, ctx.password).catch(() => null)
     if (!s) {
-      limiter.fail(ip)
+      await limiter.fail(`sftp:${ip}`)
       await audit(null, { action: 'auth.login', result: 'denied', ip, actor: { type: 'anonymous', name: ctx.username }, detail: { method: 'sftp' } })
       return ctx.reject(['password'])
     }

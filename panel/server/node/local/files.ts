@@ -1,9 +1,8 @@
-import { createReadStream, createWriteStream } from 'node:fs'
-import { lstat, mkdir, open, readdir, realpath, rename, rm } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { isInside } from '../../utils/compose-lint'
 import { PathDenied, type FileEntry, type FileHandle } from '../driver'
 import { stackDir } from './compose'
 
@@ -15,110 +14,195 @@ export function filesRoot(slug: string) {
   return path.join(stackDir(slug), 'volumes')
 }
 
+const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL } = constants
+// Not defined on Windows; the fallback below checks with lstat instead.
+const O_NOFOLLOW = constants.O_NOFOLLOW ?? 0
+const O_DIRECTORY = constants.O_DIRECTORY ?? 0
 /**
- * Resolves a user path inside root, or throws PathDenied. Rejects absolute paths, drive letters, NUL,
- * `..` escapes, and symlinks (anywhere in the path) that resolve outside root.
- * followFinal=false checks only the parent, so a symlink itself can be listed, renamed or deleted.
- * ponytail: check-then-use, a container racing to swap a checked dir for a symlink can win; writes go
- * through rename (replaces links, never follows them) to narrow it. Openat/O_NOFOLLOW per component if needed.
+ * Linux: /proc/self/fd/<fd> is the open directory itself, so `${PROC}/<fd>/<name>` resolves <name>
+ * relative to that directory, like openat(2). Node has no openat; this gives the same guarantee.
  */
-export async function pathGuard(root: string, rel: string, followFinal = true) {
+const PROC = process.platform === 'linux' ? '/proc/self/fd' : null
+
+/**
+ * Lexical check of a user path: relative, no NUL, no drive letter, no `..` escape. Returns its components.
+ * A leading `..foo` is a legal name but denied on the safe side.
+ */
+export function pathParts(rel: string): string[] {
   const p = rel.replace(/\\/g, '/')
   if (p.includes('\0') || path.posix.isAbsolute(p) || /^[a-z]:/i.test(p)) throw new PathDenied(rel)
-  const target = path.resolve(root, p)
-  if (!isInside(root, target)) throw new PathDenied(rel)
+  const norm = path.posix.normalize(p)
+  if (norm.startsWith('..')) throw new PathDenied(rel)
+  return norm.split('/').filter(s => s && s !== '.')
+}
 
-  const realRoot = await realpath(root)
-  let probe = followFinal || target === path.resolve(root) ? target : path.dirname(target)
-  for (;;) {
-    try {
-      if (!isInside(realRoot, await realpath(probe))) throw new PathDenied(rel)
-      break
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
-      // Missing (or dangling link): check the nearest existing ancestor instead.
-      const st = await lstat(probe).catch(() => null)
-      if (st?.isSymbolicLink()) throw new PathDenied(rel)
-      probe = path.dirname(probe)
-    }
+interface Dir {
+  /** Path that names the directory itself. */
+  self: string
+  /** Path that names <name> inside the directory (never re-resolves the directory's own path). */
+  at: (name: string) => string
+  close: () => Promise<void>
+}
+
+const code = (e: unknown) => (e as NodeJS.ErrnoException).code
+
+/** Opens a directory without following a symlink at `p`; a symlink there is PathDenied. */
+async function openDir(p: string, rel: string): Promise<Dir> {
+  if (!PROC) {
+    // ponytail: dev fallback (Windows), check-then-use; production runs on Linux and takes the branch below.
+    const st = await lstat(p)
+    if (st.isSymbolicLink()) throw new PathDenied(rel)
+    if (!st.isDirectory()) throw Object.assign(new Error('Not a directory'), { code: 'ENOTDIR' })
+    return { self: p, at: n => path.join(p, n), close: async () => {} }
   }
-  return target
+  try {
+    const fh = await open(p, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    const self = `${PROC}/${fh.fd}`
+    return { self, at: n => `${self}/${n}`, close: () => fh.close() }
+  } catch (e) {
+    if (code(e) === 'ELOOP' || (code(e) === 'ENOTDIR' && (await lstat(p)).isSymbolicLink())) throw new PathDenied(rel)
+    throw e
+  }
 }
 
-async function guard(slug: string, rel: string, followFinal = true) {
-  const root = filesRoot(slug)
+/** Walks `parts` from root one directory at a time, each step relative to the last (create: mkdir missing ones). */
+async function walk(root: string, parts: string[], rel: string, create = false): Promise<Dir> {
   await mkdir(root, { recursive: true })
-  return pathGuard(root, rel, followFinal)
+  let dir = await openDir(root, rel)
+  try {
+    for (const part of parts) {
+      if (create) {
+        await mkdir(dir.at(part)).catch((e) => {
+          if (code(e) !== 'EEXIST') throw e
+        })
+      }
+      const next = await openDir(dir.at(part), rel)
+      await dir.close()
+      dir = next
+    }
+    return dir
+  } catch (e) {
+    await dir.close()
+    throw e
+  }
 }
 
+/** Runs fn on the directory `rel` names. */
+async function inDir<T>(slug: string, rel: string, fn: (dir: Dir) => Promise<T>, create = false) {
+  const dir = await walk(filesRoot(slug), pathParts(rel), rel, create)
+  try {
+    return await fn(dir)
+  } finally {
+    await dir.close()
+  }
+}
+
+/** Runs fn on the parent of `rel` and its last component. The root itself is not an entry. */
+async function inParent<T>(slug: string, rel: string, fn: (dir: Dir, name: string) => Promise<T>, create = false) {
+  const parts = pathParts(rel)
+  const name = parts.pop()
+  if (!name) throw new PathDenied(rel)
+  const dir = await walk(filesRoot(slug), parts, rel, create)
+  try {
+    return await fn(dir, name)
+  } finally {
+    await dir.close()
+  }
+}
+
+/** Opens a file in dir without following a symlink at its name. */
+async function openAt(dir: Dir, name: string, flags: number) {
+  if (!PROC && (await lstat(dir.at(name)).catch(() => null))?.isSymbolicLink()) throw new PathDenied(name)
+  try {
+    return await open(dir.at(name), flags | O_NOFOLLOW)
+  } catch (e) {
+    if (code(e) === 'ELOOP') throw new PathDenied(name)
+    throw e
+  }
+}
+
+const tmpName = (name: string) => `.${name}.chronos-${process.pid}-${Date.now()}`
 const MAX_ENTRIES = 5000
 
 export async function listDir(slug: string, rel: string): Promise<FileEntry[]> {
-  const dir = await guard(slug, rel)
-  const names = (await readdir(dir)).slice(0, MAX_ENTRIES)
-  const entries = await Promise.all(names.map(async (name) => {
-    const st = await lstat(path.join(dir, name)).catch(() => null)
-    if (!st) return null
-    const type = st.isSymbolicLink() ? 'symlink' : st.isDirectory() ? 'dir' : 'file'
-    return { name, type, size: st.size, modifiedAt: st.mtime.toISOString() } as FileEntry
-  }))
-  return entries.filter(e => e !== null).sort((a, b) => Number(b.type === 'dir') - Number(a.type === 'dir') || a.name.localeCompare(b.name))
+  return inDir(slug, rel, async (dir) => {
+    const names = (await readdir(dir.self)).slice(0, MAX_ENTRIES)
+    const entries = await Promise.all(names.map(async (name) => {
+      const st = await lstat(dir.at(name)).catch(() => null)
+      if (!st) return null
+      const type = st.isSymbolicLink() ? 'symlink' : st.isDirectory() ? 'dir' : 'file'
+      return { name, type, size: st.size, modifiedAt: st.mtime.toISOString() } as FileEntry
+    }))
+    return entries.filter(e => e !== null).sort((a, b) => Number(b.type === 'dir') - Number(a.type === 'dir') || a.name.localeCompare(b.name))
+  })
+}
+
+async function openRegular(dir: Dir, name: string) {
+  const fh = await openAt(dir, name, O_RDONLY)
+  const st = await fh.stat()
+  if (!st.isFile()) {
+    await fh.close()
+    throw Object.assign(new Error('Not a file'), { code: 'EISDIR' })
+  }
+  return { fh, size: st.size }
 }
 
 export async function readFile(slug: string, rel: string) {
-  const file = await guard(slug, rel)
-  const st = await lstat(file)
-  if (!st.isFile()) throw Object.assign(new Error('Not a file'), { code: 'EISDIR' })
-  return { size: st.size, stream: createReadStream(file) }
+  const { fh, size } = await inParent(slug, rel, openRegular)
+  return { size, stream: fh.createReadStream() }
 }
 
-/** Streams into a temp file next to the target, then renames over it (atomic, never follows a link at the target). */
+/** Streams into a temp file next to the target, then renames over it (atomic; a link at the target is replaced, never followed). */
 export async function writeFile(slug: string, rel: string, body: ReadableStream<Uint8Array>, maxBytes: number) {
-  const file = await guard(slug, rel, false)
-  await mkdir(path.dirname(file), { recursive: true })
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.chronos-${process.pid}-${Date.now()}`)
-  let bytes = 0
-  const limited = Readable.fromWeb(body as never).on('data', (c: Buffer) => {
-    bytes += c.length
-    if (bytes > maxBytes) limited.destroy(Object.assign(new Error(`File larger than ${maxBytes} bytes`), { code: 'EFBIG' }))
-  })
-  try {
-    await pipeline(limited, createWriteStream(tmp, { flags: 'wx' }))
-    await rename(tmp, file)
-  } catch (e) {
-    await rm(tmp, { force: true })
-    throw e
-  }
-  return bytes
+  return inParent(slug, rel, async (dir, name) => {
+    const tmp = tmpName(name)
+    const fh = await openAt(dir, tmp, O_WRONLY | O_CREAT | O_EXCL)
+    let bytes = 0
+    // Created after the await above: a 'data' listener starts the flow, chunks before pipeline() would be lost.
+    const limited = Readable.fromWeb(body as never).on('data', (c: Buffer) => {
+      bytes += c.length
+      if (bytes > maxBytes) limited.destroy(Object.assign(new Error(`File larger than ${maxBytes} bytes`), { code: 'EFBIG' }))
+    })
+    try {
+      await pipeline(limited, fh.createWriteStream())
+      await rename(dir.at(tmp), dir.at(name))
+    } catch (e) {
+      await rm(dir.at(tmp), { force: true })
+      throw e
+    }
+    return bytes
+  }, true)
 }
 
 export async function makeDir(slug: string, rel: string) {
-  await mkdir(await guard(slug, rel), { recursive: true })
+  await inDir(slug, rel, async () => {}, true)
 }
 
 export async function move(slug: string, from: string, to: string) {
-  const src = await guard(slug, from, false)
-  const dst = await guard(slug, to, false)
-  if (src === filesRoot(slug) || dst === filesRoot(slug)) throw new PathDenied(from)
-  await lstat(dst).then(() => {
-    throw Object.assign(new Error('Target exists'), { code: 'EEXIST' })
-  }, () => {})
-  await rename(src, dst)
+  await inParent(slug, from, (src, srcName) => inParent(slug, to, async (dst, dstName) => {
+    await lstat(dst.at(dstName)).then(() => {
+      throw Object.assign(new Error('Target exists'), { code: 'EEXIST' })
+    }, () => {})
+    await rename(src.at(srcName), dst.at(dstName))
+  }))
 }
 
 export async function remove(slug: string, rel: string) {
-  const target = await guard(slug, rel, false)
-  if (path.resolve(target) === path.resolve(filesRoot(slug))) throw new PathDenied(rel)
-  await lstat(target) // 404 if missing
-  await rm(target, { recursive: true })
+  await inParent(slug, rel, async (dir, name) => {
+    await lstat(dir.at(name)) // 404 if missing
+    // ponytail: rm's own recursion walks by path below this point; a container swapping a subdirectory for a
+    // symlink mid-delete could redirect it. rm never follows links it sees, so the window is that swap only.
+    await rm(dir.at(name), { recursive: true })
+  })
 }
 
 /** One entry without following a final symlink. */
 export async function statPath(slug: string, rel: string): Promise<FileEntry> {
-  const p = await guard(slug, rel, false)
-  const st = await lstat(p)
-  const type = st.isSymbolicLink() ? 'symlink' : st.isDirectory() ? 'dir' : 'file'
-  return { name: path.basename(p), type, size: st.size, modifiedAt: st.mtime.toISOString() }
+  return inParent(slug, rel, async (dir, name) => {
+    const st = await lstat(dir.at(name))
+    const type = st.isSymbolicLink() ? 'symlink' : st.isDirectory() ? 'dir' : 'file'
+    return { name, type, size: st.size, modifiedAt: st.mtime.toISOString() }
+  })
 }
 
 /**
@@ -127,9 +211,7 @@ export async function statPath(slug: string, rel: string): Promise<FileEntry> {
  */
 export async function openFile(slug: string, rel: string, mode: 'r' | 'w', maxBytes: number): Promise<FileHandle> {
   if (mode === 'r') {
-    const file = await guard(slug, rel)
-    if (!(await lstat(file)).isFile()) throw Object.assign(new Error('Not a file'), { code: 'EISDIR' })
-    const fh = await open(file, 'r')
+    const { fh } = await inParent(slug, rel, openRegular)
     return {
       async read(pos, len) {
         const buf = Buffer.alloc(len)
@@ -143,9 +225,16 @@ export async function openFile(slug: string, rel: string, mode: 'r' | 'w', maxBy
       }
     }
   }
-  const file = await guard(slug, rel, false)
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.chronos-${process.pid}-${Date.now()}`)
-  const fh = await open(tmp, 'wx')
+  // Keep the parent open until close, so the final rename lands in the directory that was checked.
+  const parts = pathParts(rel)
+  const name = parts.pop()
+  if (!name) throw new PathDenied(rel)
+  const dir = await walk(filesRoot(slug), parts, rel)
+  const tmp = tmpName(name)
+  const fh = await openAt(dir, tmp, O_WRONLY | O_CREAT | O_EXCL).catch(async (e) => {
+    await dir.close()
+    throw e
+  })
   let size = 0
   return {
     read: () => Promise.reject(Object.assign(new Error('Write-only handle'), { code: 'EBADF' })),
@@ -156,17 +245,19 @@ export async function openFile(slug: string, rel: string, mode: 'r' | 'w', maxBy
     },
     async close(commit = true) {
       await fh.close()
-      if (!commit) {
-        await rm(tmp, { force: true })
-        return 0
-      }
       try {
-        await rename(tmp, file)
-      } catch (e) {
-        await rm(tmp, { force: true })
-        throw e
+        if (!commit) {
+          await rm(dir.at(tmp), { force: true })
+          return 0
+        }
+        await rename(dir.at(tmp), dir.at(name)).catch(async (e) => {
+          await rm(dir.at(tmp), { force: true })
+          throw e
+        })
+        return size
+      } finally {
+        await dir.close()
       }
-      return size
     }
   }
 }
