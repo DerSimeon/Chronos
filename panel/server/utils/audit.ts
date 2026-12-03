@@ -8,6 +8,8 @@ interface AuditInput {
   detail?: Record<string, unknown>
   /** Defaults to the request's principal. */
   actor?: { type: string, id?: string, name?: string }
+  /** For events without a request (SFTP). */
+  ip?: string
 }
 
 export async function audit(event: H3Event | null, e: AuditInput) {
@@ -21,7 +23,7 @@ export async function audit(event: H3Event | null, e: AuditInput) {
       result: e.result ?? 'ok',
       resourceType: e.resourceType,
       resourceId: e.resourceId,
-      ip: event ? getRequestIP(event) : undefined,
+      ip: event ? getRequestIP(event) : e.ip,
       detail: e.detail as object | undefined
     }
   })

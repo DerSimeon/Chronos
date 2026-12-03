@@ -1,10 +1,10 @@
 import { createReadStream, createWriteStream } from 'node:fs'
-import { lstat, mkdir, readdir, realpath, rename, rm } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir, realpath, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { isInside } from '../../utils/compose-lint'
-import { PathDenied, type FileEntry } from '../driver'
+import { PathDenied, type FileEntry, type FileHandle } from '../driver'
 import { stackDir } from './compose'
 
 /**
@@ -111,4 +111,62 @@ export async function remove(slug: string, rel: string) {
   if (path.resolve(target) === path.resolve(filesRoot(slug))) throw new PathDenied(rel)
   await lstat(target) // 404 if missing
   await rm(target, { recursive: true })
+}
+
+/** One entry without following a final symlink. */
+export async function statPath(slug: string, rel: string): Promise<FileEntry> {
+  const p = await guard(slug, rel, false)
+  const st = await lstat(p)
+  const type = st.isSymbolicLink() ? 'symlink' : st.isDirectory() ? 'dir' : 'file'
+  return { name: path.basename(p), type, size: st.size, modifiedAt: st.mtime.toISOString() }
+}
+
+/**
+ * Random-access handle (SFTP). 'w' writes a temp file next to the target and renames it over the
+ * target on close, like writeFile: readers never see half a file and a link at the target is replaced.
+ */
+export async function openFile(slug: string, rel: string, mode: 'r' | 'w', maxBytes: number): Promise<FileHandle> {
+  if (mode === 'r') {
+    const file = await guard(slug, rel)
+    if (!(await lstat(file)).isFile()) throw Object.assign(new Error('Not a file'), { code: 'EISDIR' })
+    const fh = await open(file, 'r')
+    return {
+      async read(pos, len) {
+        const buf = Buffer.alloc(len)
+        const { bytesRead } = await fh.read(buf, 0, len, pos)
+        return buf.subarray(0, bytesRead)
+      },
+      write: () => Promise.reject(Object.assign(new Error('Read-only handle'), { code: 'EBADF' })),
+      async close() {
+        await fh.close()
+        return 0
+      }
+    }
+  }
+  const file = await guard(slug, rel, false)
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.chronos-${process.pid}-${Date.now()}`)
+  const fh = await open(tmp, 'wx')
+  let size = 0
+  return {
+    read: () => Promise.reject(Object.assign(new Error('Write-only handle'), { code: 'EBADF' })),
+    async write(pos, data) {
+      if (pos + data.length > maxBytes) throw Object.assign(new Error(`File larger than ${maxBytes} bytes`), { code: 'EFBIG' })
+      await fh.write(data, 0, data.length, pos)
+      size = Math.max(size, pos + data.length)
+    },
+    async close(commit = true) {
+      await fh.close()
+      if (!commit) {
+        await rm(tmp, { force: true })
+        return 0
+      }
+      try {
+        await rename(tmp, file)
+      } catch (e) {
+        await rm(tmp, { force: true })
+        throw e
+      }
+      return size
+    }
+  }
 }

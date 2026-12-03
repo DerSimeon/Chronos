@@ -98,6 +98,8 @@ model Node {
   kind      String   @default("local")
   url       String?
   tokenHash String?
+  /// SFTP host key (OpenSSH private key), sealed with the master key
+  sftpHostKey String?
   createdAt DateTime @default(now())
 }
 

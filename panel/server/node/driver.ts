@@ -34,7 +34,18 @@ export interface NodeDriver {
     mkdir(slug: string, rel: string): Promise<void>
     move(slug: string, from: string, to: string): Promise<void>
     remove(slug: string, rel: string): Promise<void>
+    /** Like list() for one path; a final symlink is reported, not followed. */
+    stat(slug: string, rel: string): Promise<FileEntry>
+    /** Random-access handle for SFTP. Writes land on close (temp file + rename). */
+    open(slug: string, rel: string, mode: 'r' | 'w', maxBytes: number): Promise<FileHandle>
   }
+}
+
+export interface FileHandle {
+  read(pos: number, len: number): Promise<Buffer>
+  write(pos: number, data: Buffer): Promise<void>
+  /** Returns bytes written. commit=false discards a write handle (aborted upload). */
+  close(commit?: boolean): Promise<number>
 }
 
 export interface FileEntry {

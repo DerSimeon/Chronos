@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest'
+import { createLoginLimiter, parseSftpUsername, sftpAccess, toRel } from '../../server/utils/sftp-auth'
+import { ROLE_SCOPES, type Scope } from '../../shared/utils/scopes'
+
+describe('parseSftpUsername', () => {
+  it.each([
+    ['alice.mc-1', { username: 'alice', slug: 'mc-1' }],
+    ['first.last.survival', { username: 'first.last', slug: 'survival' }],
+    ['alice', null],
+    ['.mc', null],
+    ['alice.', null],
+    ['alice.MC', null],
+    ['alice.mc/..', null]
+  ])('%s', (login, out) => expect(parseSftpUsername(login)).toEqual(out))
+})
+
+describe('sftpAccess', () => {
+  const S = 'stack-1'
+  const c = (scopes: readonly Scope[], o: { disabled?: boolean, resourceIds?: string[] } = {}) =>
+    ({ disabled: !!o.disabled, scopes: new Set(scopes), resourceIds: o.resourceIds ?? [] })
+  it.each([
+    ['no principal', null, null],
+    ['admin', c(ROLE_SCOPES.admin), 'write'],
+    ['operator', c(ROLE_SCOPES.operator), 'write'],
+    ['viewer reads only', c(ROLE_SCOPES.viewer), 'read'],
+    ['disabled user', c(ROLE_SCOPES.admin, { disabled: true }), null],
+    ['token without files scope', c(['stack:read']), null],
+    ['write scope alone is not enough', c(['server:files:write']), null],
+    ['token for this stack', c(['server:files:read', 'server:files:write'], { resourceIds: [S] }), 'write'],
+    ['token for another stack', c(['server:files:read'], { resourceIds: ['other'] }), null]
+  ] as const)('%s', (_n, cand, out) => expect(sftpAccess(cand, S)).toBe(out))
+})
+
+describe('toRel', () => {
+  it.each([
+    ['/', ''],
+    ['.', ''],
+    ['/data/server.properties', 'data/server.properties'],
+    ['data/../../..', ''],
+    ['/../../etc/passwd', 'etc/passwd'],
+    [String.raw`\..\..\x`, 'x']
+  ])('%s', (p, out) => expect(toRel(p)).toBe(out))
+})
+
+describe('createLoginLimiter', () => {
+  it('blocks after max failures and forgets after the window', () => {
+    let t = 0
+    const l = createLoginLimiter(3, 1000, () => t)
+    for (let i = 0; i < 3; i++) l.fail('ip')
+    expect(l.blocked('ip')).toBe(true)
+    expect(l.blocked('other')).toBe(false)
+    t = 1001
+    expect(l.blocked('ip')).toBe(false)
+  })
+})

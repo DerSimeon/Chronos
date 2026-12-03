@@ -23,8 +23,11 @@ services:
       CHRONOS_PUBLIC_URL: ${CHRONOS_PUBLIC_URL:-http://localhost:3000}
       NUXT_OAUTH_DISCORD_CLIENT_ID: ${NUXT_OAUTH_DISCORD_CLIENT_ID:-}
       NUXT_OAUTH_DISCORD_CLIENT_SECRET: ${NUXT_OAUTH_DISCORD_CLIENT_SECRET:-}
+      # SFTP inside the container; empty = off. Use 0.0.0.0:2022 here and pick the host side below.
+      CHRONOS_SFTP_BIND: ${CHRONOS_SFTP_BIND:-}
     ports:
       - ${CHRONOS_BIND:-127.0.0.1:3000}:3000
+      - ${CHRONOS_SFTP_PUBLISH:-127.0.0.1:2022}:2022
     volumes:
       # Same path inside and outside: compose resolves bind paths here, Docker on the host.
       - ${CHRONOS_DATA_ROOT:-/srv/chronos/data}:${CHRONOS_DATA_ROOT:-/srv/chronos/data}
