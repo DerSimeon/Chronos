@@ -1,0 +1,40 @@
+# Chronos
+
+Self-hosted panel for game servers and Docker Compose stacks. Plan: `docs/PLAN.md` (read §1–§4 before starting a milestone; §6 has milestone acceptance criteria).
+
+## Layout
+- `panel/`: Nuxt 4 app (UI + Nitro API), Bun runtime. All app commands run from here.
+- `deploy/`: compose files for production (`docker-compose.yml`) and dev infra (`docker-compose.dev.yml` override).
+- `docs/`: plan and design notes. A future `agent/` folder holds the node agent.
+
+## Commands (in `panel/`)
+- `bun install`: also runs `prisma generate` + `nuxt prepare`
+- `bun run dev:infra`: Postgres on 127.0.0.1:5432 + socket-proxy on 127.0.0.1:12375 (needs `deploy/.env` with `POSTGRES_PASSWORD`)
+- `bun run dev`: Nuxt dev server on Bun (copy `.env.example` to `.env` first)
+- `bun run db:migrate -- --name <name>`: new Prisma migration from `prisma/schema.prisma`. Never edit applied migrations
+- `bun run typecheck`, `bun run lint`, `bun run test`: must all pass
+- Prod: `cd deploy && docker compose up -d --build`
+
+## Structure (panel/)
+- `app/`: Nuxt UI pages/components. Use Nuxt UI components before custom ones. Use `useFetch` / `useRequestFetch` for SSR data (plain `$fetch` during SSR drops the session cookie)
+- `server/api/v1/`: thin handlers: zod parse → `requireScope` → Prisma/service → `audit`
+- `server/node/`: `NodeDriver` + `local/`. **Only place** allowed to import dockerode, `child_process`, `fs` (ESLint enforces)
+- `server/utils/`: auto-imported helpers (`usePrisma`, `requireScope`, `requirePrincipal`, `requireSessionUser`, `audit`, `useNode`)
+- `shared/utils/scopes.ts`: scope + role tables, auto-imported in app and server. Add new scopes only here
+- `prisma/schema.prisma`: data model; client generated to `server/generated/prisma`
+
+## Rules
+- Every endpoint calls `requireScope` (or `requirePrincipal` / `requireSessionUser`). Every mutation calls `audit(...)`.
+- Errors: `throw createError({ statusCode, statusMessage, data: { code } })`. Never leak stack traces or secrets.
+- Zod: `import * as z from 'zod'` (the named `{ z }` import breaks under Bun's Vite SSR).
+- All user paths go through `pathGuard(stackRoot, rel)` (M3). Every compose save/deploy goes through `lintCompose` unless `stack.unsafe` (M1).
+- Secrets: seal before storing, never log or return, never write to disk; pass only as child-process env.
+- Compose project name `chr-<slug>`; never set `container_name`.
+- No new dependency without a one-line reason. Prefer what is installed.
+- TypeScript strict; validate all input with zod.
+
+## Definition of done (per milestone)
+1. The milestone's acceptance criteria in `docs/PLAN.md` §6 are demonstrated (curl/e2e/manual).
+2. `bun run typecheck && bun run lint && bun run test` are green.
+3. Schema changes have a Prisma migration. API changes are reflected in PLAN §4.
+4. Security-relevant code (scopes, tokens, pathGuard, linter, crypto) has table-driven unit tests.

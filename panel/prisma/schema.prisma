@@ -1,0 +1,90 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../server/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  admin
+  operator
+  viewer
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  username     String     @unique
+  passwordHash String
+  role         Role       @default(viewer)
+  authProvider String     @default("local")
+  externalId   String?
+  disabledAt   DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  tokens       ApiToken[]
+  serviceAccountsCreated ServiceAccount[]
+}
+
+model ServiceAccount {
+  id          String     @id @default(uuid()) @db.Uuid
+  name        String     @unique
+  description String     @default("")
+  createdById String?    @db.Uuid
+  createdBy   User?      @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  disabledAt  DateTime?
+  createdAt   DateTime   @default(now())
+  tokens      ApiToken[]
+}
+
+/// Exactly one of userId / serviceAccountId is set (CHECK constraint in migration).
+model ApiToken {
+  id               String          @id @default(uuid()) @db.Uuid
+  name             String
+  /// First chars of the token, for display only.
+  prefix           String
+  /// sha256 hex of the full token.
+  hash             String          @unique
+  scopes           String[]
+  /// empty = all resources the scopes allow.
+  resourceIds      String[]
+  userId           String?         @db.Uuid
+  user             User?           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  serviceAccountId String?         @db.Uuid
+  serviceAccount   ServiceAccount? @relation(fields: [serviceAccountId], references: [id], onDelete: Cascade)
+  expiresAt        DateTime?
+  lastUsedAt       DateTime?
+  revokedAt        DateTime?
+  createdAt        DateTime        @default(now())
+
+  @@index([userId])
+  @@index([serviceAccountId])
+}
+
+model Node {
+  id        String   @id
+  name      String
+  kind      String   @default("local")
+  url       String?
+  tokenHash String?
+  createdAt DateTime @default(now())
+}
+
+model AuditEvent {
+  id           BigInt   @id @default(autoincrement())
+  at           DateTime @default(now())
+  actorType    String
+  actorId      String?
+  actorName    String?
+  action       String
+  resourceType String?
+  resourceId   String?
+  result       String
+  ip           String?
+  detail       Json?
+
+  @@index([at])
+  @@index([resourceType, resourceId])
+}

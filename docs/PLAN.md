@@ -1,0 +1,172 @@
+# Chronos: Implementation Plan
+
+Self-hosted panel for game/proxy servers and Docker Compose infrastructure. Personal/small team, single Linux host, ready for a node agent later.
+
+**Confirmed inputs (2026-12-03):** Postgres + Prisma, Bun as package manager and runtime, code in `panel/` (agent later in its own folder). Linux + Docker Engine in prod (Windows is dev only). Ports only, no ingress management in v1. Backups go to local disk, with S3 optional later. **No OIDC/Authentik for now**: local accounts in v1, with OIDC as a later slice.
+
+## 1. Decisions
+
+| Decision | Choice | Rationale | Rejected |
+|---|---|---|---|
+| Stack split | **Nuxt 4 full-stack (Nitro) on Bun**, TypeScript only | One language, one process, one container, ~110 MB RAM measured. Nitro handles REST and WebSocket. Agent later reuses the same TS driver code | Nuxt + Ktor: two languages, a JVM (~300 MB+), duplicated types |
+| UI | Nuxt UI 4 + Tailwind | Given | — |
+| Data store | **Postgres 18 + Prisma 7** (`@prisma/adapter-pg`, `prisma migrate`) | Chosen by owner. Native arrays/JSON, CHECK constraints, real concurrency for scheduler + API | SQLite + Drizzle (original proposal) |
+| Validation | zod schemas in `shared/`, used by API and forms | One source for types and validation | — |
+| Human auth | Local users, scrypt via `nuxt-auth-utils` `hashPassword`, sealed-cookie sessions keyed by `NUXT_APP_SECRET`. First user is created from `CHRONOS_ADMIN_*` env on first boot | Requested: no OIDC now. nuxt-auth-utils already ships OIDC providers, so OIDC later is one slice | Lucia (deprecated), custom JWT |
+| Human authz | Roles `admin` / `operator` / `viewer`, each mapping to a fixed scope set | Same scope check for humans and tokens | Per-resource ACL for users (YAGNI) |
+| Machine auth | Service accounts + tokens `chr_<32B base64url>`. Stored as sha256 (unique) + 12-char display prefix, shown once, revocable, with optional expiry and optional resource restriction | High-entropy tokens need no slow hash. Lookup is by hash; the prefix is only for display | Hashing tokens with argon2: slow per request and adds no security |
+| Template model | **Template = compose.yml with `${VAR}` placeholders + variable/form spec + metadata.** Values are stored per stack and passed as env to `docker compose`. Compose does the interpolation, so there is no compiler | Your lean, but simpler: compose already does templating. "Eject" = switch to editing raw compose | Pterodactyl-style eggs with install scripts: a second runtime path |
+| Server installs | Rely on images that install themselves: `itzg/minecraft-server` (TYPE=PAPER), `itzg/mc-proxy` (TYPE=VELOCITY), `eclipse-temurin` + jar for Husk. Optional one-shot `init` service with `service_completed_successfully` | No install engine to build | Custom installer containers |
+| Servers vs stacks | **One entity: `stack`**. A "server" is a stack whose template has `kind: server` and marks a `primaryService` (console, files, power) | One runtime path, one table | Separate server model |
+| Compose driver | **Shell out to the `docker compose` v2 CLI** (pinned in the panel image) with `--format json`. Use dockerode for container ops (attach, logs, stats, exec, signals) | The CLI is the reference implementation of compose-spec (depends_on, healthchecks, profiles, networks). Reimplementing it is months of work | Compose against the Engine API directly |
+| Console | WebSocket (Nitro `defineWebSocketHandler`, crossws). On connect: `logs tail=500` then `attach` (stdin+stdout, tty). Stats are a separate WS from `container.stats({stream:true})` | Console is bidirectional, so WS. A tty means no multiplex framing to decode | SSE + POST for input: two channels |
+| Scheduler | In-process **croner**. Schedules in Postgres, loaded on boot. Per-stack mutex. Missed runs are skipped and logged | Single process, no broker | BullMQ/Redis, system cron |
+| Secrets | AES-256-GCM in Postgres, key from `CHRONOS_MASTER_KEY` (32 B base64). Decrypted only into the child-process env of `docker compose`. Write-only in UI/API | No extra service. Never written to disk in plaintext | Vault (heavy), `.env` files on disk |
+| Backups | Files: `tar` + gzip streamed by the panel from the bind dir. Postgres: `docker exec pg_dump -Fc`, stdout piped to a file. Stored in `BACKUP_ROOT/<stack>/`, sha256 recorded. S3 later via restic | No extra deps, restore is simple | restic from day 1: more moving parts before needed |
+| Socket containment | **wollomatic/socket-proxy** (regex allowlist per method+path) + **compose policy linter** + panel never mounts the socket itself | See §2 Security | Raw socket in the panel |
+| Ports | Panel allocates from `CHRONOS_PORT_RANGE`. Unique per (node, port, proto) in DB, checked against `docker ps` | Ports only (confirmed) | Traefik (later, optional) |
+| Package mgr / tests | Bun. Vitest (unit + integration against real Docker), Playwright (one e2e smoke per slice) | Boring, fast | Jest |
+
+## 2. Architecture
+
+```mermaid
+flowchart LR
+  B[Browser] -->|HTTPS + WS, cookie| P
+  CI[CI / agents] -->|Bearer chr_ token| P
+  subgraph P[chronos container uid 1000]
+    UI[Nuxt UI pages] --> API[Nitro API /api/v1 + WS]
+    API --> AUTH[auth + requireScope + audit]
+    API --> SVC[services: stacks, templates, schedules, backups]
+    SCH[croner scheduler] --> SVC
+    SVC --> ND{{NodeDriver}}
+    SVC --> DB[(Postgres)]
+  end
+  ND --> LD[LocalDriver]
+  LD -->|docker compose CLI + dockerode, tcp| SP[socket-proxy allowlist]
+  SP --> DE[Docker Engine]
+  LD --> FS[(DATA_ROOT, same path in and out)]
+  ND -.later.-> RA[chronos-agent: LocalDriver behind h3 + token]
+```
+
+**Boundaries**
+- `NodeDriver` (TS interface, `server/node/driver.ts`) is the **only** code that touches Docker or the filesystem. Methods: `compose.{up,down,pull,ps,config,logs}`, `container.{attach,logs,stats,signal,exec,inspect}`, `files.{list,stat,read,write,mkdir,move,remove,upload,download}`, `backup.{archive,restore,pgDump}`. Every path argument is relative to a stack root.
+- `useNode(nodeId)` returns the driver. v1 always returns `LocalDriver`. A remote agent later = `RemoteDriver` (HTTP + WS client) talking to `chronos-agent`, which hosts the same `LocalDriver`.
+- Services never import dockerode, `child_process` or `fs` directly (enforced by an ESLint `no-restricted-imports` rule outside `server/node/`).
+
+**Filesystem layout (host = container path)**
+`DATA_ROOT=/srv/chronos/data`: `stacks/<slug>/compose.yml` (written on deploy) and `stacks/<slug>/volumes/<service>/...` (bind mounts). `BACKUP_ROOT=/srv/chronos/backups`. Compose project name `chr-<slug>`, with labels `chronos.stack=<id>`.
+
+**Security (socket containment)**
+1. The panel never mounts `docker.sock`. Only `socket-proxy` does. The panel reaches it over an internal network as `DOCKER_HOST=tcp://socket-proxy:2375`.
+2. Proxy allowlist: `_ping, version, info, containers/*, images/create|json|*/json, networks/*, volumes/*, exec/*, events`. Deny: `swarm, nodes, services, secrets, configs, plugins, build, session, system/df, auth, commit`.
+3. **Compose linter** (`server/services/lint.ts`, run on every save and deploy, via `docker compose config --format json` for the normalized model). Reject: `privileged`, `network_mode: host`, `pid/ipc: host`, `devices`, `cap_add` outside an allowlist, `security_opt` with `unconfined`, `userns_mode: host`, `build`, bind sources outside `DATA_ROOT/stacks/<slug>/`, any mount of `docker.sock`, `/`, `/etc`, `/proc`, `/sys`, and `container_name` (it breaks namespacing).
+4. `stack.unsafe=true` skips the linter. Only `admin` can set it, and it is audited.
+5. File API: resolve with `realpath`, require the prefix `stackRoot + sep`, refuse symlinks that escape (lstat each segment on write), set a per-request upload size cap, and keep dotfiles visible but never `compose.yml` outside the compose endpoints.
+6. An audit row for every mutating request, scheduler action and auth event (login, failure, token use with `lastUsedAt`).
+7. **Residual risk: `stack:deploy` on a stack with `unsafe` set amounts to root on the host.** This is documented, and the scope is never granted to tokens by default.
+
+## 3. Data model (Prisma, Postgres)
+
+| Entity | Key fields |
+|---|---|
+| `user` | id, username (unique), passwordHash, role (admin/operator/viewer), authProvider ('local'), externalId?, disabledAt?, createdAt |
+| `service_account` | id, name, description, createdBy→user, disabledAt? |
+| `api_token` | id, ownerType (user/service_account), ownerId, name, prefix (unique), hash, scopes json[], resourceIds json[]?, expiresAt?, lastUsedAt?, revokedAt?, createdAt |
+| `node` | id, name, kind (local/agent), url?, tokenHash?. Seeded with `local` |
+| `template` | id, slug, name, kind (server/stack), version, source (builtin/user), spec yaml: `{variables[{key,label,type,default,required,secret,options,pattern}], compose, primaryService?, consoleMode (attach/none), ports[{var,proto}], configFiles[], backupPaths[], pgService?}` |
+| `stack` | id, slug (unique), name, kind, nodeId, templateId?, templateVersion?, ejected bool, composeYaml, primaryService?, desiredState, unsafe bool, createdAt, updatedAt |
+| `stack_var` | stackId, key, value (plaintext or `enc:v1:` ciphertext), isSecret. PK (stackId, key) |
+| `port_allocation` | nodeId, port, proto, stackId, varKey. Unique (nodeId, port, proto) |
+| `schedule` | id, stackId, name, cron, tz, action (restart/command/backup_files/backup_pg/redeploy), params json, retention {keepLast, keepDays}, enabled, lastRunAt, nextRunAt |
+| `job_run` | id, scheduleId?, stackId, action, trigger (schedule/manual/api), actorType, actorId, status (queued/running/success/failed/skipped), startedAt, finishedAt, output (last 64 KB) |
+| `backup` | id, stackId, jobRunId, kind (files/pg_dump), target (local), path, sizeBytes, sha256, pinned bool, status, createdAt |
+| `audit_event` | id, at, actorType (user/token/scheduler/system), actorId, action, resourceType, resourceId, result (ok/denied/error), ip, detail json |
+
+Sessions: sealed cookie with no table. Each request re-checks `user.disabledAt`.
+
+## 4. API surface (`/api/v1`, cookie or `Authorization: Bearer`)
+
+Scopes: `server:{power,console,files:read,files:write}` act on a stack's services (console, files, power). `stack:{read,create,edit,deploy,secrets,delete,unsafe}`, `schedule:{read,write,run}`, `backup:{read,create,restore,delete}`, `template:{read,write}`, `admin:{users,tokens,audit}`.
+Roles: viewer = all `*:read` + `server:files:read`. operator = everything except `admin:*`, `stack:unsafe`, `template:write`. admin = all.
+A token's effective scopes = token scopes ∩ owner role (service accounts: the token scopes alone). `resourceIds` limits it to the listed stacks.
+
+| Resource | Verbs | Scope |
+|---|---|---|
+| `/auth/login`, `/auth/logout`, `/me` | POST, POST, GET | — / session |
+| `/users`, `/users/:id` | GET POST PATCH DELETE | admin:users |
+| `/service-accounts[/:id]` | GET POST PATCH DELETE | admin:tokens |
+| `/tokens` (own), `/service-accounts/:id/tokens` | GET POST, DELETE `/:id` (revoke) | session / admin:tokens |
+| `/templates[/:id]` | GET / POST PUT DELETE | template:read / template:write |
+| `/templates/:id/render` | POST vars → compose preview + lint result | template:read |
+| `/stacks` | GET / POST (from template+vars or raw compose) | stack:read / stack:create |
+| `/stacks/:id` | GET / PATCH (name, compose, vars) / DELETE (`?purge=data`) | stack:read / stack:edit / stack:delete |
+| `/stacks/:id/vars` | GET (secrets masked) / PUT | stack:read / stack:edit (+stack:secrets for secret keys) |
+| `/stacks/:id/eject` | POST | stack:edit |
+| `/stacks/:id/{up,down,pull,redeploy}` | POST | stack:deploy |
+| `/stacks/:id/ps` | GET (services, state, ports, health) | stack:read |
+| `/stacks/:id/services/:svc/{start,stop,restart,kill}` | POST | server:power |
+| `/stacks/:id/services/:svc/logs` | WS (follow) / GET (`?tail=`) | stack:read |
+| `/stacks/:id/services/:svc/console` | WS (logs + attach stdin) | server:console |
+| `/stacks/:id/services/:svc/stats` | WS | stack:read |
+| `/stacks/:id/files?path=` | GET list/download, PUT write, POST mkdir/upload/move, DELETE | server:files:read / server:files:write |
+| `/stacks/:id/schedules[/:sid]` | GET / POST PATCH DELETE | schedule:read / schedule:write |
+| `/stacks/:id/schedules/:sid/run` | POST | schedule:run |
+| `/stacks/:id/runs[/:rid]` | GET | schedule:read |
+| `/stacks/:id/backups` | GET / POST (`{kind}`) | backup:read / backup:create |
+| `/stacks/:id/backups/:bid` | GET download / DELETE / PATCH pin | backup:read / backup:delete |
+| `/stacks/:id/backups/:bid/restore` | POST | backup:restore |
+| `/audit` | GET (filter actor, resource, from/to) | admin:audit |
+
+Errors: h3 `createError` shape `{statusCode, statusMessage, data:{code,...}}` with HTTP 400/401/403/404/409/422. Long operations (up, pull, backup, restore) return `202 {runId}`, and their output streams over `/runs/:rid` (WS) or can be polled.
+
+## 5. Repo layout
+
+```
+Chronos/
+  CLAUDE.md  docs/PLAN.md
+  deploy/              # docker-compose.yml (panel + postgres + socket-proxy), docker-compose.dev.yml, .env.example
+  panel/               # Nuxt app: own package.json, bun.lock, Dockerfile
+    app/               # pages/, components/, layouts/, middleware/, utils/
+    server/
+      api/v1/...       # file routes, thin: zod parse -> requireScope -> prisma/service -> audit
+      node/driver.ts   # NodeDriver interface
+      node/local/      # dockerode (+ compose CLI from M1). Only place allowed to touch Docker/fs
+      plugins/         # bootstrap: secret check, seed node, first admin
+      utils/           # prisma, principal (requireScope), audit, tokens, users
+      generated/       # Prisma client (gitignored)
+    shared/utils/      # scopes + roles (auto-imported in app and server)
+    prisma/            # schema.prisma, migrations/
+    test/unit/
+  agent/               # later: chronos-agent
+```
+
+The ready-to-paste CLAUDE.md is the repo-root `CLAUDE.md`.
+
+## 6. Roadmap (vertical slices, one agent session each)
+
+| M | Slice | Delivers | Acceptance | Tests |
+|---|---|---|---|---|
+| **M0** ✅ | Skeleton + auth + deploy | Nuxt 4/Nuxt UI app shell, Postgres + Prisma migrations, env admin bootstrap, login/logout, users CRUD, service accounts + tokens UI (shown once), `requireScope`, audit table + `/audit` list, Dockerfile, deploy compose with socket-proxy, `GET /api/v1/node/ping` via driver (Docker version) | `docker compose up` in `deploy/`, then log in, then a "Docker OK" badge. A created token with `stack:read` gets 200 on `/me`, a revoked one gets 401, a missing scope gets 403. Audit rows exist for each step | unit: token hash, scope intersection (crypto moves to M1 with secrets). API smoke via curl. Playwright e2e deferred to M6 |
+| **M1** | Raw compose stacks | Create a stack from a pasted compose + env/secret vars, linter with inline errors, up/down/pull/redeploy, `ps` table, per-service logs (WS), service start/stop/restart/kill, delete (+purge) | Deploy an OpenObserve compose from the UI and reach it on its port. A linter rejects `privileged` and a bind to `/etc`. A secret never appears in GET responses or on disk (grep DATA_ROOT) | unit: linter table tests (≥15 cases). int: up/ps/down an `nginx:alpine` stack against real Docker |
+| **M2** | Templates + game servers + console | Template spec loader, built-ins (Paper, Velocity, Husk, Postgres, OpenObserve), variable form generated from the spec, port allocation, eject, console WS (history + attach input), stats WS (CPU/mem/net sparkline) | Create Paper from the template via the form only. Console shows boot, `say hi` works, stop is graceful (world saved). Two servers get distinct ports. Eject shows the resolved compose | unit: template spec zod, port allocator. int: attach roundtrip with `alpine sh -c 'cat'`. e2e: create template stack form |
+| **M3** | File manager + config editor | Tree/list, Monaco-lite editor (`@guolao/vue-monaco-editor` or CodeMirror 6) for text, upload (multipart, streaming), download, mkdir/rename/delete, "Config" shortcuts from the template's `configFiles` | Edit `server.properties`, restart, and the change takes effect. Path traversal (`../`, absolute, symlink to `/etc`) returns 403 and is audited | unit: pathGuard fuzz table. int: symlink escape attempt on a real temp dir |
+| **M4** | Schedules + run history | Schedule CRUD (cron input + next-5-runs preview via croner), actions restart/command/redeploy, run-now, job_run list with output, per-stack mutex | A "say tick" every minute appears in the console. Overlapping runs give `skipped`. A disabled schedule never fires. Next runs survive a panel restart | unit: schedule service with fake clock. int: command action via attach |
+| **M5** | Backups + restore + retention | backup_files (save-off/save-all/save-on hooks for servers via the template), backup_pg (pg_dump via exec), manual + scheduled, retention prune (keepLast/keepDays, pinned exempt), download, restore (stop → extract to tmp → swap → start; pg: `pg_restore --clean`) | Back up a world, break a file, restore, server boots with the original data. pg_dump of a seeded DB restores to the same row count. Retention leaves exactly N | int: tar roundtrip and checksum, pg dump/restore with `postgres:17-alpine` |
+| **M6** | Hardening + polish | Audit UI filters, token expiry/`lastUsedAt` UI, rate limit on login, CSP headers, dark mode check, docs/README, CI pipeline (lint, typecheck, unit, int with Docker service) | Security checklist §2 verified by tests. Fresh-host install doc works end to end | e2e smoke across all slices |
+| later | OIDC (nuxt-auth-utils OIDC provider, group→role map), S3 via restic, Traefik ingress, `chronos-agent` + RemoteDriver | — | — | — |
+
+## 7. Risks and open questions
+
+| Item | Impact | Default |
+|---|---|---|
+| OIDC dropped from v1 | Original "Decided" item changed | Local accounts now. `authProvider`/`externalId` columns reserved. OIDC = one later slice |
+| `stack:deploy` with `unsafe` ≈ host root | Escape from containment | Linter on by default, `unsafe` admin-only + audited, never in default token scopes |
+| Compose CLI needs endpoints the proxy denies | Deploy failures | M0 integration test runs `compose up/pull/down` through the proxy. Adjust the allowlist there, not ad hoc |
+| Same-path bind convention (`DATA_ROOT` identical inside/outside) | Compose resolves bind paths in the panel, and Docker resolves them on the host | Enforced at boot: the panel checks a marker file via a throwaway container mount. Fail fast if it is missing |
+| File ownership (itzg runs uid 1000) | Files the panel writes are unreadable | The panel runs as uid 1000 and the data root is chowned 1000 by the install doc. Templates set `UID/GID=1000` |
+| Secrets visible in `docker inspect` env | Readable by anyone with Docker access on the host | Accepted for a single trusted host. Docker secrets require swarm |
+| `CHRONOS_MASTER_KEY` loss | All secrets unrecoverable | Startup refuses to run without the key. The install doc says to store it offline |
+| Husk jar source | Template can't self-install | Template var `HUSK_JAR_URL` (downloaded by the init service), or upload via file manager |
+| Copying a live Postgres data dir | Corrupt backups | Postgres backups only via pg_dump. The files backup excludes services that set `pgService` |
+| Docker Desktop dev: port 2375 (Docker's own TCP endpoint) and Windows reserved ranges are taken | Dev proxy is published on 127.0.0.1:12375 |
+| Single process: a scheduler crash takes down the panel | Downtime | Acceptable at this scale. The container has `restart: unless-stopped` |

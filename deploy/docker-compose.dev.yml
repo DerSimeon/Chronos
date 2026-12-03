@@ -1,0 +1,10 @@
+# Dev override: expose Postgres and the socket proxy on localhost only.
+# docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres socket-proxy
+services:
+  postgres:
+    ports: [127.0.0.1:5432:5432]
+  socket-proxy:
+    environment:
+      SP_ALLOWFROM: 0.0.0.0/0
+    ports: [127.0.0.1:12375:2375]
+    networks: [default]
