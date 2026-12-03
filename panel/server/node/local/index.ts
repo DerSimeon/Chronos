@@ -1,5 +1,6 @@
 import Docker from 'dockerode'
 import type { NodeDriver } from '../driver'
+import { publishedPorts, sendInput, streamStats } from './containers'
 import { checkStorage, compose, composeConfig, composeLogs, ensureBindDirs, removeStackDir, stackDir, writeCompose } from './compose'
 
 const HELPER_IMAGE = 'alpine:3.22'
@@ -23,7 +24,10 @@ export function createLocalDriver(): NodeDriver {
     compose,
     composeLogs,
     ensureBindDirs,
-    removeStackDir: slug => removeStackDir(slug, dir => rmAsRoot(docker, dir))
+    removeStackDir: slug => removeStackDir(slug, dir => rmAsRoot(docker, dir)),
+    publishedPorts: () => publishedPorts(docker),
+    sendInput: (slug, service, text) => sendInput(docker, slug, service, text),
+    streamStats: (slug, service, onSample, onEnd) => streamStats(docker, slug, service, onSample, onEnd)
   }
 }
 

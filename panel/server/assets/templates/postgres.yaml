@@ -1,0 +1,52 @@
+slug: postgres
+name: PostgreSQL
+description: PostgreSQL 18. Back it up with pg_dump schedules (M5), not by copying files.
+kind: service
+version: 1
+icon: i-lucide-database
+primaryService: db
+console: false
+variables:
+  - key: POSTGRES_USER
+    label: User
+    type: string
+    default: app
+    pattern: '^[a-z_][a-z0-9_]*$'
+  - key: POSTGRES_DB
+    label: Database
+    type: string
+    default: app
+    pattern: '^[a-z_][a-z0-9_]*$'
+  - key: POSTGRES_PASSWORD
+    label: Password
+    description: Leave empty to generate one.
+    type: secret
+    generate: true
+  - key: BIND_ADDRESS
+    label: Listen address
+    description: 127.0.0.1 keeps it reachable from this host only; 0.0.0.0 exposes it.
+    type: select
+    options: [127.0.0.1, 0.0.0.0]
+    default: 127.0.0.1
+  - key: PG_PORT
+    label: Host port
+    type: port
+    default: 5432
+compose: |
+  services:
+    db:
+      image: postgres:18-alpine
+      restart: unless-stopped
+      environment:
+        POSTGRES_USER: ${POSTGRES_USER}
+        POSTGRES_DB: ${POSTGRES_DB}
+        POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      ports:
+        - "${BIND_ADDRESS}:${PG_PORT}:5432"
+      volumes:
+        - ./volumes/pg:/var/lib/postgresql
+      healthcheck:
+        test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+        interval: 10s
+        timeout: 5s
+        retries: 5

@@ -33,6 +33,8 @@ Self-hosted panel for game servers and Docker Compose stacks. Plan: `docs/PLAN.m
 - All user paths go through `pathGuard(stackRoot, rel)` (M3). Every compose save goes through `validateCompose` (raw YAML lint, then `docker compose config`, then normalized lint) unless `stack.unsafe`.
 - Load stacks with `loadStack(event, scope)` (checks scope + token resource restriction). Run compose via `useNode().compose(composeProject(stack), args)`; long operations via `startJob` (202 + JobRun).
 - Never pass the panel's `process.env` to child processes: compose interpolates from it.
+- Templates: `server/assets/templates/<slug>.yaml` (spec in `server/utils/templates.ts`). Every `${VAR}` in a template's compose must be a declared variable (unit test enforces). Console templates need `stdin_open: true` + `tty: true` on the primary service.
+- Streams (logs, stats) are SSE; components that open an `EventSource` must skip it during SSR.
 - Secrets: seal before storing, never log or return, never write to disk; pass only as child-process env.
 - Compose project name `chr-<slug>`; never set `container_name`.
 - No new dependency without a one-line reason. Prefer what is installed.

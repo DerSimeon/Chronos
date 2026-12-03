@@ -1,6 +1,7 @@
 /** Replaces all variables. Secrets sent without a value keep their stored value. Takes effect on next up/redeploy. */
 export default defineEventHandler(async (event) => {
   const stack = await loadStack(event, 'stack:edit')
+  if (stack.templateSlug) throw createError({ statusCode: 409, statusMessage: 'Template stacks are configured through their settings', data: { code: 'template_stack' } })
   const input = await readValidatedBody(event, varsSchema.parse)
   await requireSecretScopeIfNeeded(event, stack.id, input, stack.vars)
   const vars = mergeVars(stack.vars, input)

@@ -11,6 +11,9 @@ export default defineEventHandler(async (event) => {
   const input = await readValidatedBody(event, body.parse)
   if (input.unsafe !== undefined && input.unsafe !== stack.unsafe) await requireScope(event, 'stack:unsafe', stack.id)
 
+  if (input.compose !== undefined && stack.templateSlug) {
+    throw createError({ statusCode: 409, statusMessage: 'Eject the stack from its template to edit compose', data: { code: 'template_stack' } })
+  }
   const compose = input.compose ?? stack.compose
   const unsafe = input.unsafe ?? stack.unsafe
   // Turning unsafe off re-checks the current file too.

@@ -1,0 +1,62 @@
+slug: husk
+name: Husk (limbo)
+description: Custom limbo server jar on Java 21. The jar is downloaded once from a URL, or upload husk.jar into volumes/data.
+kind: server
+version: 1
+icon: i-lucide-moon
+primaryService: server
+console: true
+variables:
+  - key: HUSK_JAR_URL
+    label: Jar download URL
+    description: Used only if volumes/data/husk.jar does not exist yet.
+    type: string
+    pattern: '^(https://\S+)?$'
+  - key: MEMORY
+    label: Memory
+    type: string
+    default: 256M
+    pattern: '^\d+[MG]$'
+  - key: SERVER_PORT
+    label: Host port
+    description: Leave empty to pick a free one.
+    type: port
+    default: 25566
+  - key: INTERNAL_PORT
+    label: Port the jar listens on
+    type: number
+    default: 25565
+    min: 1
+    max: 65535
+  - key: JAR_ARGS
+    label: Extra jar arguments
+    type: string
+    default: ''
+compose: |
+  services:
+    server:
+      image: eclipse-temurin:21-jre
+      restart: unless-stopped
+      user: "1000:1000"
+      stdin_open: true
+      tty: true
+      stop_grace_period: 30s
+      working_dir: /data
+      environment:
+        HUSK_JAR_URL: ${HUSK_JAR_URL}
+        MEMORY: ${MEMORY}
+        JAR_ARGS: ${JAR_ARGS}
+      command:
+        - sh
+        - -c
+        - |
+          set -e
+          if [ ! -f husk.jar ]; then
+            [ -n "$$HUSK_JAR_URL" ] || { echo "No husk.jar in volumes/data and no HUSK_JAR_URL set"; exit 1; }
+            curl -fsSL -o husk.jar "$$HUSK_JAR_URL"
+          fi
+          exec java -Xmx$$MEMORY -jar husk.jar $$JAR_ARGS
+      ports:
+        - "${SERVER_PORT}:${INTERNAL_PORT}"
+      volumes:
+        - ./volumes/data:/data

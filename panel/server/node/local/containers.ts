@@ -1,0 +1,83 @@
+import type Docker from 'dockerode'
+import type { Duplex } from 'node:stream'
+import type { ContainerStats, PublishedPort } from '../driver'
+
+async function findContainer(docker: Docker, slug: string, service: string) {
+  const [info] = await docker.listContainers({
+    all: true,
+    filters: { label: [`com.docker.compose.project=chr-${slug}`, `com.docker.compose.service=${service}`] }
+  })
+  return info
+}
+
+export async function publishedPorts(docker: Docker): Promise<PublishedPort[]> {
+  const containers = await docker.listContainers()
+  return containers.flatMap(c => (c.Ports ?? [])
+    .filter(p => p.PublicPort)
+    .map(p => ({ port: p.PublicPort, protocol: p.Type, project: c.Labels['com.docker.compose.project'] ?? null })))
+}
+
+/** Writes one line to the service's stdin through a short attach. stdin stays open (StdinOnce=false). */
+export async function sendInput(docker: Docker, slug: string, service: string, text: string) {
+  const info = await findContainer(docker, slug, service)
+  if (!info || info.State !== 'running') throw new Error(`Service ${service} is not running`)
+  const container = docker.getContainer(info.Id)
+  const { Config } = await container.inspect()
+  if (!Config.OpenStdin) throw new Error(`Service ${service} has no stdin (needs stdin_open: true and tty: true)`)
+  const stream = await container.attach({ stream: true, stdin: true, hijack: true }) as unknown as Duplex
+  await new Promise<void>((resolve, reject) => stream.write(`${text}\n`, e => (e ? reject(e) : resolve())))
+  // Give Docker a moment to forward, then drop the connection without a half-close (that would read as EOF).
+  setTimeout(() => stream.destroy(), 250)
+}
+
+/** CPU/memory/network samples about once a second until stop() or the container stops. */
+export function streamStats(docker: Docker, slug: string, service: string, onSample: (s: ContainerStats) => void, onEnd: () => void) {
+  let stopped = false
+  let stream: NodeJS.ReadableStream | undefined
+  void (async () => {
+    const info = await findContainer(docker, slug, service)
+    if (!info || stopped) return onEnd()
+    stream = await docker.getContainer(info.Id).stats({ stream: true }) as unknown as NodeJS.ReadableStream
+    let buf = ''
+    stream.on('data', (chunk: Buffer) => {
+      buf += chunk.toString('utf8')
+      let nl: number
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl)
+        buf = buf.slice(nl + 1)
+        if (line.trim()) onSample(toSample(JSON.parse(line)))
+      }
+    })
+    stream.on('end', onEnd)
+    stream.on('error', onEnd)
+  })().catch(onEnd)
+  return () => {
+    stopped = true;
+    (stream as unknown as { destroy?: () => void } | undefined)?.destroy?.()
+  }
+}
+
+interface RawStats {
+  read: string
+  cpu_stats: { cpu_usage: { total_usage: number }, system_cpu_usage?: number, online_cpus?: number }
+  precpu_stats: { cpu_usage: { total_usage: number }, system_cpu_usage?: number }
+  memory_stats: { usage?: number, limit?: number, stats?: { inactive_file?: number, cache?: number } }
+  networks?: Record<string, { rx_bytes: number, tx_bytes: number }>
+}
+
+/** Same math as `docker stats`. */
+export function toSample(s: RawStats): ContainerStats {
+  const cpuDelta = s.cpu_stats.cpu_usage.total_usage - s.precpu_stats.cpu_usage.total_usage
+  const sysDelta = (s.cpu_stats.system_cpu_usage ?? 0) - (s.precpu_stats.system_cpu_usage ?? 0)
+  const cpus = s.cpu_stats.online_cpus ?? 1
+  const cache = s.memory_stats.stats?.inactive_file ?? s.memory_stats.stats?.cache ?? 0
+  const nets = Object.values(s.networks ?? {})
+  return {
+    at: s.read,
+    cpuPercent: sysDelta > 0 && cpuDelta > 0 ? (cpuDelta / sysDelta) * cpus * 100 : 0,
+    memoryBytes: Math.max(0, (s.memory_stats.usage ?? 0) - cache),
+    memoryLimitBytes: s.memory_stats.limit ?? 0,
+    netRxBytes: nets.reduce((a, n) => a + n.rx_bytes, 0),
+    netTxBytes: nets.reduce((a, n) => a + n.tx_bytes, 0)
+  }
+}

@@ -1,0 +1,90 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { lintRawCompose } from '../../server/utils/compose-lint'
+import { composeVarRefs, parseTemplate, resolveTemplateValues, type Template } from '../../server/utils/templates'
+import { toSample } from '../../server/node/local/containers'
+
+const dir = path.resolve(__dirname, '../../server/assets/templates')
+const builtins = readdirSync(dir).filter(f => f.endsWith('.yaml')).map(f => [f, parseTemplate(readFileSync(path.join(dir, f), 'utf8'))] as const)
+
+describe('built-in templates', () => {
+  it('exist', () => expect(builtins.map(([f]) => f).sort()).toEqual(['husk.yaml', 'openobserve.yaml', 'paper.yaml', 'postgres.yaml', 'velocity.yaml']))
+
+  it.each(builtins)('%s is consistent', (_f, t) => {
+    const declared = new Set(t.variables.map(v => v.key))
+    expect(composeVarRefs(t.compose).filter(r => !declared.has(r))).toEqual([])
+    expect([...declared].filter(k => !composeVarRefs(t.compose).includes(k))).toEqual([])
+    expect(lintRawCompose(t.compose).issues).toEqual([])
+    const services = Object.keys((lintRawCompose(t.compose).doc as { services: object }).services)
+    if (t.primaryService) expect(services).toContain(t.primaryService)
+    if (t.console) expect(t.compose).toMatch(/stdin_open: true[\s\S]*tty: true/)
+    expect(new Set(t.variables.map(v => v.key)).size).toBe(t.variables.length)
+  })
+})
+
+const t: Template = parseTemplate(`
+slug: t
+name: T
+kind: server
+version: 1
+variables:
+  - { key: EULA, label: e, type: boolean, required: true }
+  - { key: VER, label: v, type: string, default: LATEST, pattern: '^(LATEST|\\d+\\.\\d+)$' }
+  - { key: MAX, label: m, type: number, default: 20, min: 1, max: 100 }
+  - { key: MODE, label: mo, type: select, options: [a, b], default: a }
+  - { key: PASS, label: p, type: secret, generate: true }
+  - { key: PORT, label: po, type: port, default: 25565 }
+compose: "services: {s: {image: x}}"
+`)
+
+describe('resolveTemplateValues', () => {
+  it('applies defaults and generates secrets', () => {
+    const r = resolveTemplateValues(t, { EULA: true })
+    expect(r.issues).toEqual([])
+    const byKey = Object.fromEntries(r.vars.map(v => [v.key, v]))
+    expect(byKey.EULA!.value).toBe('true')
+    expect(byKey.VER!.value).toBe('LATEST')
+    expect(byKey.MAX!.value).toBe('20')
+    expect(byKey.MODE!.value).toBe('a')
+    expect(byKey.PASS!.secret).toBe(true)
+    expect(byKey.PASS!.value!.length).toBeGreaterThanOrEqual(20)
+    expect(r.ports).toEqual([{ key: 'PORT', protocol: 'tcp', requested: 25565, explicit: false }])
+  })
+
+  it.each([
+    ['EULA not accepted', { EULA: false }, 'EULA'],
+    ['bad pattern', { EULA: true, VER: '1.21; echo pwned' }, 'VER'],
+    ['number out of range', { EULA: true, MAX: 1000 }, 'MAX'],
+    ['not a number', { EULA: true, MAX: 'abc' }, 'MAX'],
+    ['bad select', { EULA: true, MODE: 'c' }, 'MODE'],
+    ['bad port', { EULA: true, PORT: 70000 }, 'PORT']
+  ])('%s', (_n, input, key) => {
+    expect(resolveTemplateValues(t, input).issues.map(i => i.path)).toEqual([key])
+  })
+
+  it('keeps stored secrets when left empty, and marks explicit ports', () => {
+    const r = resolveTemplateValues(t, { EULA: 'true', PASS: '', PORT: '25600' }, new Set(['PASS']))
+    expect(r.vars.find(v => v.key === 'PASS')).toEqual({ key: 'PASS', secret: true })
+    expect(r.ports[0]).toEqual({ key: 'PORT', protocol: 'tcp', requested: 25600, explicit: true })
+  })
+})
+
+describe('composeVarRefs', () => {
+  it('ignores $$ escapes and reads defaults', () => {
+    expect(composeVarRefs('a: ${A}\nb: $${NOT}\nc: ${C:-x}\nd: $$HOME')).toEqual(['A', 'C'])
+  })
+})
+
+describe('toSample', () => {
+  it('computes cpu and memory like docker stats', () => {
+    const s = toSample({
+      read: 't',
+      cpu_stats: { cpu_usage: { total_usage: 2_000 }, system_cpu_usage: 20_000, online_cpus: 4 },
+      precpu_stats: { cpu_usage: { total_usage: 1_000 }, system_cpu_usage: 10_000 },
+      memory_stats: { usage: 500, limit: 1000, stats: { inactive_file: 100 } },
+      networks: { eth0: { rx_bytes: 10, tx_bytes: 20 }, eth1: { rx_bytes: 1, tx_bytes: 2 } }
+    })
+    expect(s).toEqual({ at: 't', cpuPercent: 40, memoryBytes: 400, memoryLimitBytes: 1000, netRxBytes: 11, netTxBytes: 22 })
+  })
+})

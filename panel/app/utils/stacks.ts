@@ -11,6 +11,9 @@ export interface Stack {
   name: string
   compose: string
   unsafe: boolean
+  templateSlug: string | null
+  primaryService: string | null
+  ports?: { key: string, port: number, protocol: string }[]
   createdAt: string
   updatedAt: string
   vars?: StackVar[]
@@ -43,3 +46,51 @@ export function varsPayload(vars: StackVar[]) {
 }
 
 export const runColor = { running: 'info', success: 'success', failed: 'error' } as const
+
+export interface TemplateVariable {
+  key: string
+  label: string
+  description?: string
+  type: 'string' | 'number' | 'boolean' | 'select' | 'port' | 'secret'
+  default?: string | number | boolean
+  required: boolean
+  options?: string[]
+  min?: number
+  max?: number
+  generate: boolean
+}
+
+export interface Template {
+  slug: string
+  name: string
+  description: string
+  kind: 'server' | 'service'
+  icon: string
+  primaryService?: string
+  console: boolean
+  variables: TemplateVariable[]
+  compose: string
+}
+
+export type TemplateValues = Record<string, string | number | boolean>
+
+/** Form values: stored stack vars if any, else template defaults. Secrets start empty (= keep / generate). */
+export function templateValues(t: Template, vars: StackVar[] = []): TemplateValues {
+  const stored = Object.fromEntries(vars.map(v => [v.key, v.value]))
+  return Object.fromEntries(t.variables.map((v) => {
+    // Empty port = "default if free, else any free port"; a typed port must be free.
+    if (v.type === 'secret' || (v.type === 'port' && !vars.length)) return [v.key, '']
+    const s = stored[v.key]
+    if (s !== undefined && s !== null) return [v.key, v.type === 'boolean' ? s === 'true' : s]
+    return [v.key, v.default ?? (v.type === 'boolean' ? false : '')]
+  }))
+}
+
+// eslint-disable-next-line no-control-regex
+const ANSI = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g
+/** One log line as a terminal shows it: no escape codes, and a carriage return overwrites what came before it. */
+export function cleanLogLine(line: string) {
+  const ts = /^\d{4}-\d\d-\d\dT\S+Z /.exec(line)?.[0] ?? ''
+  const text = line.slice(ts.length).replace(ANSI, '').split('\r').filter(Boolean).pop() ?? ''
+  return ts + text
+}

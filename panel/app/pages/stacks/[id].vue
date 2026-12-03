@@ -20,10 +20,42 @@ const can = (scope: Scope) => !!user.value && ROLE_SCOPES[user.value.role].inclu
 const { data: stack, refresh: refreshStack } = await useFetch<Stack>(`/api/v1/stacks/${id}`)
 const { data: containers, refresh: refreshPs, status: psStatus } = await useFetch<Container[]>(`/api/v1/stacks/${id}/ps`, { default: () => [] })
 const { data: runs, refresh: refreshRuns } = await useFetch<JobRun[]>(`/api/v1/stacks/${id}/runs`, { default: () => [] })
+const { data: template } = await useFetch<Template | null>(() => `/api/v1/templates/${stack.value?.templateSlug}`, {
+  immediate: !!stack.value?.templateSlug, watch: false, default: () => null
+})
+
+// Template settings
+const values = ref<TemplateValues>(template.value ? templateValues(template.value, stack.value?.vars) : {})
+const valueIssues = ref<LintIssue[]>([])
+async function saveValues() {
+  valueIssues.value = []
+  try {
+    stack.value = await $fetch<Stack>(`/api/v1/stacks/${id}/values`, { method: 'PUT', body: values.value })
+    values.value = templateValues(template.value!, stack.value.vars)
+    toast.add({ title: 'Settings saved', description: 'Run Up or Redeploy to apply them.', color: 'success' })
+  } catch (e) {
+    valueIssues.value = lintIssues(e)
+    if (!valueIssues.value.length) toast.add({ title: 'Save failed', description: errorMessage(e), color: 'error' })
+  }
+}
+async function eject() {
+  try {
+    await $fetch(`/api/v1/stacks/${id}/eject`, { method: 'POST' })
+    await refreshStack()
+    template.value = null
+    vars.value = structuredClone(toRaw(stack.value?.vars ?? []))
+    toast.add({ title: 'Detached from template', description: 'Compose and variables are now editable.', color: 'success' })
+  } catch (e) {
+    toast.add({ title: 'Eject failed', description: errorMessage(e), color: 'error' })
+  }
+}
 
 // Live run output modal
 const activeRun = ref<string | null>(null)
+// Remounts console/stats after up/redeploy: the container was replaced and the streams ended.
+const consoleKey = ref(0)
 async function onRunFinished(run: JobRun) {
+  consoleKey.value++
   toast.add({ title: `${run.action} ${run.status}`, color: run.status === 'success' ? 'success' : 'error' })
   await Promise.all([refreshPs(), refreshRuns()])
 }
@@ -100,12 +132,15 @@ async function remove() {
   }
 }
 
-const tabs: TabsItem[] = [
+const tabs = computed<TabsItem[]>(() => [
+  ...(stack.value?.primaryService ? [{ label: 'Console', icon: 'i-lucide-terminal', slot: 'console' as const }] : []),
   { label: 'Services', icon: 'i-lucide-boxes', slot: 'services' as const },
+  template.value
+    ? { label: 'Settings', icon: 'i-lucide-sliders-horizontal', slot: 'settings' as const }
+    : { label: 'Variables', icon: 'i-lucide-braces', slot: 'variables' as const },
   { label: 'Compose', icon: 'i-lucide-file-code', slot: 'compose' as const },
-  { label: 'Variables', icon: 'i-lucide-braces', slot: 'variables' as const },
   { label: 'Runs', icon: 'i-lucide-history', slot: 'runs' as const }
-]
+])
 
 const containerColumns: TableColumn<Container>[] = [
   { accessorKey: 'service', header: 'Service' },
@@ -181,6 +216,11 @@ const stateColor = (s: string) => (s === 'running' ? 'success' : s === 'exited' 
     <template #body>
       <p class="text-sm text-muted">
         Project <code>chr-{{ stack?.slug }}</code>
+        <span v-if="template"> · from template {{ template.name }}</span>
+        <span
+          v-for="p in stack?.ports ?? []"
+          :key="p.key"
+        > · port {{ p.port }}/{{ p.protocol }}</span>
         <UBadge
           v-if="stack?.unsafe"
           label="unsafe: compose checks disabled"
@@ -196,6 +236,43 @@ const stateColor = (s: string) => (s === 'running' ? 'success' : s === 'exited' 
         variant="link"
         class="w-full"
       >
+        <template #console>
+          <div
+            :key="consoleKey"
+            class="space-y-3 pt-2"
+          >
+            <ServiceStats
+              :stack-id="id"
+              :service="stack!.primaryService!"
+            />
+            <ServiceLogs
+              :stack-id="id"
+              :service="stack!.primaryService!"
+              :console="can('server:console')"
+            />
+          </div>
+        </template>
+
+        <template #settings>
+          <div
+            v-if="template"
+            class="max-w-3xl space-y-4 pt-2"
+          >
+            <TemplateForm
+              v-model="values"
+              :template="template"
+              :issues="valueIssues"
+              editing
+            />
+            <LintIssues :issues="valueIssues.filter(i => !template!.variables.some(v => v.key === i.path))" />
+            <UButton
+              v-if="can('stack:edit')"
+              label="Save settings"
+              @click="saveValues"
+            />
+          </div>
+        </template>
+
         <template #services>
           <div class="space-y-3 pt-2">
             <div class="flex justify-end">
@@ -267,17 +344,26 @@ const stateColor = (s: string) => (s === 'running' ? 'success' : s === 'exited' 
 
         <template #compose>
           <div class="space-y-3 pt-2">
+            <UAlert
+              v-if="template"
+              color="neutral"
+              variant="subtle"
+              icon="i-lucide-lock"
+              title="Managed by the template"
+              description="Change settings in the Settings tab. Ejecting detaches the stack from the template for good: compose and variables become editable."
+              :actions="can('stack:edit') ? [{ label: 'Eject', color: 'neutral', variant: 'outline', onClick: eject }] : []"
+            />
             <UTextarea
               v-model="composeText"
               :rows="24"
               autoresize
               class="w-full font-mono"
               spellcheck="false"
-              :disabled="!can('stack:edit')"
+              :disabled="!can('stack:edit') || !!template"
             />
             <LintIssues :issues="composeIssues" />
             <UButton
-              v-if="can('stack:edit')"
+              v-if="can('stack:edit') && !template"
               label="Save compose"
               :disabled="composeText === stack?.compose"
               @click="saveCompose"

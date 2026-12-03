@@ -1,0 +1,69 @@
+slug: paper
+name: Paper
+description: Minecraft Java server running Paper (itzg/minecraft-server).
+kind: server
+version: 1
+icon: i-lucide-pickaxe
+primaryService: server
+console: true
+variables:
+  - key: EULA
+    label: Accept the Minecraft EULA
+    description: https://aka.ms/MinecraftEULA
+    type: boolean
+    required: true
+  - key: MC_VERSION
+    label: Minecraft version
+    description: LATEST or a version like 1.21.4
+    type: string
+    default: LATEST
+    pattern: '^(LATEST|SNAPSHOT|\d+\.\d+(\.\d+)?)$'
+  - key: MEMORY
+    label: Memory
+    description: Java heap, e.g. 2G or 1536M
+    type: string
+    default: 2G
+    pattern: '^\d+[MG]$'
+  - key: SERVER_PORT
+    label: Server port
+    description: Host port players connect to. Leave empty to pick a free one.
+    type: port
+    default: 25565
+  - key: MOTD
+    label: MOTD
+    type: string
+    default: A Chronos server
+  - key: MAX_PLAYERS
+    label: Max players
+    type: number
+    default: 20
+    min: 1
+    max: 1000
+  - key: ONLINE_MODE
+    label: Online mode
+    description: Turn off only behind a Velocity proxy with modern forwarding.
+    type: boolean
+    default: true
+compose: |
+  services:
+    server:
+      image: itzg/minecraft-server:latest
+      restart: unless-stopped
+      # Console input via attach needs stdin + tty.
+      stdin_open: true
+      tty: true
+      stop_grace_period: 90s
+      environment:
+        EULA: ${EULA}
+        TYPE: PAPER
+        VERSION: ${MC_VERSION}
+        MEMORY: ${MEMORY}
+        MOTD: ${MOTD}
+        MAX_PLAYERS: ${MAX_PLAYERS}
+        ONLINE_MODE: ${ONLINE_MODE}
+        UID: 1000
+        GID: 1000
+      ports:
+        - "${SERVER_PORT}:25565"
+      volumes:
+        - ./volumes/data:/data

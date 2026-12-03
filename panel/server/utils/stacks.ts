@@ -1,3 +1,4 @@
+import type { Template } from './templates'
 import type { H3Event } from 'h3'
 import * as z from 'zod'
 import type { Prisma } from '../generated/prisma/client'
@@ -82,9 +83,29 @@ export function toVarDto(v: { key: string, value: string, secret: boolean }) {
   return v.secret ? { key: v.key, value: null, secret: true } : { key: v.key, value: v.value, secret: false }
 }
 
-export function toStackDto(s: StackWithVars | Omit<StackWithVars, 'vars'>) {
-  const base = { id: s.id, slug: s.slug, name: s.name, nodeId: s.nodeId, compose: s.compose, unsafe: s.unsafe, createdAt: s.createdAt, updatedAt: s.updatedAt }
-  return 'vars' in s ? { ...base, vars: s.vars.map(toVarDto) } : base
+type StackRow = Omit<StackWithVars, 'vars'> & { vars?: StackWithVars['vars'], ports?: { port: number, protocol: string, varKey: string }[] }
+
+export function toStackDto(s: StackRow) {
+  return {
+    id: s.id, slug: s.slug, name: s.name, nodeId: s.nodeId, compose: s.compose, unsafe: s.unsafe,
+    templateSlug: s.templateSlug, primaryService: s.primaryService, createdAt: s.createdAt, updatedAt: s.updatedAt,
+    ...(s.vars ? { vars: s.vars.map(toVarDto) } : {}),
+    ...(s.ports ? { ports: s.ports.map(p => ({ key: p.varKey, port: p.port, protocol: p.protocol })) } : {})
+  }
+}
+
+/**
+ * Form values -> sealed stack vars + port allocations for a template stack.
+ * `stored` = current vars (secrets left empty keep their value). Throws 422 with field issues.
+ */
+export async function buildTemplateVars(t: Template, values: Record<string, unknown>, stack: { id?: string, slug: string, nodeId: string }, stored: { key: string, value: string, secret: boolean }[] = []) {
+  const resolved = resolveTemplateValues(t, values, new Set(stored.filter(v => v.secret).map(v => v.key)))
+  if (resolved.issues.length) {
+    throw createError({ statusCode: 422, statusMessage: 'Invalid settings', data: { code: 'invalid_values', issues: resolved.issues } })
+  }
+  const allocations = await allocatePorts(stack, resolved.ports)
+  const input = [...resolved.vars, ...allocations.map(a => ({ key: a.key, value: String(a.port), secret: false }))]
+  return { vars: mergeVars(stored, input), allocations }
 }
 
 /** Changing secret vars needs stack:secrets on top of the edit scope. */

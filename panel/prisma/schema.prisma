@@ -128,10 +128,28 @@ model Stack {
   compose   String
   /// Skips the compose linter. Only settable with stack:unsafe.
   unsafe    Boolean    @default(false)
+  /// Built-in template this stack was created from; null = raw compose (or ejected).
+  templateSlug   String?
+  /// Service that gets the console / is "the server".
+  primaryService String?
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   vars      StackVar[]
   runs      JobRun[]
+  ports     PortAllocation[]
+}
+
+/// Host ports handed out to template port variables. Unique per node and protocol.
+model PortAllocation {
+  nodeId   String
+  port     Int
+  protocol String
+  stackId  String @db.Uuid
+  stack    Stack  @relation(fields: [stackId], references: [id], onDelete: Cascade)
+  varKey   String
+
+  @@id([nodeId, port, protocol])
+  @@index([stackId])
 }
 
 /// Interpolation variables passed as env to `docker compose`. Secret values are sealed (enc:v1:...).

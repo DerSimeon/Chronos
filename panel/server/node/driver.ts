@@ -20,6 +20,28 @@ export interface NodeDriver {
   ensureBindDirs(slug: string, sources: string[]): Promise<void>
   /** Deletes DATA_ROOT/stacks/<slug> (purge), including files owned by container uids. */
   removeStackDir(slug: string): Promise<void>
+  /** Host ports currently published by running containers. */
+  publishedPorts(): Promise<PublishedPort[]>
+  /** Sends a line to a service's stdin (console command). */
+  sendInput(slug: string, service: string, text: string): Promise<void>
+  /** Streams resource samples for a service until stop() is called. */
+  streamStats(slug: string, service: string, onSample: (s: ContainerStats) => void, onEnd: () => void): () => void
+}
+
+export interface PublishedPort {
+  port: number
+  protocol: string
+  /** compose project label, if any */
+  project: string | null
+}
+
+export interface ContainerStats {
+  at: string
+  cpuPercent: number
+  memoryBytes: number
+  memoryLimitBytes: number
+  netRxBytes: number
+  netTxBytes: number
 }
 
 export interface ComposeProject {

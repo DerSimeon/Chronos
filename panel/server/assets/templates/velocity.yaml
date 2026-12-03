@@ -1,0 +1,36 @@
+slug: velocity
+name: Velocity
+description: Velocity Minecraft proxy (itzg/mc-proxy).
+kind: server
+version: 1
+icon: i-lucide-network
+primaryService: proxy
+console: true
+variables:
+  - key: MEMORY
+    label: Memory
+    type: string
+    default: 512M
+    pattern: '^\d+[MG]$'
+  - key: PROXY_PORT
+    label: Proxy port
+    description: Host port players connect to. Leave empty to pick a free one.
+    type: port
+    default: 25577
+compose: |
+  services:
+    proxy:
+      image: itzg/mc-proxy:latest
+      restart: unless-stopped
+      stdin_open: true
+      tty: true
+      stop_grace_period: 30s
+      environment:
+        TYPE: VELOCITY
+        MEMORY: ${MEMORY}
+        UID: 1000
+        GID: 1000
+      ports:
+        - "${PROXY_PORT}:25577"
+      volumes:
+        - ./volumes/server:/server
