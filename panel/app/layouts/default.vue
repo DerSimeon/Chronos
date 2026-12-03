@@ -6,7 +6,8 @@ const { user, clear } = useUserSession()
 const items = computed<NavigationMenuItem[]>(() => {
   const nav: NavigationMenuItem[] = [
     { label: 'Overview', icon: 'i-lucide-house', to: '/' },
-    { label: 'API tokens', icon: 'i-lucide-key-round', to: '/tokens' }
+    { label: 'API tokens', icon: 'i-lucide-key-round', to: '/tokens' },
+    { label: 'Account', icon: 'i-lucide-user-cog', to: '/account' }
   ]
   if (user.value?.role === 'admin') {
     nav.push(

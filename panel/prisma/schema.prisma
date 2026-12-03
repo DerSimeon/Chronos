@@ -17,15 +17,44 @@ enum Role {
 model User {
   id           String     @id @default(uuid()) @db.Uuid
   username     String     @unique
-  passwordHash String
+  /// null = no password login for this user (e.g. Discord-only).
+  passwordHash String?
   role         Role       @default(viewer)
-  authProvider String     @default("local")
-  externalId   String?
   disabledAt   DateTime?
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
   tokens       ApiToken[]
+  identities   UserIdentity[]
+  recoveryCodes RecoveryCode[]
   serviceAccountsCreated ServiceAccount[]
+}
+
+/// External login linked to a user (Discord now, OIDC later). Only linked identities can log in.
+model UserIdentity {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// "discord"
+  provider    String
+  /// Provider's stable user id (Discord snowflake).
+  subject     String
+  displayName String?
+  lastLoginAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([provider, subject])
+  @@unique([userId, provider])
+}
+
+/// One-time login codes minted by `bun run recover` on the host. Stored hashed.
+model RecoveryCode {
+  id        String    @id @db.Uuid
+  hash      String    @unique
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
 }
 
 model ServiceAccount {

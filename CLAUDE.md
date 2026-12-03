@@ -11,7 +11,8 @@ Self-hosted panel for game servers and Docker Compose stacks. Plan: `docs/PLAN.m
 - `bun install`: also runs `prisma generate` + `nuxt prepare`
 - `bun run dev:infra`: Postgres on 127.0.0.1:5432 + socket-proxy on 127.0.0.1:12375 (needs `deploy/.env` with `POSTGRES_PASSWORD`)
 - `bun run dev`: Nuxt dev server on Bun (copy `.env.example` to `.env` first)
-- `bun run db:migrate -- --name <name>`: new Prisma migration from `prisma/schema.prisma`. Never edit applied migrations
+- New migration (agents: `prisma migrate dev` is interactive-only): `mkdir prisma/migrations/<UTC yyyymmddHHMMSS>_<name>` then `bunx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script -o <dir>/migration.sql`, review, `bunx prisma migrate deploy && bunx prisma generate`. Never edit applied migrations
+- `bun run recover [username]`: break-glass one-time login link (prod: `docker compose exec chronos bun scripts/recover.ts [username]`)
 - `bun run typecheck`, `bun run lint`, `bun run test`: must all pass
 - Prod: `cd deploy && docker compose up -d --build`
 
@@ -25,6 +26,8 @@ Self-hosted panel for game servers and Docker Compose stacks. Plan: `docs/PLAN.m
 
 ## Rules
 - Every endpoint calls `requireScope` (or `requirePrincipal` / `requireSessionUser`). Every mutation calls `audit(...)`.
+- Login methods come from `authMethods()` only. Start sessions with `startSession()` (it audits). Never add a login path that bypasses `CHRONOS_AUTH_METHODS` except the recovery code.
+- `nuxt-auth-utils` callbacks are typed with `nuxt/server`'s `RequestEvent`; cast to h3's `H3Event` once at the top (see `server/routes/auth/discord.get.ts`).
 - Errors: `throw createError({ statusCode, statusMessage, data: { code } })`. Never leak stack traces or secrets.
 - Zod: `import * as z from 'zod'` (the named `{ z }` import breaks under Bun's Vite SSR).
 - All user paths go through `pathGuard(stackRoot, rel)` (M3). Every compose save/deploy goes through `lintCompose` unless `stack.unsafe` (M1).

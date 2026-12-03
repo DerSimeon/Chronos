@@ -12,6 +12,8 @@ ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
 RUN echo '{"type":"module"}' > package.json && bun add prisma@7.10.1 && rm -rf ~/.bun/install/cache
 COPY prisma ./prisma
 COPY prisma.config.ts ./
+# Break-glass login: docker compose exec chronos bun scripts/recover.ts <username>
+COPY scripts ./scripts
 COPY --from=build /app/.output ./.output
 USER bun
 EXPOSE 3000

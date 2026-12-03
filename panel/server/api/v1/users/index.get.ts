@@ -1,4 +1,5 @@
 export default defineEventHandler(async (event) => {
   await requireScope(event, 'admin:users')
-  return usePrisma().user.findMany({ select: userSelect, orderBy: { createdAt: 'asc' } })
+  const users = await usePrisma().user.findMany({ include: userInclude, orderBy: { createdAt: 'asc' } })
+  return users.map(toUserDto)
 })

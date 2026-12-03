@@ -12,7 +12,7 @@ Self-hosted panel for game/proxy servers and Docker Compose infrastructure. Pers
 | UI | Nuxt UI 4 + Tailwind | Given | — |
 | Data store | **Postgres 18 + Prisma 7** (`@prisma/adapter-pg`, `prisma migrate`) | Chosen by owner. Native arrays/JSON, CHECK constraints, real concurrency for scheduler + API | SQLite + Drizzle (original proposal) |
 | Validation | zod schemas in `shared/`, used by API and forms | One source for types and validation | — |
-| Human auth | Local users, scrypt via `nuxt-auth-utils` `hashPassword`, sealed-cookie sessions keyed by `NUXT_APP_SECRET`. First user is created from `CHRONOS_ADMIN_*` env on first boot | Requested: no OIDC now. nuxt-auth-utils already ships OIDC providers, so OIDC later is one slice | Lucia (deprecated), custom JWT |
+| Human auth | `CHRONOS_AUTH_METHODS` = `password`, `discord` or both. Password: scrypt via `nuxt-auth-utils`. Discord: OAuth (`identify` scope) via `nuxt-auth-utils`, **link-only** (an admin sets the Discord ID, or a logged-in user links on /account; unknown Discord accounts are rejected). Sessions: sealed cookie keyed by `NUXT_APP_SECRET`. **Break-glass**: `bun scripts/recover.ts <user>` on the host prints a single-use 15-min login link, works whatever methods are on, creates the first admin if none exist | Host shell access is already full trust, so recovery needs no extra secret and leaves no permanent backdoor password | Env-var master password (permanent backdoor); open Discord sign-up |
 | Human authz | Roles `admin` / `operator` / `viewer`, each mapping to a fixed scope set | Same scope check for humans and tokens | Per-resource ACL for users (YAGNI) |
 | Machine auth | Service accounts + tokens `chr_<32B base64url>`. Stored as sha256 (unique) + 12-char display prefix, shown once, revocable, with optional expiry and optional resource restriction | High-entropy tokens need no slow hash. Lookup is by hash; the prefix is only for display | Hashing tokens with argon2: slow per request and adds no security |
 | Template model | **Template = compose.yml with `${VAR}` placeholders + variable/form spec + metadata.** Values are stored per stack and passed as env to `docker compose`. Compose does the interpolation, so there is no compiler | Your lean, but simpler: compose already does templating. "Eject" = switch to editing raw compose | Pterodactyl-style eggs with install scripts: a second runtime path |
@@ -69,7 +69,9 @@ flowchart LR
 
 | Entity | Key fields |
 |---|---|
-| `user` | id, username (unique), passwordHash, role (admin/operator/viewer), authProvider ('local'), externalId?, disabledAt?, createdAt |
+| `user` | id, username (unique), passwordHash? (null = no password login), role (admin/operator/viewer), disabledAt?, createdAt |
+| `user_identity` | id, userId, provider ('discord'), subject (Discord id), displayName, lastLoginAt. Unique (provider, subject) and (userId, provider) |
+| `recovery_code` | id, hash (sha256, unique), userId, expiresAt, usedAt? |
 | `service_account` | id, name, description, createdBy→user, disabledAt? |
 | `api_token` | id, ownerType (user/service_account), ownerId, name, prefix (unique), hash, scopes json[], resourceIds json[]?, expiresAt?, lastUsedAt?, revokedAt?, createdAt |
 | `node` | id, name, kind (local/agent), url?, tokenHash?. Seeded with `local` |
@@ -92,7 +94,10 @@ A token's effective scopes = token scopes ∩ owner role (service accounts: the 
 
 | Resource | Verbs | Scope |
 |---|---|---|
-| `/auth/login`, `/auth/logout`, `/me` | POST, POST, GET | — / session |
+| `/auth/methods`, `/auth/login`, `/auth/logout`, `/auth/recover` | GET, POST, POST, POST | public / — / session / one-time code |
+| `/auth/discord` (not under /api) | GET (OAuth start + callback; links if logged in) | public |
+| `/me` | GET | any principal |
+| `/account`, `/account/password`, `/account/identities/:provider` | GET, PUT, DELETE (refuses to remove the last usable login) | session |
 | `/users`, `/users/:id` | GET POST PATCH DELETE | admin:users |
 | `/service-accounts[/:id]` | GET POST PATCH DELETE | admin:tokens |
 | `/tokens` (own), `/service-accounts/:id/tokens` | GET POST, DELETE `/:id` (revoke) | session / admin:tokens |
@@ -159,7 +164,8 @@ The ready-to-paste CLAUDE.md is the repo-root `CLAUDE.md`.
 
 | Item | Impact | Default |
 |---|---|---|
-| OIDC dropped from v1 | Original "Decided" item changed | Local accounts now. `authProvider`/`externalId` columns reserved. OIDC = one later slice |
+| OIDC dropped from v1; Discord instead | Original "Decided" item changed | Identities live in `user_identity`, so OIDC is another provider row later |
+| Discord outage or misconfiguration locks everyone out | No login | Host-side `recover` script works regardless of `CHRONOS_AUTH_METHODS`. The panel refuses to start if Discord is enabled without credentials |
 | `stack:deploy` with `unsafe` ≈ host root | Escape from containment | Linter on by default, `unsafe` admin-only + audited, never in default token scopes |
 | Compose CLI needs endpoints the proxy denies | Deploy failures | M0 integration test runs `compose up/pull/down` through the proxy. Adjust the allowlist there, not ad hoc |
 | Same-path bind convention (`DATA_ROOT` identical inside/outside) | Compose resolves bind paths in the panel, and Docker resolves them on the host | Enforced at boot: the panel checks a marker file via a throwaway container mount. Fail fast if it is missing |

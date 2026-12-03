@@ -1,7 +1,17 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
 
-interface User { id: string, username: string, role: Role, disabledAt: string | null, createdAt: string }
+interface User {
+  id: string
+  username: string
+  role: Role
+  disabledAt: string | null
+  createdAt: string
+  hasPassword: boolean
+  identities: { provider: string, subject: string, displayName: string | null }[]
+}
+
+const discordOf = (u: User) => u.identities.find(i => i.provider === 'discord')
 
 const toast = useToast()
 const { user: me } = useUserSession()
@@ -10,6 +20,7 @@ const { data: users, refresh } = await useFetch<User[]>('/api/v1/users', { defau
 const columns: TableColumn<User>[] = [
   { accessorKey: 'username', header: 'Username' },
   { accessorKey: 'role', header: 'Role' },
+  { id: 'login', header: 'Login' },
   { id: 'status', header: 'Status' },
   { accessorKey: 'createdAt', header: 'Created' },
   { id: 'actions' }
@@ -33,11 +44,12 @@ const remove = (u: User) =>
   call(() => $fetch(`/api/v1/users/${u.id}`, { method: 'DELETE' }), `Deleted ${u.username}`)
 
 const createOpen = ref(false)
-const createForm = reactive({ username: '', password: '', role: 'operator' as Role })
+const createForm = reactive({ username: '', password: '', discordId: '', role: 'operator' as Role })
 async function create() {
-  await call(() => $fetch('/api/v1/users', { method: 'POST', body: createForm }), `Created ${createForm.username}`)
+  const body = { username: createForm.username, role: createForm.role, password: createForm.password || undefined, discordId: createForm.discordId || undefined }
+  await call(() => $fetch('/api/v1/users', { method: 'POST', body }), `Created ${createForm.username}`)
   createOpen.value = false
-  Object.assign(createForm, { username: '', password: '', role: 'operator' })
+  Object.assign(createForm, { username: '', password: '', discordId: '', role: 'operator' })
 }
 
 const pwUser = ref<User | null>(null)
@@ -46,6 +58,17 @@ async function setPassword() {
   await patch(pwUser.value!, { password: newPassword.value }, `Password changed for ${pwUser.value!.username}`)
   pwUser.value = null
   newPassword.value = ''
+}
+
+const discordUser = ref<User | null>(null)
+const discordId = ref('')
+function editDiscord(u: User) {
+  discordUser.value = u
+  discordId.value = discordOf(u)?.subject ?? ''
+}
+async function saveDiscord() {
+  await patch(discordUser.value!, { discordId: discordId.value || null }, `Discord updated for ${discordUser.value!.username}`)
+  discordUser.value = null
 }
 
 const roleItems = [...ROLES]
@@ -80,6 +103,25 @@ const roleItems = [...ROLES]
             @update:model-value="(role) => patch(row.original, { role }, `Role updated`)"
           />
         </template>
+        <template #login-cell="{ row }">
+          <div class="flex gap-1">
+            <UBadge
+              v-if="row.original.hasPassword"
+              label="password"
+              color="neutral"
+              variant="subtle"
+              size="sm"
+            />
+            <UBadge
+              v-if="discordOf(row.original)"
+              :label="discordOf(row.original)!.displayName ?? 'discord'"
+              icon="i-simple-icons-discord"
+              color="neutral"
+              variant="subtle"
+              size="sm"
+            />
+          </div>
+        </template>
         <template #status-cell="{ row }">
           <UBadge
             v-if="row.original.disabledAt"
@@ -108,6 +150,13 @@ const roleItems = [...ROLES]
               variant="ghost"
               size="sm"
               @click="pwUser = row.original"
+            />
+            <UButton
+              label="Discord"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              @click="editDiscord(row.original)"
             />
             <UButton
               :label="row.original.disabledAt ? 'Enable' : 'Disable'"
@@ -149,14 +198,23 @@ const roleItems = [...ROLES]
             </UFormField>
             <UFormField
               label="Password"
-              help="At least 8 characters."
-              required
+              help="At least 8 characters. Optional if a Discord ID is set."
             >
               <UInput
                 v-model="createForm.password"
                 type="password"
                 class="w-full"
                 autocomplete="new-password"
+              />
+            </UFormField>
+            <UFormField
+              label="Discord user ID"
+              help="Optional. In Discord (developer mode): right-click the user, Copy User ID."
+            >
+              <UInput
+                v-model="createForm.discordId"
+                class="w-full"
+                inputmode="numeric"
               />
             </UFormField>
             <UFormField label="Role">
@@ -173,7 +231,38 @@ const roleItems = [...ROLES]
             type="submit"
             form="create-user"
             label="Create"
-            :disabled="!createForm.username || createForm.password.length < 8"
+            :disabled="!createForm.username || (createForm.password.length < 8 && !createForm.discordId)"
+          />
+        </template>
+      </UModal>
+
+      <UModal
+        :open="!!discordUser"
+        :title="`Discord for ${discordUser?.username}`"
+        @update:open="(v) => { if (!v) discordUser = null }"
+      >
+        <template #body>
+          <form
+            id="set-discord"
+            @submit.prevent="saveDiscord"
+          >
+            <UFormField
+              label="Discord user ID"
+              help="Leave empty to unlink."
+            >
+              <UInput
+                v-model="discordId"
+                class="w-full"
+                inputmode="numeric"
+              />
+            </UFormField>
+          </form>
+        </template>
+        <template #footer>
+          <UButton
+            type="submit"
+            form="set-discord"
+            label="Save"
           />
         </template>
       </UModal>
