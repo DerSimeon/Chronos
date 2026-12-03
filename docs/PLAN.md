@@ -175,6 +175,18 @@ The ready-to-paste CLAUDE.md is the repo-root `CLAUDE.md`.
 | **M8** ✅ | UI redesign ("Option D") | Navy/sky theme (IBM Plex), icon rail + top bar with breadcrumbs and caution/fault pills, account menu (language, settings, sign out). Overview: KPI cards with sparklines, needs-attention list, recent activity, filterable stack cards. Stacks table with filter chips. Stack page: header with status, meta and power group; tabs Console (+ stats, next up), Files, Services, Configuration (settings/variables, resources, compose), Schedules (+ run history), Backups (table, off-site). Global Schedules (all schedules + per-stack manager) and Backups (per stack + off-site settings) pages; Access with Users / Roles (read-only matrix) / API tokens / Service accounts tabs | Every page renders without console or hydration errors, phone width has no horizontal overflow | e2e updated (18 + new pages in the overflow check) | — |
 | later | OIDC (nuxt-auth-utils OIDC provider, group→role map), Traefik ingress, `chronos-agent` + RemoteDriver | — | — | — |
 
+### Backlog from the Option D design (shown in the mockup, no backend yet)
+
+Left out of M8 on purpose. Each needs schema/API work before the UI:
+
+- **Secret sharing**: reusable secrets across stacks, `${secret:name}` insertion in the compose editor, and a rendered preview of the final compose.
+- **More resource controls**: OOM kill toggle, swap, memory reservation, `cpu_shares`, CPU quota, log rotation, JVM heap/flags fields, restart policy, stop signal and grace period. Today only `cpuLimit` / `memoryLimitMb` exist (`stackOverride`).
+- **Editable roles**: the Roles tab is a read-only view of `ROLE_SCOPES`; custom roles need a `Role` table and a scope editor.
+- **Invite links + per-user stack access**: one-time invite URLs, and restricting a user (not just a token) to chosen stacks.
+- **Stack-level Kill**: Kill exists per service only.
+- **Per-stack CPU/memory sparklines** on overview cards: needs a stats history per stack (today only host-wide, kept in the browser).
+- **Token "Renew 90d"**: extend a token's expiry in place instead of creating a new one.
+
 ## 7. Risks and open questions
 
 | Item | Impact | Default |
