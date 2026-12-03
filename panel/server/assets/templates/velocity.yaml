@@ -17,6 +17,9 @@ variables:
     description: Host port players connect to. Leave empty to pick a free one.
     type: port
     default: 25577
+configFiles:
+  - { path: server/velocity.toml, label: velocity.toml }
+  - { path: server/forwarding.secret, label: Forwarding secret }
 compose: |
   services:
     proxy:

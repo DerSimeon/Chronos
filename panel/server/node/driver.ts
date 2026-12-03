@@ -26,6 +26,22 @@ export interface NodeDriver {
   sendInput(slug: string, service: string, text: string): Promise<void>
   /** Streams resource samples for a service until stop() is called. */
   streamStats(slug: string, service: string, onSample: (s: ContainerStats) => void, onEnd: () => void): () => void
+  /** File manager, rooted at the stack's volumes/ dir. Paths are relative; escapes throw PathDenied. */
+  files: {
+    list(slug: string, rel: string): Promise<FileEntry[]>
+    read(slug: string, rel: string): Promise<{ size: number, stream: NodeJS.ReadableStream }>
+    write(slug: string, rel: string, body: ReadableStream<Uint8Array>, maxBytes: number): Promise<number>
+    mkdir(slug: string, rel: string): Promise<void>
+    move(slug: string, from: string, to: string): Promise<void>
+    remove(slug: string, rel: string): Promise<void>
+  }
+}
+
+export interface FileEntry {
+  name: string
+  type: 'file' | 'dir' | 'symlink'
+  size: number
+  modifiedAt: string
 }
 
 export interface PublishedPort {
@@ -56,3 +72,6 @@ export interface NodePing {
   apiVersion?: string
   error?: string
 }
+
+/** Thrown by drivers when a user path escapes the stack's files (traversal, absolute, symlink out). */
+export class PathDenied extends Error {}

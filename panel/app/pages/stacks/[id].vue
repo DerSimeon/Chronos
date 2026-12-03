@@ -138,6 +138,7 @@ const tabs = computed<TabsItem[]>(() => [
   template.value
     ? { label: 'Settings', icon: 'i-lucide-sliders-horizontal', slot: 'settings' as const }
     : { label: 'Variables', icon: 'i-lucide-braces', slot: 'variables' as const },
+  ...(can('server:files:read') ? [{ label: 'Files', icon: 'i-lucide-folder', slot: 'files' as const }] : []),
   { label: 'Compose', icon: 'i-lucide-file-code', slot: 'compose' as const },
   { label: 'Runs', icon: 'i-lucide-history', slot: 'runs' as const }
 ])
@@ -271,6 +272,15 @@ const stateColor = (s: string) => (s === 'running' ? 'success' : s === 'exited' 
               @click="saveValues"
             />
           </div>
+        </template>
+
+        <template #files>
+          <FileManager
+            class="pt-2"
+            :stack-id="id"
+            :can-write="can('server:files:write')"
+            :config-files="template?.configFiles"
+          />
         </template>
 
         <template #services>

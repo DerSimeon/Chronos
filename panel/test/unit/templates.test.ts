@@ -20,6 +20,8 @@ describe('built-in templates', () => {
     if (t.primaryService) expect(services).toContain(t.primaryService)
     if (t.console) expect(t.compose).toMatch(/stdin_open: true[\s\S]*tty: true/)
     expect(new Set(t.variables.map(v => v.key)).size).toBe(t.variables.length)
+    const mounted = [...t.compose.matchAll(/\.\/volumes\/([^:\s]+):/g)].map(m => m[1]!)
+    for (const f of t.configFiles) expect(mounted.some(m => f.path.startsWith(`${m}/`))).toBe(true)
   })
 })
 

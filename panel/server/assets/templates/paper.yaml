@@ -44,6 +44,11 @@ variables:
     description: Turn off only behind a Velocity proxy with modern forwarding.
     type: boolean
     default: true
+configFiles:
+  - { path: data/server.properties, label: server.properties }
+  - { path: data/ops.json, label: Operators }
+  - { path: data/whitelist.json, label: Whitelist }
+  - { path: data/config/paper-global.yml, label: Paper global config }
 compose: |
   services:
     server:

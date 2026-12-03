@@ -33,6 +33,8 @@ export const templateSchema = z.object({
   /** Primary service accepts console input (needs stdin_open + tty). */
   console: z.boolean().default(false),
   variables: z.array(variableSchema),
+  /** Shortcuts in the file manager, relative to the stack's volumes/ dir. */
+  configFiles: z.array(z.object({ path: z.string(), label: z.string() })).default([]),
   compose: z.string()
 })
 

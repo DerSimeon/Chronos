@@ -69,6 +69,7 @@ export interface Template {
   primaryService?: string
   console: boolean
   variables: TemplateVariable[]
+  configFiles: { path: string, label: string }[]
   compose: string
 }
 
@@ -88,9 +89,16 @@ export function templateValues(t: Template, vars: StackVar[] = []): TemplateValu
 
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g
-/** One log line as a terminal shows it: no escape codes, and a carriage return overwrites what came before it. */
-export function cleanLogLine(line: string) {
+/**
+ * One log line as a terminal shows it: no escape codes, and a carriage return overwrites what came before it.
+ * null = drop: console prompt redraws (JLine's `>` on TTY servers like Paper/Velocity) carry no output.
+ */
+export function cleanLogLine(line: string): string | null {
   const ts = /^\d{4}-\d\d-\d\dT\S+Z /.exec(line)?.[0] ?? ''
-  const text = line.slice(ts.length).replace(ANSI, '').split('\r').filter(Boolean).pop() ?? ''
+  const text = (line.slice(ts.length).replace(ANSI, '').split('\r').filter(Boolean).pop() ?? '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
+  // Prompt redraws look like `>....` or `>....=>....` (JLine's prompt plus cursor moves).
+  if (/^>[>.=\s]*$/.test(text)) return null
   return ts + text
 }

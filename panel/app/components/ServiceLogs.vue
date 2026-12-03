@@ -16,7 +16,9 @@ function connect() {
   source = new EventSource(`/api/v1/stacks/${props.stackId}/services/${encodeURIComponent(props.service)}/logs?tail=500`)
   source.onopen = () => (connected.value = true)
   source.onmessage = async (e) => {
-    lines.value.push(cleanLogLine(e.data))
+    const line = cleanLogLine(e.data)
+    if (line === null) return
+    lines.value.push(line)
     if (lines.value.length > 5000) lines.value.splice(0, lines.value.length - 5000)
     if (follow.value) {
       await nextTick()

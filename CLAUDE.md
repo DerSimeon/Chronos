@@ -30,7 +30,7 @@ Self-hosted panel for game servers and Docker Compose stacks. Plan: `docs/PLAN.m
 - `nuxt-auth-utils` callbacks are typed with `nuxt/server`'s `RequestEvent`; cast to h3's `H3Event` once at the top (see `server/routes/auth/discord.get.ts`).
 - Errors: `throw createError({ statusCode, statusMessage, data: { code } })`. Never leak stack traces or secrets.
 - Zod: `import * as z from 'zod'` (the named `{ z }` import breaks under Bun's Vite SSR).
-- All user paths go through `pathGuard(stackRoot, rel)` (M3). Every compose save goes through `validateCompose` (raw YAML lint, then `docker compose config`, then normalized lint) unless `stack.unsafe`.
+- All user file access goes through `useNode().files` (root = the stack's `volumes/`, `pathGuard` in `server/node/local/files.ts`); wrap calls in `fileOp()` so escapes are audited and fs errors map to HTTP. Serve user files only as attachments (`application/octet-stream`, `nosniff`). Every compose save goes through `validateCompose` (raw YAML lint, then `docker compose config`, then normalized lint) unless `stack.unsafe`.
 - Load stacks with `loadStack(event, scope)` (checks scope + token resource restriction). Run compose via `useNode().compose(composeProject(stack), args)`; long operations via `startJob` (202 + JobRun).
 - Never pass the panel's `process.env` to child processes: compose interpolates from it.
 - Templates: `server/assets/templates/<slug>.yaml` (spec in `server/utils/templates.ts`). Every `${VAR}` in a template's compose must be a declared variable (unit test enforces). Console templates need `stdin_open: true` + `tty: true` on the primary service.

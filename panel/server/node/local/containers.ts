@@ -24,7 +24,19 @@ export async function sendInput(docker: Docker, slug: string, service: string, t
   const container = docker.getContainer(info.Id)
   const { Config } = await container.inspect()
   if (!Config.OpenStdin) throw new Error(`Service ${service} has no stdin (needs stdin_open: true and tty: true)`)
-  const stream = await container.attach({ stream: true, stdin: true, hijack: true }) as unknown as Duplex
+  // Dial directly with an empty body (Content-Length: 0). dockerode's attach() sends its options as a JSON body,
+  // and after the hijack the daemon forwards unread body bytes to stdin: the server sometimes got
+  // `{"stream":true,...}` typed in front of the command. No body at all (chunked) makes the proxy wait forever.
+  const stream = await new Promise<Duplex>((resolve, reject) => docker.modem.dial({
+    path: `/containers/${info.Id}/attach?`,
+    method: 'POST',
+    isStream: true,
+    hijack: true,
+    openStdin: true,
+    file: Buffer.alloc(0),
+    statusCodes: { 101: true, 200: true, 404: 'no such container', 500: 'server error' },
+    options: { stream: true, stdin: true }
+  }, (e: unknown, s: unknown) => (e ? reject(e) : resolve(s as Duplex))))
   await new Promise<void>((resolve, reject) => stream.write(`${text}\n`, e => (e ? reject(e) : resolve())))
   // Give Docker a moment to forward, then drop the connection without a half-close (that would read as EOF).
   setTimeout(() => stream.destroy(), 250)
