@@ -9,7 +9,7 @@ Self-hosted panel for game servers and Docker Compose stacks. Plan: `docs/PLAN.m
 
 ## Commands (in `panel/`)
 - `bun install`: also runs `prisma generate` + `nuxt prepare`
-- `bun run dev:infra`: Postgres on 127.0.0.1:5432 + socket-proxy on 127.0.0.1:12375 (needs `deploy/.env` with `POSTGRES_PASSWORD`)
+- `bun run dev:infra`: Postgres on 127.0.0.1:5432 + socket-proxy on 127.0.0.1:12375 (needs `deploy/.env` with `POSTGRES_PASSWORD`). Dev needs the docker CLI with the compose plugin on PATH
 - `bun run dev`: Nuxt dev server on Bun (copy `.env.example` to `.env` first)
 - New migration (agents: `prisma migrate dev` is interactive-only): `mkdir prisma/migrations/<UTC yyyymmddHHMMSS>_<name>` then `bunx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script -o <dir>/migration.sql`, review, `bunx prisma migrate deploy && bunx prisma generate`. Never edit applied migrations
 - `bun run recover [username]`: break-glass one-time login link (prod: `docker compose exec chronos bun scripts/recover.ts [username]`)
@@ -30,7 +30,9 @@ Self-hosted panel for game servers and Docker Compose stacks. Plan: `docs/PLAN.m
 - `nuxt-auth-utils` callbacks are typed with `nuxt/server`'s `RequestEvent`; cast to h3's `H3Event` once at the top (see `server/routes/auth/discord.get.ts`).
 - Errors: `throw createError({ statusCode, statusMessage, data: { code } })`. Never leak stack traces or secrets.
 - Zod: `import * as z from 'zod'` (the named `{ z }` import breaks under Bun's Vite SSR).
-- All user paths go through `pathGuard(stackRoot, rel)` (M3). Every compose save/deploy goes through `lintCompose` unless `stack.unsafe` (M1).
+- All user paths go through `pathGuard(stackRoot, rel)` (M3). Every compose save goes through `validateCompose` (raw YAML lint, then `docker compose config`, then normalized lint) unless `stack.unsafe`.
+- Load stacks with `loadStack(event, scope)` (checks scope + token resource restriction). Run compose via `useNode().compose(composeProject(stack), args)`; long operations via `startJob` (202 + JobRun).
+- Never pass the panel's `process.env` to child processes: compose interpolates from it.
 - Secrets: seal before storing, never log or return, never write to disk; pass only as child-process env.
 - Compose project name `chr-<slug>`; never set `container_name`.
 - No new dependency without a one-line reason. Prefer what is installed.

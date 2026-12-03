@@ -6,5 +6,7 @@ services:
   socket-proxy:
     environment:
       SP_ALLOWFROM: 0.0.0.0/0
+      # Must match the panel's CHRONOS_DATA_ROOT as the docker CLI sends it (panel/.env).
+      SP_ALLOWBINDMOUNTFROM: ${DEV_DATA_ROOT:-/srv/chronos/data}
     ports: [127.0.0.1:12375:2375]
     networks: [default]

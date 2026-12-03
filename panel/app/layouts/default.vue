@@ -6,6 +6,7 @@ const { user, clear } = useUserSession()
 const items = computed<NavigationMenuItem[]>(() => {
   const nav: NavigationMenuItem[] = [
     { label: 'Overview', icon: 'i-lucide-house', to: '/' },
+    { label: 'Stacks', icon: 'i-lucide-layers', to: '/stacks' },
     { label: 'API tokens', icon: 'i-lucide-key-round', to: '/tokens' },
     { label: 'Account', icon: 'i-lucide-user-cog', to: '/account' }
   ]

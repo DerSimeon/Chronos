@@ -117,3 +117,49 @@ model AuditEvent {
   @@index([at])
   @@index([resourceType, resourceId])
 }
+
+/// A Compose project. Docker project name is `chr-<slug>`; files live in DATA_ROOT/stacks/<slug>/.
+model Stack {
+  id        String     @id @default(uuid()) @db.Uuid
+  slug      String     @unique
+  name      String
+  nodeId    String     @default("local")
+  /// compose.yml as written by the user (variables stay as ${VAR}).
+  compose   String
+  /// Skips the compose linter. Only settable with stack:unsafe.
+  unsafe    Boolean    @default(false)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  vars      StackVar[]
+  runs      JobRun[]
+}
+
+/// Interpolation variables passed as env to `docker compose`. Secret values are sealed (enc:v1:...).
+model StackVar {
+  stackId String  @db.Uuid
+  stack   Stack   @relation(fields: [stackId], references: [id], onDelete: Cascade)
+  key     String
+  value   String
+  secret  Boolean @default(false)
+
+  @@id([stackId, key])
+}
+
+/// One execution of a long operation (deploy, pull, scheduled job...). Output is the last 64 KB.
+model JobRun {
+  id         String    @id @default(uuid()) @db.Uuid
+  stackId    String?   @db.Uuid
+  stack      Stack?    @relation(fields: [stackId], references: [id], onDelete: Cascade)
+  action     String
+  /// queued | running | success | failed
+  status     String    @default("running")
+  trigger    String    @default("manual")
+  actorType  String
+  actorName  String?
+  exitCode   Int?
+  output     String    @default("")
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@index([stackId, startedAt])
+}

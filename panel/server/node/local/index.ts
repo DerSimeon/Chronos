@@ -1,7 +1,10 @@
 import Docker from 'dockerode'
 import type { NodeDriver } from '../driver'
+import { checkStorage, compose, composeConfig, composeLogs, ensureBindDirs, removeStackDir, stackDir, writeCompose } from './compose'
 
-/** Talks to Docker via DOCKER_HOST (the socket proxy in production). */
+const HELPER_IMAGE = 'alpine:3.22'
+
+/** Docker via DOCKER_HOST (the socket proxy in production); compose via the docker CLI with the same DOCKER_HOST. */
 export function createLocalDriver(): NodeDriver {
   const docker = new Docker()
   return {
@@ -12,6 +15,35 @@ export function createLocalDriver(): NodeDriver {
       } catch (e) {
         return { ok: false, error: (e as Error).message }
       }
-    }
+    },
+    checkStorage,
+    stackDir,
+    composeConfig,
+    writeCompose,
+    compose,
+    composeLogs,
+    ensureBindDirs,
+    removeStackDir: slug => removeStackDir(slug, dir => rmAsRoot(docker, dir))
+  }
+}
+
+/** Empties `dir` with a throwaway root container (the dir is inside the data root, so the socket proxy allows the bind). */
+async function rmAsRoot(docker: Docker, dir: string) {
+  const images = await docker.listImages({ filters: { reference: [HELPER_IMAGE] } })
+  if (!images.length) {
+    const stream = await docker.pull(HELPER_IMAGE)
+    await new Promise((resolve, reject) => docker.modem.followProgress(stream, err => (err ? reject(err) : resolve(null))))
+  }
+  const c = await docker.createContainer({
+    Image: HELPER_IMAGE,
+    Cmd: ['sh', '-c', 'rm -rf /target/* /target/.[!.]* /target/..?* 2>/dev/null; true'],
+    HostConfig: { Binds: [`${dir}:/target`], NetworkMode: 'none' },
+    Labels: { 'chronos.helper': 'rm' }
+  })
+  try {
+    await c.start()
+    await c.wait()
+  } finally {
+    await c.remove({ force: true })
   }
 }

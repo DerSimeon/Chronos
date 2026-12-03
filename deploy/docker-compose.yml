@@ -13,6 +13,7 @@ services:
       DATABASE_URL: postgresql://chronos:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/chronos
       NUXT_APP_SECRET: ${NUXT_APP_SECRET:-}
       DOCKER_HOST: tcp://socket-proxy:2375
+      CHRONOS_MASTER_KEY: ${CHRONOS_MASTER_KEY:-}
       CHRONOS_DATA_ROOT: ${CHRONOS_DATA_ROOT:-/srv/chronos/data}
       CHRONOS_ADMIN_USERNAME: ${CHRONOS_ADMIN_USERNAME:-admin}
       CHRONOS_ADMIN_PASSWORD: ${CHRONOS_ADMIN_PASSWORD:-}
@@ -54,10 +55,11 @@ services:
     security_opt: [no-new-privileges]
     environment:
       SP_ALLOWFROM: ${PROXY_ALLOWFROM:-chronos}
+      # Docker refuses bind mounts outside the data root, even if the panel's linter missed one.
+      SP_ALLOWBINDMOUNTFROM: ${CHRONOS_DATA_ROOT:-/srv/chronos/data}
     command:
       - -listenip=0.0.0.0
       - -loglevel=INFO
-      - -allowbindmountfrom=${CHRONOS_DATA_ROOT:-/srv/chronos/data}
       - -allowHEAD=(/v1\.[0-9]+)?/_ping
       - -allowGET=(/v1\.[0-9]+)?/(_ping|version|info|events.*|containers/.*|images/.*|networks.*|volumes.*|exec/.*|distribution/.*)
       - -allowPOST=(/v1\.[0-9]+)?/(containers/.*|images/create.*|networks/.*|volumes/.*|exec/.*)

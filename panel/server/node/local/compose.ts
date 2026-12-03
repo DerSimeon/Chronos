@@ -1,0 +1,136 @@
+import { spawn } from 'node:child_process'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import type { ComposeProject } from '../driver'
+
+const OUTPUT_LIMIT = 64 * 1024
+
+export function dataRoot() {
+  return path.resolve(process.env.CHRONOS_DATA_ROOT || '/srv/chronos/data')
+}
+
+export function stackDir(slug: string) {
+  return path.join(dataRoot(), 'stacks', slug)
+}
+
+/**
+ * The compose process gets the stack's variables plus only what the CLI needs to run.
+ * Never the panel's own env: compose interpolates ${...} from it, so DATABASE_URL etc. would leak into containers.
+ */
+// Windows names (SystemRoot, ProgramFiles, ...) are only for dev on Docker Desktop; the CLI finds its plugins through ProgramFiles.
+const PASS_THROUGH = ['PATH', 'DOCKER_HOST', 'HOME', 'DOCKER_CONFIG', 'SystemRoot', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'ProgramData', 'ProgramFiles']
+function composeEnv(vars: Record<string, string>) {
+  const env: Record<string, string> = { ...vars }
+  // Case-insensitive: Windows spells it "Path", and process.env is not always the case-insensitive proxy.
+  const wanted = new Set(PASS_THROUGH.map(k => k.toLowerCase()))
+  for (const [k, v] of Object.entries(process.env)) if (v && wanted.has(k.toLowerCase())) env[k] = v
+  return env
+}
+
+function baseArgs(slug: string, file: string) {
+  return ['compose', '-p', `chr-${slug}`, '--project-directory', stackDir(slug), '-f', file]
+}
+
+function run(args: string[], env: Record<string, string>, opts: { stdin?: string, onOutput?: (s: string) => void, timeoutMs?: number } = {}) {
+  return new Promise<{ exitCode: number, output: string, stdout: string }>((resolve) => {
+    const child = spawn('docker', args, { env, windowsHide: true })
+    let output = ''
+    let stdout = ''
+    const collect = (buf: Buffer, isStdout: boolean) => {
+      const s = buf.toString('utf8')
+      output = (output + s).slice(-OUTPUT_LIMIT)
+      if (isStdout) stdout += s
+      opts.onOutput?.(s)
+    }
+    child.stdout.on('data', b => collect(b, true))
+    child.stderr.on('data', b => collect(b, false))
+    const timer = setTimeout(() => child.kill('SIGKILL'), opts.timeoutMs ?? 30 * 60_000)
+    child.on('error', (e) => {
+      clearTimeout(timer)
+      resolve({ exitCode: 127, output: `${output}\n${e.message}`, stdout })
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      resolve({ exitCode: code ?? 1, output, stdout })
+    })
+    child.stdin.end(opts.stdin ?? '')
+  })
+}
+
+export async function composeConfig(p: ComposeProject, yaml: string) {
+  const r = await run([...baseArgs(p.slug, '-'), 'config', '--format', 'json'], composeEnv(p.vars), { stdin: yaml, timeoutMs: 30_000 })
+  if (r.exitCode !== 0) return { ok: false as const, error: r.output.trim() }
+  try {
+    return { ok: true as const, config: JSON.parse(r.stdout) as unknown }
+  } catch {
+    return { ok: false as const, error: 'could not parse docker compose config output' }
+  }
+}
+
+export async function writeCompose(slug: string, yaml: string) {
+  await mkdir(stackDir(slug), { recursive: true })
+  await writeFile(path.join(stackDir(slug), 'compose.yml'), yaml, 'utf8')
+}
+
+export function compose(p: ComposeProject, args: string[], onOutput?: (s: string) => void) {
+  return run([...baseArgs(p.slug, path.join(stackDir(p.slug), 'compose.yml')), ...args], composeEnv(p.vars), { onOutput })
+}
+
+export function composeLogs(p: ComposeProject, service: string, opts: { tail: number, follow: boolean }, onLine: (l: string) => void, onEnd: () => void) {
+  const args = [...baseArgs(p.slug, path.join(stackDir(p.slug), 'compose.yml')), 'logs', '--no-color', '--no-log-prefix', '--timestamps', '--tail', String(opts.tail)]
+  if (opts.follow) args.push('--follow')
+  const child = spawn('docker', [...args, service], { env: composeEnv(p.vars), windowsHide: true })
+  let rest = ''
+  const onData = (b: Buffer) => {
+    const lines = (rest + b.toString('utf8')).split('\n')
+    rest = lines.pop() ?? ''
+    for (const l of lines) onLine(l.replace(/\r$/, ''))
+  }
+  child.stdout.on('data', onData)
+  child.stderr.on('data', onData)
+  child.on('close', () => {
+    if (rest) onLine(rest)
+    onEnd()
+  })
+  child.on('error', () => onEnd())
+  return () => {
+    child.kill()
+  }
+}
+
+export async function checkStorage() {
+  const dir = path.join(dataRoot(), 'stacks')
+  const probe = path.join(dir, `.write-test-${process.pid}`)
+  try {
+    await mkdir(dir, { recursive: true })
+    await writeFile(probe, '')
+    await rm(probe)
+  } catch (e) {
+    throw new Error(`[chronos] CHRONOS_DATA_ROOT ${dataRoot()} is not writable by uid ${process.getuid?.() ?? '?'}: ${(e as Error).message}. Fix: chown 1000:1000 the directory on the host.`, { cause: e })
+  }
+}
+
+/**
+ * Creates missing bind-mount sources as the panel user. Otherwise Docker creates them as root
+ * and the panel can no longer manage files there. Paths outside the stack directory are ignored.
+ */
+export async function ensureBindDirs(slug: string, sources: string[]) {
+  const root = stackDir(slug)
+  for (const src of sources) {
+    const rel = path.relative(root, path.resolve(src))
+    if (rel.startsWith('..') || path.isAbsolute(rel)) continue
+    await mkdir(src, { recursive: true })
+  }
+}
+
+/** Plain rm first; files written by containers as other uids (postgres, root) need a root helper container. */
+export async function removeStackDir(slug: string, rmAsRoot: (dir: string) => Promise<void>) {
+  try {
+    await rm(stackDir(slug), { recursive: true, force: true })
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    if (code !== 'EACCES' && code !== 'EPERM') throw e
+    await rmAsRoot(stackDir(slug))
+    await rm(stackDir(slug), { recursive: true, force: true })
+  }
+}

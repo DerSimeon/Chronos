@@ -6,6 +6,11 @@ COPY . .
 RUN bun install --frozen-lockfile && bun run build
 
 FROM oven/bun:1.4-slim
+ARG TARGETARCH
+ARG DOCKER_VERSION=29.10.1
+ARG COMPOSE_VERSION=5.8.1
+# Docker CLI + compose plugin: the panel runs `docker compose` against the socket proxy (DOCKER_HOST).
+RUN set -eux;     apt-get update; apt-get install -y --no-install-recommends ca-certificates curl;     case "${TARGETARCH:-amd64}" in amd64) a=x86_64 ;; arm64) a=aarch64 ;; *) echo "unsupported $TARGETARCH"; exit 1 ;; esac;     curl -fsSL "https://download.docker.com/linux/static/stable/$a/docker-$DOCKER_VERSION.tgz" | tar -xz -C /usr/local/bin --strip-components=1 docker/docker;     mkdir -p /usr/local/lib/docker/cli-plugins;     curl -fsSL -o /usr/local/lib/docker/cli-plugins/docker-compose "https://github.com/docker/compose/releases/download/v$COMPOSE_VERSION/docker-compose-linux-$a";     chmod +x /usr/local/lib/docker/cli-plugins/docker-compose;     apt-get purge -y curl; apt-get autoremove -y; rm -rf /var/lib/apt/lists/*;     docker --version; docker compose version
 WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
 # Prisma CLI only, for `migrate deploy` at startup.

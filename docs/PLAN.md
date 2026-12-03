@@ -20,6 +20,7 @@ Self-hosted panel for game/proxy servers and Docker Compose infrastructure. Pers
 | Servers vs stacks | **One entity: `stack`**. A "server" is a stack whose template has `kind: server` and marks a `primaryService` (console, files, power) | One runtime path, one table | Separate server model |
 | Compose driver | **Shell out to the `docker compose` v2 CLI** (pinned in the panel image) with `--format json`. Use dockerode for container ops (attach, logs, stats, exec, signals) | The CLI is the reference implementation of compose-spec (depends_on, healthchecks, profiles, networks). Reimplementing it is months of work | Compose against the Engine API directly |
 | Console | WebSocket (Nitro `defineWebSocketHandler`, crossws). On connect: `logs tail=500` then `attach` (stdin+stdout, tty). Stats are a separate WS from `container.stats({stream:true})` | Console is bidirectional, so WS. A tty means no multiplex framing to decode | SSE + POST for input: two channels |
+| Logs (M1) | **SSE** (`createEventStream`) from `docker compose logs -f` | One-way, reuses cookie/token auth and `requireScope` unchanged; EventSource reconnects by itself. WS stays for the bidirectional console (M2) | WS for logs too |
 | Scheduler | In-process **croner**. Schedules in Postgres, loaded on boot. Per-stack mutex. Missed runs are skipped and logged | Single process, no broker | BullMQ/Redis, system cron |
 | Secrets | AES-256-GCM in Postgres, key from `CHRONOS_MASTER_KEY` (32 B base64). Decrypted only into the child-process env of `docker compose`. Write-only in UI/API | No extra service. Never written to disk in plaintext | Vault (heavy), `.env` files on disk |
 | Backups | Files: `tar` + gzip streamed by the panel from the bind dir. Postgres: `docker exec pg_dump -Fc`, stdout piped to a file. Stored in `BACKUP_ROOT/<stack>/`, sha256 recorded. S3 later via restic | No extra deps, restore is simple | restic from day 1: more moving parts before needed |
@@ -110,13 +111,13 @@ A token's effective scopes = token scopes ∩ owner role (service accounts: the 
 | `/stacks/:id/{up,down,pull,redeploy}` | POST | stack:deploy |
 | `/stacks/:id/ps` | GET (services, state, ports, health) | stack:read |
 | `/stacks/:id/services/:svc/{start,stop,restart,kill}` | POST | server:power |
-| `/stacks/:id/services/:svc/logs` | WS (follow) / GET (`?tail=`) | stack:read |
+| `/stacks/:id/services/:svc/logs` | GET, SSE (`?tail=&follow=`) | stack:read |
 | `/stacks/:id/services/:svc/console` | WS (logs + attach stdin) | server:console |
 | `/stacks/:id/services/:svc/stats` | WS | stack:read |
 | `/stacks/:id/files?path=` | GET list/download, PUT write, POST mkdir/upload/move, DELETE | server:files:read / server:files:write |
 | `/stacks/:id/schedules[/:sid]` | GET / POST PATCH DELETE | schedule:read / schedule:write |
 | `/stacks/:id/schedules/:sid/run` | POST | schedule:run |
-| `/stacks/:id/runs[/:rid]` | GET | schedule:read |
+| `/stacks/:id/runs`, `/runs/:id` | GET (job history; a run's output) | stack:read |
 | `/stacks/:id/backups` | GET / POST (`{kind}`) | backup:read / backup:create |
 | `/stacks/:id/backups/:bid` | GET download / DELETE / PATCH pin | backup:read / backup:delete |
 | `/stacks/:id/backups/:bid/restore` | POST | backup:restore |
@@ -152,7 +153,7 @@ The ready-to-paste CLAUDE.md is the repo-root `CLAUDE.md`.
 | M | Slice | Delivers | Acceptance | Tests |
 |---|---|---|---|---|
 | **M0** ✅ | Skeleton + auth + deploy | Nuxt 4/Nuxt UI app shell, Postgres + Prisma migrations, env admin bootstrap, login/logout, users CRUD, service accounts + tokens UI (shown once), `requireScope`, audit table + `/audit` list, Dockerfile, deploy compose with socket-proxy, `GET /api/v1/node/ping` via driver (Docker version) | `docker compose up` in `deploy/`, then log in, then a "Docker OK" badge. A created token with `stack:read` gets 200 on `/me`, a revoked one gets 401, a missing scope gets 403. Audit rows exist for each step | unit: token hash, scope intersection (crypto moves to M1 with secrets). API smoke via curl. Playwright e2e deferred to M6 |
-| **M1** | Raw compose stacks | Create a stack from a pasted compose + env/secret vars, linter with inline errors, up/down/pull/redeploy, `ps` table, per-service logs (WS), service start/stop/restart/kill, delete (+purge) | Deploy an OpenObserve compose from the UI and reach it on its port. A linter rejects `privileged` and a bind to `/etc`. A secret never appears in GET responses or on disk (grep DATA_ROOT) | unit: linter table tests (≥15 cases). int: up/ps/down an `nginx:alpine` stack against real Docker |
+| **M1** ✅ | Raw compose stacks | Create a stack from a pasted compose + env/secret vars, linter with inline errors, up/down/pull/redeploy, `ps` table, per-service logs (WS), service start/stop/restart/kill, delete (+purge) | Deploy an OpenObserve compose from the UI and reach it on its port. A linter rejects `privileged` and a bind to `/etc`. A secret never appears in GET responses or on disk (grep DATA_ROOT) | unit: linter table tests (≥15 cases). int: up/ps/down an `nginx:alpine` stack against real Docker |
 | **M2** | Templates + game servers + console | Template spec loader, built-ins (Paper, Velocity, Husk, Postgres, OpenObserve), variable form generated from the spec, port allocation, eject, console WS (history + attach input), stats WS (CPU/mem/net sparkline) | Create Paper from the template via the form only. Console shows boot, `say hi` works, stop is graceful (world saved). Two servers get distinct ports. Eject shows the resolved compose | unit: template spec zod, port allocator. int: attach roundtrip with `alpine sh -c 'cat'`. e2e: create template stack form |
 | **M3** | File manager + config editor | Tree/list, Monaco-lite editor (`@guolao/vue-monaco-editor` or CodeMirror 6) for text, upload (multipart, streaming), download, mkdir/rename/delete, "Config" shortcuts from the template's `configFiles` | Edit `server.properties`, restart, and the change takes effect. Path traversal (`../`, absolute, symlink to `/etc`) returns 403 and is audited | unit: pathGuard fuzz table. int: symlink escape attempt on a real temp dir |
 | **M4** | Schedules + run history | Schedule CRUD (cron input + next-5-runs preview via croner), actions restart/command/redeploy, run-now, job_run list with output, per-stack mutex | A "say tick" every minute appears in the console. Overlapping runs give `skipped`. A disabled schedule never fires. Next runs survive a panel restart | unit: schedule service with fake clock. int: command action via attach |
@@ -175,4 +176,7 @@ The ready-to-paste CLAUDE.md is the repo-root `CLAUDE.md`.
 | Husk jar source | Template can't self-install | Template var `HUSK_JAR_URL` (downloaded by the init service), or upload via file manager |
 | Copying a live Postgres data dir | Corrupt backups | Postgres backups only via pg_dump. The files backup excludes services that set `pgService` |
 | Docker Desktop dev: port 2375 (Docker's own TCP endpoint) and Windows reserved ranges are taken | Dev proxy is published on 127.0.0.1:12375 |
+| Docker creates missing bind sources as root | Panel (uid 1000) can't manage or purge them | Panel pre-creates bind dirs before `up`; purge falls back to a root `alpine` helper container bound only to the stack dir. **M3**: files written by containers as other uids (postgres 999, root) can't be edited by the panel; plan a helper-container write path or document per-template `user:` |
+| Compose escape routes beyond the obvious | Host file read / panel secret leak | Raw-YAML pass rejects `env_file`, `include`, `extends.file`, `build` before the CLI runs. The compose process gets only stack vars + PATH/DOCKER_HOST (no panel env). Linter also rejects `container:` namespaces, `volumes_from container:`, volume `driver_opts`, the panel's networks |
+| Socket proxy bind check ignores Windows paths | Dev on Docker Desktop only; the panel linter still applies | Production paths are `/...` and are enforced (verified: `/etc` bind 403) |
 | Single process: a scheduler crash takes down the panel | Downtime | Acceptable at this scale. The container has `restart: unless-stopped` |

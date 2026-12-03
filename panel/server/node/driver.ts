@@ -4,6 +4,28 @@
  */
 export interface NodeDriver {
   ping(): Promise<NodePing>
+  /** Fails if the stacks directory can't be created or written (wrong owner, missing mount). */
+  checkStorage(): Promise<void>
+  /** Absolute stack directory on the node (bind mounts must stay inside it). */
+  stackDir(slug: string): string
+  /** `docker compose config --format json` on unsaved YAML (stdin). Nothing is written. */
+  composeConfig(project: ComposeProject, yaml: string): Promise<{ ok: true, config: unknown } | { ok: false, error: string }>
+  /** Writes DATA_ROOT/stacks/<slug>/compose.yml. */
+  writeCompose(slug: string, yaml: string): Promise<void>
+  /** Runs `docker compose <args>` for the project; output streams to onOutput. */
+  compose(project: ComposeProject, args: string[], onOutput?: (chunk: string) => void): Promise<{ exitCode: number, output: string }>
+  /** Follows service logs line by line until the returned stop() is called or the process exits. */
+  composeLogs(project: ComposeProject, service: string, opts: { tail: number, follow: boolean }, onLine: (line: string) => void, onEnd: () => void): () => void
+  /** Creates missing bind-mount source dirs (inside the stack dir) as the panel user before `up`. */
+  ensureBindDirs(slug: string, sources: string[]): Promise<void>
+  /** Deletes DATA_ROOT/stacks/<slug> (purge), including files owned by container uids. */
+  removeStackDir(slug: string): Promise<void>
+}
+
+export interface ComposeProject {
+  slug: string
+  /** Interpolation variables (decrypted). Passed as env; never written to disk. */
+  vars: Record<string, string>
 }
 
 export interface NodePing {

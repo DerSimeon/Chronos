@@ -1,0 +1,381 @@
+<script setup lang="ts">
+import type { TableColumn, TabsItem } from '@nuxt/ui'
+
+interface Container {
+  name: string
+  service: string
+  state: string
+  status: string
+  health: string | null
+  image: string
+  ports: { host: string, published: number, target: number, protocol: string }[]
+}
+
+const route = useRoute()
+const toast = useToast()
+const id = route.params.id as string
+const { user } = useUserSession()
+const can = (scope: Scope) => !!user.value && ROLE_SCOPES[user.value.role].includes(scope)
+
+const { data: stack, refresh: refreshStack } = await useFetch<Stack>(`/api/v1/stacks/${id}`)
+const { data: containers, refresh: refreshPs, status: psStatus } = await useFetch<Container[]>(`/api/v1/stacks/${id}/ps`, { default: () => [] })
+const { data: runs, refresh: refreshRuns } = await useFetch<JobRun[]>(`/api/v1/stacks/${id}/runs`, { default: () => [] })
+
+// Live run output modal
+const activeRun = ref<string | null>(null)
+async function onRunFinished(run: JobRun) {
+  toast.add({ title: `${run.action} ${run.status}`, color: run.status === 'success' ? 'success' : 'error' })
+  await Promise.all([refreshPs(), refreshRuns()])
+}
+
+async function stackAction(action: 'up' | 'down' | 'pull' | 'redeploy') {
+  try {
+    const run = await $fetch<JobRun>(`/api/v1/stacks/${id}/${action}`, { method: 'POST' })
+    activeRun.value = run.id
+    await refreshRuns()
+  } catch (e) {
+    toast.add({ title: `${action} failed to start`, description: errorMessage(e), color: 'error' })
+  }
+}
+
+const pending = ref<string | null>(null)
+async function serviceAction(service: string, action: 'start' | 'stop' | 'restart' | 'kill') {
+  pending.value = `${service}:${action}`
+  try {
+    await $fetch(`/api/v1/stacks/${id}/services/${encodeURIComponent(service)}/${action}`, { method: 'POST' })
+    toast.add({ title: `${service}: ${action} done`, color: 'success' })
+  } catch (e) {
+    toast.add({ title: `${service}: ${action} failed`, description: errorMessage(e), color: 'error' })
+  } finally {
+    pending.value = null
+    await refreshPs()
+  }
+}
+
+const logsFor = ref<string | null>(null)
+
+// Compose editor
+const composeText = ref(stack.value?.compose ?? '')
+const composeIssues = ref<LintIssue[]>([])
+async function saveCompose() {
+  composeIssues.value = []
+  try {
+    await $fetch(`/api/v1/stacks/${id}`, { method: 'PATCH', body: { compose: composeText.value } })
+    toast.add({ title: 'Compose saved', description: 'Run Up or Redeploy to apply it.', color: 'success' })
+    await refreshStack()
+  } catch (e) {
+    composeIssues.value = lintIssues(e)
+    if (!composeIssues.value.length) toast.add({ title: 'Save failed', description: errorMessage(e), color: 'error' })
+  }
+}
+
+// Variables editor
+const vars = ref<StackVar[]>(structuredClone(toRaw(stack.value?.vars ?? [])))
+const varIssues = ref<LintIssue[]>([])
+async function saveVars() {
+  varIssues.value = []
+  try {
+    vars.value = await $fetch<StackVar[]>(`/api/v1/stacks/${id}/vars`, { method: 'PUT', body: varsPayload(vars.value) })
+    toast.add({ title: 'Variables saved', description: 'Run Up or Redeploy to apply them.', color: 'success' })
+  } catch (e) {
+    varIssues.value = lintIssues(e)
+    if (!varIssues.value.length) toast.add({ title: 'Save failed', description: errorMessage(e), color: 'error' })
+  }
+}
+
+// Delete
+const deleteOpen = ref(false)
+const purge = ref(false)
+const deleting = ref(false)
+async function remove() {
+  deleting.value = true
+  try {
+    await $fetch(`/api/v1/stacks/${id}`, { method: 'DELETE', query: { purge: String(purge.value) } })
+    toast.add({ title: `Deleted ${stack.value?.name}`, color: 'success' })
+    await navigateTo('/stacks')
+  } catch (e) {
+    toast.add({ title: 'Delete failed', description: errorMessage(e), color: 'error' })
+  } finally {
+    deleting.value = false
+  }
+}
+
+const tabs: TabsItem[] = [
+  { label: 'Services', icon: 'i-lucide-boxes', slot: 'services' as const },
+  { label: 'Compose', icon: 'i-lucide-file-code', slot: 'compose' as const },
+  { label: 'Variables', icon: 'i-lucide-braces', slot: 'variables' as const },
+  { label: 'Runs', icon: 'i-lucide-history', slot: 'runs' as const }
+]
+
+const containerColumns: TableColumn<Container>[] = [
+  { accessorKey: 'service', header: 'Service' },
+  { accessorKey: 'state', header: 'State' },
+  { accessorKey: 'image', header: 'Image' },
+  { id: 'ports', header: 'Ports' },
+  { id: 'actions' }
+]
+const runColumns: TableColumn<JobRun>[] = [
+  { accessorKey: 'startedAt', header: 'Started' },
+  { accessorKey: 'action', header: 'Action' },
+  { accessorKey: 'status', header: 'Status' },
+  { accessorKey: 'actorName', header: 'By' },
+  { id: 'actions' }
+]
+const stateColor = (s: string) => (s === 'running' ? 'success' : s === 'exited' || s === 'dead' ? 'error' : 'warning')
+</script>
+
+<template>
+  <UDashboardPanel id="stack">
+    <template #header>
+      <UDashboardNavbar :title="stack?.name ?? 'Stack'">
+        <template #leading>
+          <UButton
+            icon="i-lucide-arrow-left"
+            color="neutral"
+            variant="ghost"
+            to="/stacks"
+            aria-label="Back"
+          />
+        </template>
+        <template #right>
+          <template v-if="can('stack:deploy')">
+            <UButton
+              label="Up"
+              icon="i-lucide-play"
+              @click="stackAction('up')"
+            />
+            <UButton
+              label="Pull"
+              icon="i-lucide-download"
+              color="neutral"
+              variant="outline"
+              @click="stackAction('pull')"
+            />
+            <UButton
+              label="Redeploy"
+              icon="i-lucide-rotate-cw"
+              color="neutral"
+              variant="outline"
+              @click="stackAction('redeploy')"
+            />
+            <UButton
+              label="Down"
+              icon="i-lucide-square"
+              color="neutral"
+              variant="outline"
+              @click="stackAction('down')"
+            />
+          </template>
+          <UButton
+            v-if="can('stack:delete')"
+            icon="i-lucide-trash-2"
+            color="error"
+            variant="ghost"
+            aria-label="Delete stack"
+            @click="deleteOpen = true"
+          />
+        </template>
+      </UDashboardNavbar>
+    </template>
+
+    <template #body>
+      <p class="text-sm text-muted">
+        Project <code>chr-{{ stack?.slug }}</code>
+        <UBadge
+          v-if="stack?.unsafe"
+          label="unsafe: compose checks disabled"
+          color="warning"
+          variant="subtle"
+          size="sm"
+          class="ms-2"
+        />
+      </p>
+
+      <UTabs
+        :items="tabs"
+        variant="link"
+        class="w-full"
+      >
+        <template #services>
+          <div class="space-y-3 pt-2">
+            <div class="flex justify-end">
+              <UButton
+                icon="i-lucide-refresh-cw"
+                label="Refresh"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                :loading="psStatus === 'pending'"
+                @click="() => refreshPs()"
+              />
+            </div>
+            <UTable
+              :data="containers"
+              :columns="containerColumns"
+            >
+              <template #state-cell="{ row }">
+                <UBadge
+                  :label="row.original.state"
+                  :color="stateColor(row.original.state)"
+                  variant="subtle"
+                />
+                <span class="ms-2 text-xs text-muted">{{ row.original.status }}</span>
+              </template>
+              <template #image-cell="{ row }">
+                <code class="text-xs">{{ row.original.image }}</code>
+              </template>
+              <template #ports-cell="{ row }">
+                <span
+                  v-for="p in row.original.ports"
+                  :key="`${p.host}:${p.published}`"
+                  class="me-2 text-xs"
+                >{{ p.host }}:{{ p.published }}→{{ p.target }}/{{ p.protocol }}</span>
+              </template>
+              <template #actions-cell="{ row }">
+                <div class="flex justify-end gap-1">
+                  <UButton
+                    label="Logs"
+                    icon="i-lucide-scroll-text"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    @click="logsFor = row.original.service"
+                  />
+                  <template v-if="can('server:power')">
+                    <UButton
+                      v-for="a in (['start', 'stop', 'restart', 'kill'] as const)"
+                      :key="a"
+                      :label="a"
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      :loading="pending === `${row.original.service}:${a}`"
+                      :disabled="!!pending"
+                      @click="serviceAction(row.original.service, a)"
+                    />
+                  </template>
+                </div>
+              </template>
+              <template #empty>
+                <div class="py-6 text-center text-muted">
+                  No containers. Press Up to start the stack.
+                </div>
+              </template>
+            </UTable>
+          </div>
+        </template>
+
+        <template #compose>
+          <div class="space-y-3 pt-2">
+            <UTextarea
+              v-model="composeText"
+              :rows="24"
+              autoresize
+              class="w-full font-mono"
+              spellcheck="false"
+              :disabled="!can('stack:edit')"
+            />
+            <LintIssues :issues="composeIssues" />
+            <UButton
+              v-if="can('stack:edit')"
+              label="Save compose"
+              :disabled="composeText === stack?.compose"
+              @click="saveCompose"
+            />
+          </div>
+        </template>
+
+        <template #variables>
+          <div class="space-y-3 pt-2">
+            <VarsEditor v-model="vars" />
+            <LintIssues :issues="varIssues" />
+            <UButton
+              v-if="can('stack:edit')"
+              label="Save variables"
+              @click="saveVars"
+            />
+          </div>
+        </template>
+
+        <template #runs>
+          <UTable
+            :data="runs"
+            :columns="runColumns"
+            class="pt-2"
+          >
+            <template #startedAt-cell="{ row }">
+              {{ formatDate(row.original.startedAt) }}
+            </template>
+            <template #status-cell="{ row }">
+              <UBadge
+                :label="row.original.status"
+                :color="runColor[row.original.status]"
+                variant="subtle"
+              />
+            </template>
+            <template #actions-cell="{ row }">
+              <UButton
+                label="Output"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                @click="activeRun = row.original.id"
+              />
+            </template>
+          </UTable>
+        </template>
+      </UTabs>
+
+      <UModal
+        :open="!!activeRun"
+        title="Run output"
+        :ui="{ content: 'max-w-4xl' }"
+        @update:open="(v) => { if (!v) activeRun = null }"
+      >
+        <template #body>
+          <RunOutput
+            v-if="activeRun"
+            :run-id="activeRun"
+            @finished="onRunFinished"
+          />
+        </template>
+      </UModal>
+
+      <UModal
+        :open="!!logsFor"
+        :title="`Logs: ${logsFor}`"
+        :ui="{ content: 'max-w-5xl' }"
+        @update:open="(v) => { if (!v) logsFor = null }"
+      >
+        <template #body>
+          <ServiceLogs
+            v-if="logsFor"
+            :stack-id="id"
+            :service="logsFor"
+          />
+        </template>
+      </UModal>
+
+      <UModal
+        v-model:open="deleteOpen"
+        :title="`Delete ${stack?.name}?`"
+        description="Stops and removes all containers of this stack."
+      >
+        <template #body>
+          <UCheckbox
+            v-model="purge"
+            label="Also delete volumes and the stack directory (data is lost)"
+          />
+        </template>
+        <template #footer>
+          <UButton
+            label="Delete"
+            color="error"
+            :loading="deleting"
+            @click="remove"
+          />
+        </template>
+      </UModal>
+    </template>
+  </UDashboardPanel>
+</template>
