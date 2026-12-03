@@ -115,7 +115,13 @@
     "newStack": "+ New stack",
     "recent": "Recent activity",
     "auditLink": "Audit log →",
-    "noEvents": "No events"
+    "noEvents": "No events",
+    "greetNight": "Working late, {name}",
+    "greetMorning": "Good morning, {name}",
+    "greetAfternoon": "Good afternoon, {name}",
+    "greetEvening": "Good evening, {name}",
+    "summary": "{up} of {total} stacks up, all nominal.",
+    "summaryAttention": "{up} of {total} stacks up, {n} need attention."
   },
   "host": {
     "cores": "{n} cores",
@@ -458,5 +464,12 @@
     "hintPrimary": "Applies to {service} on the next Up or Redeploy.",
     "hintAll": "Applies to every service on the next Up or Redeploy.",
     "hintJava": "Keep the Java heap (Memory setting) about 1 GiB below the limit."
+  },
+  "boot": {
+    "label": "Starting Chronos",
+    "systemCheck": "System check",
+    "lampTest": "Lamp test",
+    "stacks": "{up} of {total} up",
+    "welcomeBack": "Welcome back"
   }
 }

@@ -23,13 +23,19 @@ setup('sign in through the UI, first-sign-in profile', async ({ page, baseURL })
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
 
+  // Boot screen plays after sign-in, greets by name, then gets out of the way (its cookie lands in STATE).
+  const boot = page.locator('[data-boot]')
+  await expect(boot.getByText('Welcome back')).toBeVisible()
+  await expect(boot.getByText(username)).toBeVisible()
+  await expect(boot).toBeHidden()
+
   // New user: no language yet, so the welcome step comes first.
   await expect(page).toHaveURL(/\/welcome/)
   await page.getByLabel('Display name').fill('E2E Runner')
   await page.getByRole('radio', { name: 'English' }).check()
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page).toHaveURL(/\/$/)
-  await expect(page.getByText('E2E Runner')).toBeVisible()
+  await expect(page.getByRole('heading', { name: /^Good (morning|afternoon|evening), E2E Runner|^Working late, E2E Runner/ })).toBeVisible()
 
   await page.context().storageState({ path: STATE })
 })

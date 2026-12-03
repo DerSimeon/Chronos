@@ -18,6 +18,7 @@ async function onSubmit() {
   try {
     await $fetch('/api/v1/auth/login', { method: 'POST', body: form })
     await refreshSession()
+    useBoot().play()
     await navigateTo('/')
   } catch (e) {
     error.value = errorMessage(e)

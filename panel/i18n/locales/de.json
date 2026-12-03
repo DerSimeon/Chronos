@@ -115,7 +115,13 @@
     "newStack": "+ Neuer Stack",
     "recent": "Letzte Aktivität",
     "auditLink": "Audit-Log →",
-    "noEvents": "Keine Ereignisse"
+    "noEvents": "Keine Ereignisse",
+    "greetNight": "Noch wach, {name}",
+    "greetMorning": "Guten Morgen, {name}",
+    "greetAfternoon": "Guten Tag, {name}",
+    "greetEvening": "Guten Abend, {name}",
+    "summary": "{up} von {total} Stacks laufen, alles im grünen Bereich.",
+    "summaryAttention": "{up} von {total} Stacks laufen, {n} brauchen Aufmerksamkeit."
   },
   "host": {
     "cores": "{n} Kerne",
@@ -458,5 +464,12 @@
     "hintPrimary": "Gilt für {service} beim nächsten Starten oder Neu-Deployen.",
     "hintAll": "Gilt für jeden Dienst beim nächsten Starten oder Neu-Deployen.",
     "hintJava": "Den Java-Heap (Einstellung Memory) etwa 1 GiB unter dem Limit halten."
+  },
+  "boot": {
+    "label": "Chronos startet",
+    "systemCheck": "Systemprüfung",
+    "lampTest": "Lampentest",
+    "stacks": "{up} von {total} laufen",
+    "welcomeBack": "Willkommen zurück"
   }
 }

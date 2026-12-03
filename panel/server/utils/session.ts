@@ -14,5 +14,7 @@ export function sessionUser(u: SessionUserRow) {
 /** Starts a browser session for `user` and writes the login audit event. */
 export async function startSession(event: H3Event, user: SessionUserRow, method: string) {
   await setUserSession(event, { user: sessionUser(user) })
+  // Replays the boot screen (app/composables/useBoot.ts) on the first page after any sign-in.
+  deleteCookie(event, 'chronos_boot')
   await audit(event, { action: 'auth.login', actor: { type: 'user', id: user.id, name: user.username }, detail: { method } })
 }

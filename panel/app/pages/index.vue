@@ -8,6 +8,14 @@ const { data: events } = await useFetch<{ id: string, at: string, actorName: str
 })
 
 const attention = computed(() => rows.value.filter(r => r.lamp === 'fault' || r.lamp === 'caution'))
+const { user } = useUserSession()
+// Hour in the display timezone (same on server and client, see plugins/timezone.ts).
+const hour = Number(new Date().toLocaleString('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: useNuxtApp().$displayTz as string | undefined }))
+const greetKey = hour < 5 ? 'greetNight' : hour < 12 ? 'greetMorning' : hour < 18 ? 'greetAfternoon' : 'greetEvening'
+const greeting = computed(() => t(`overview.${greetKey}`, { name: user.value?.displayName || user.value?.username || '' }))
+const summary = computed(() => attention.value.length
+  ? t('overview.summaryAttention', { up: counts.value.up, total: counts.value.total, n: attention.value.length })
+  : t('overview.summary', { up: counts.value.up, total: counts.value.total }))
 const tiles = computed(() => [
   { label: t('overview.docker'), value: !ping.value ? '—' : ping.value.ok ? ping.value.version! : t('overview.unreachable'), lamp: (!ping.value ? 'off' : ping.value.ok ? 'ok' : 'fault') as Lamp },
   { label: t('overview.stacksUp'), value: `${counts.value.up}/${counts.value.total}`, lamp: (counts.value.total ? 'ok' : 'off') as Lamp },
@@ -23,6 +31,17 @@ const tiles = computed(() => [
     </template>
 
     <template #body>
+      <div class="space-y-0.5">
+        <h1 class="text-2xl font-semibold tracking-tight text-highlighted">
+          {{ greeting }}<span class="text-primary">.</span>
+        </h1>
+        <p
+          v-if="can('stack:read') && counts.total"
+          class="text-sm text-muted"
+        >
+          {{ summary }}
+        </p>
+      </div>
       <div class="grid grid-cols-2 gap-1.5 lg:grid-cols-4">
         <div
           v-for="tile in tiles"
