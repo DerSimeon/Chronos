@@ -25,3 +25,5 @@ logs
 
 # Prisma client
 server/generated
+playwright-report
+test-results

@@ -29,6 +29,6 @@ bunx prisma migrate deploy
 bun run dev                          # http://localhost:3000
 ```
 
-Checks: `bun run typecheck && bun run lint && bun run test`. To run the API smoke test against a running panel, set `CHRONOS_SMOKE_URL=http://localhost:3000 CHRONOS_SMOKE_PASSWORD=<admin password>` and run `bun run test`. CI (`.github/workflows/ci.yml`) runs the checks, then a fresh install with the smoke test.
+Checks: `bun run typecheck && bun run lint && bun run test`. To run the API smoke test against a running panel, set `CHRONOS_SMOKE_URL=http://localhost:3000 CHRONOS_SMOKE_PASSWORD=<admin password>` and run `bun run test`. Browser e2e (Playwright): `CHRONOS_E2E_URL=http://localhost:3000 CHRONOS_E2E_PASSWORD=<admin password> bun run test:e2e` (first time: `bunx playwright install chromium`). It creates a throwaway `e2e-*` admin and removes it afterwards. CI (`.github/workflows/ci.yml`) runs the checks, then a fresh install with the smoke test and the browser e2e.
 
 Design, data model, API and roadmap: [docs/PLAN.md](docs/PLAN.md). Conventions for contributors and agents: [CLAUDE.md](CLAUDE.md).
