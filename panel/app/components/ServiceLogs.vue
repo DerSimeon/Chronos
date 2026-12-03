@@ -1,9 +1,10 @@
 <script setup lang="ts">
-/** Live logs of one service over server-sent events, optionally with a console input. */
+/** Live logs of one service over server-sent events, optionally with a console command bar. */
 const props = defineProps<{ stackId: string, service: string, console?: boolean }>()
 const toast = useToast()
 
-const lines = ref<string[]>([])
+const MAX_LINES = 5000
+const lines = ref<LogLine[]>([])
 const connected = ref(false)
 const follow = ref(true)
 const box = useTemplateRef('box')
@@ -18,8 +19,8 @@ function connect() {
   source.onmessage = async (e) => {
     const line = cleanLogLine(e.data)
     if (line === null) return
-    lines.value.push(line)
-    if (lines.value.length > 5000) lines.value.splice(0, lines.value.length - 5000)
+    lines.value.push(toLogLine(line))
+    if (lines.value.length > MAX_LINES) lines.value.splice(0, lines.value.length - MAX_LINES)
     if (follow.value) {
       await nextTick()
       box.value?.scrollTo({ top: box.value.scrollHeight })
@@ -32,6 +33,13 @@ function connect() {
 }
 
 watch(() => [props.stackId, props.service], connect, { immediate: true })
+onBeforeUnmount(() => source?.close())
+
+/** Scrolling up pauses follow; scrolling back to the bottom resumes it. */
+function onScroll() {
+  const el = box.value
+  if (el) follow.value = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+}
 
 const command = ref('')
 const history: string[] = []
@@ -53,53 +61,89 @@ function recall(step: number) {
   historyPos = Math.min(history.length, Math.max(0, historyPos + step))
   command.value = history[historyPos] ?? ''
 }
-onBeforeUnmount(() => source?.close())
+
+const toneClass = { error: 'text-error', warn: 'text-warning' } as const
 </script>
 
 <template>
-  <div class="space-y-2">
-    <div class="flex items-center gap-3 text-sm">
-      <UBadge
-        :label="connected ? 'live' : 'disconnected'"
-        :color="connected ? 'success' : 'neutral'"
-        variant="subtle"
-      />
-      <USwitch
-        v-model="follow"
+  <div class="flex h-full min-h-80 flex-col rounded-sm border border-default bg-muted">
+    <div class="flex items-center gap-3 border-b border-default px-3 py-1.5">
+      <span class="label-caps text-muted">{{ console ? 'Console' : 'Logs' }}</span>
+      <span class="font-mono text-xs text-dimmed">{{ service }}</span>
+      <span class="ms-auto flex items-center gap-1.5">
+        <span
+          class="size-1.5 rounded-full"
+          :class="connected ? 'bg-success' : 'bg-dimmed'"
+        />
+        <span
+          class="label-caps"
+          :class="connected ? 'text-success' : 'text-dimmed'"
+        >{{ connected ? 'Live' : 'Offline' }}</span>
+      </span>
+      <UButton
+        v-if="!follow"
         label="Follow"
+        icon="i-lucide-arrow-down-to-line"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        @click="follow = true; box?.scrollTo({ top: box.scrollHeight })"
       />
       <UButton
         v-if="!connected"
         label="Reconnect"
         size="xs"
         color="neutral"
-        variant="outline"
+        variant="ghost"
         @click="connect"
       />
     </div>
-    <pre
+
+    <div
       ref="box"
-      class="h-[60vh] overflow-auto rounded bg-elevated p-3 font-mono text-xs whitespace-pre-wrap"
-    >{{ lines.join('\n') }}</pre>
+      class="min-h-0 flex-1 overflow-auto px-3 py-2 font-mono text-xs leading-5"
+      @scroll.passive="onScroll"
+    >
+      <div
+        v-for="(l, i) in lines"
+        :key="i"
+        class="flex gap-3 whitespace-pre-wrap"
+      >
+        <span class="shrink-0 select-none text-dimmed">{{ l.time }}</span>
+        <span
+          class="w-10 shrink-0 select-none"
+          :class="l.tone ? toneClass[l.tone] : 'text-dimmed'"
+        >{{ l.level }}</span>
+        <span
+          class="min-w-0 break-all"
+          :class="l.tone ? toneClass[l.tone] : ''"
+        >{{ l.text }}</span>
+      </div>
+      <div
+        v-if="!lines.length"
+        class="label-caps text-dimmed"
+      >
+        No output yet
+      </div>
+    </div>
+
     <form
       v-if="console"
-      class="flex gap-2"
+      class="flex items-center gap-2 border-t border-default px-3 py-2"
       @submit.prevent="send"
     >
-      <UInput
+      <span class="font-mono text-sm text-primary">&gt;</span>
+      <input
         v-model="command"
-        icon="i-lucide-chevron-right"
-        placeholder="Type a command (e.g. say hello)"
-        class="flex-1 font-mono"
+        class="min-w-0 flex-1 bg-transparent font-mono text-sm text-highlighted outline-none placeholder:text-dimmed"
+        placeholder="command, e.g. say hello"
         autocomplete="off"
+        spellcheck="false"
+        aria-label="Console command"
         @keydown.up.prevent="recall(-1)"
         @keydown.down.prevent="recall(1)"
-      />
-      <UButton
-        type="submit"
-        label="Send"
-        :disabled="!command.trim()"
-      />
+      >
+      <span class="hidden label-caps text-dimmed sm:inline">↵ send · ↑↓ history</span>
     </form>
   </div>
 </template>

@@ -1,18 +1,94 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
 
+/*
+ * "Flight Deck": an operations deck. Colour means state only:
+ * green nominal, amber caution (also the single accent), red fault, cyan advisory.
+ * Condensed uppercase labels, monospace values, hairline borders, no shadows.
+ */
 @theme static {
-  --font-sans: 'Public Sans', sans-serif;
+  --font-sans: 'IBM Plex Sans', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-condensed: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif;
 
-  --color-green-50: #EFFDF5;
-  --color-green-100: #D9FBE8;
-  --color-green-200: #B3F5D1;
-  --color-green-300: #75EDAE;
-  --color-green-400: #00DC82;
-  --color-green-500: #00C16A;
-  --color-green-600: #00A155;
-  --color-green-700: #007F45;
-  --color-green-800: #016538;
-  --color-green-900: #0A5331;
-  --color-green-950: #052E16;
+  /* Amber accent ("signal"); 400 is the dark-mode accent, 700 the light-mode one. */
+  --color-signal-50: #FFF8E6;
+  --color-signal-100: #FFEDBF;
+  --color-signal-200: #FFDD85;
+  --color-signal-300: #FFCB47;
+  --color-signal-400: #FFB000;
+  --color-signal-500: #E09A00;
+  --color-signal-600: #B87A00;
+  --color-signal-700: #9A5B00;
+  --color-signal-800: #7A4700;
+  --color-signal-900: #5C3500;
+  --color-signal-950: #331D00;
+}
+
+:root {
+  --ui-radius: 0.125rem;
+
+  --ui-primary: #9A5B00;
+  --ui-success: #1E7A45;
+  --ui-warning: #9A5B00;
+  --ui-error: #B42318;
+  --ui-info: #0B6E80;
+
+  --ui-bg: #F2F0EA;
+  --ui-bg-muted: #EAE7DF;
+  --ui-bg-elevated: #E3E0D7;
+  --ui-bg-accented: #D6D2C7;
+  --ui-bg-inverted: #1A1A17;
+  --ui-border: #CFCBC0;
+  --ui-border-muted: #DDD9CF;
+  --ui-border-accented: #B5B0A3;
+  --ui-border-inverted: #1A1A17;
+  --ui-text: #2A2925;
+  --ui-text-highlighted: #111110;
+  --ui-text-toned: #3F3D37;
+  --ui-text-muted: #6B675E;
+  --ui-text-dimmed: #8A867B;
+  --ui-text-inverted: #F2F0EA;
+}
+
+.dark {
+  --ui-primary: #FFB000;
+  --ui-success: #3FD07A;
+  --ui-warning: #FFB000;
+  --ui-error: #FF5A4E;
+  --ui-info: #4CC9E0;
+
+  --ui-bg: #0E0F0C;
+  --ui-bg-muted: #141511;
+  --ui-bg-elevated: #1C1D18;
+  --ui-bg-accented: #26271F;
+  --ui-bg-inverted: #E8E4DA;
+  --ui-border: #2E2F27;
+  --ui-border-muted: #22231D;
+  --ui-border-accented: #3D3E34;
+  --ui-border-inverted: #E8E4DA;
+  --ui-text: #D6D2C8;
+  --ui-text-highlighted: #F2EEE4;
+  --ui-text-toned: #BDB8AC;
+  --ui-text-muted: #8F8A7E;
+  --ui-text-dimmed: #6A665C;
+  --ui-text-inverted: #0E0F0C;
+}
+
+/* Instrument label: small condensed caps, used for headers, tiles and gauges. */
+@utility label-caps {
+  font-family: var(--font-condensed);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lamp-fault {
+    animation: lamp-blink 0.5s steps(1) 2;
+  }
+}
+@keyframes lamp-blink {
+  50% { opacity: 0.2; }
 }

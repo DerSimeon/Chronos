@@ -19,6 +19,24 @@ export interface Stack {
   vars?: StackVar[]
 }
 
+export interface Container {
+  name: string
+  service: string
+  state: string
+  status: string
+  health: string | null
+  image: string
+  ports: { host: string, published: number, target: number, protocol: string }[]
+}
+
+/** Annunciator state of a container: nominal / caution / fault / off. */
+export function lampState(c?: Pick<Container, 'state' | 'health'>): 'ok' | 'caution' | 'fault' | 'off' {
+  if (!c) return 'off'
+  if (c.state === 'exited' || c.state === 'dead' || c.health === 'unhealthy') return 'fault'
+  if (c.state === 'running' && (!c.health || c.health === 'healthy')) return 'ok'
+  return 'caution'
+}
+
 export interface JobRun {
   id: string
   action: string
@@ -95,10 +113,29 @@ const ANSI = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g
  */
 export function cleanLogLine(line: string): string | null {
   const ts = /^\d{4}-\d\d-\d\dT\S+Z /.exec(line)?.[0] ?? ''
-  const text = (line.slice(ts.length).replace(ANSI, '').split('\r').filter(Boolean).pop() ?? '')
+  // SSE turns a bare \r into a line break, so a \n inside one event counts as a carriage return too.
+  const text = (line.slice(ts.length).replace(ANSI, '').split(/[\r\n]/).filter(Boolean).pop() ?? '')
     // eslint-disable-next-line no-control-regex
     .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
   // Prompt redraws look like `>....` or `>....=>....` (JLine's prompt plus cursor moves).
   if (/^>[>.=\s]*$/.test(text)) return null
   return ts + text
+}
+
+export interface LogLine { time: string, level: string, text: string, tone: 'error' | 'warn' | null }
+
+/**
+ * Splits a cleaned line into time, level and text. Uses the program's own `[HH:MM:SS LEVEL]:` prefix
+ * (Minecraft/Velocity style) when present, else the time from Docker's timestamp.
+ */
+export function toLogLine(line: string): LogLine {
+  const docker = /^\d{4}-\d\d-\d\dT(\d\d:\d\d:\d\d)\S*Z (.*)$/.exec(line)
+  let time = docker ? docker[1]! : ''
+  let text = docker ? docker[2]! : line
+  let level = ''
+  const own = /^\[(\d\d:\d\d:\d\d)\s+([A-Z]+)\]:?\s?(.*)$/.exec(text)
+  if (own) [, time, level, text] = own as unknown as [string, string, string, string]
+  const probe = `${level} ${text}`
+  const tone = /\b(ERROR|SEVERE|FATAL)\b|Exception\b/.test(probe) ? 'error' : /\bWARN(ING)?\b/.test(probe) ? 'warn' : null
+  return { time, level, text, tone }
 }

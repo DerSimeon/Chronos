@@ -1,16 +1,6 @@
 <script setup lang="ts">
 import type { TableColumn, TabsItem } from '@nuxt/ui'
 
-interface Container {
-  name: string
-  service: string
-  state: string
-  status: string
-  health: string | null
-  image: string
-  ports: { host: string, published: number, target: number, protocol: string }[]
-}
-
 const route = useRoute()
 const toast = useToast()
 const id = route.params.id as string
@@ -19,6 +9,11 @@ const can = (scope: Scope) => !!user.value && ROLE_SCOPES[user.value.role].inclu
 
 const { data: stack, refresh: refreshStack } = await useFetch<Stack>(`/api/v1/stacks/${id}`)
 const { data: containers, refresh: refreshPs, status: psStatus } = await useFetch<Container[]>(`/api/v1/stacks/${id}/ps`, { default: () => [] })
+// Keeps the annunciator strip live.
+onMounted(() => {
+  const timer = setInterval(() => void refreshPs(), 5000)
+  onBeforeUnmount(() => clearInterval(timer))
+})
 const { data: runs, refresh: refreshRuns } = await useFetch<JobRun[]>(`/api/v1/stacks/${id}/runs`, { default: () => [] })
 const { data: template } = await useFetch<Template | null>(() => `/api/v1/templates/${stack.value?.templateSlug}`, {
   immediate: !!stack.value?.templateSlug, watch: false, default: () => null
@@ -215,22 +210,20 @@ const stateColor = (s: string) => (s === 'running' ? 'success' : s === 'exited' 
     </template>
 
     <template #body>
-      <p class="text-sm text-muted">
-        Project <code>chr-{{ stack?.slug }}</code>
-        <span v-if="template"> · from template {{ template.name }}</span>
-        <span
-          v-for="p in stack?.ports ?? []"
-          :key="p.key"
-        > · port {{ p.port }}/{{ p.protocol }}</span>
-        <UBadge
-          v-if="stack?.unsafe"
-          label="unsafe: compose checks disabled"
-          color="warning"
-          variant="subtle"
-          size="sm"
-          class="ms-2"
+      <div class="space-y-2">
+        <StatusStrip
+          :containers="containers"
+          :ports="stack?.ports"
         />
-      </p>
+        <p class="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-muted">
+          <span>chr-{{ stack?.slug }}</span>
+          <span v-if="template">template:{{ template.slug }}</span>
+          <span
+            v-if="stack?.unsafe"
+            class="text-warning"
+          >UNSAFE: compose checks off</span>
+        </p>
+      </div>
 
       <UTabs
         :items="tabs"
@@ -240,16 +233,17 @@ const stateColor = (s: string) => (s === 'running' ? 'success' : s === 'exited' 
         <template #console>
           <div
             :key="consoleKey"
-            class="space-y-3 pt-2"
+            class="grid h-[calc(100dvh-16rem)] gap-3 pt-2 lg:grid-cols-[minmax(0,1fr)_14rem]"
           >
-            <ServiceStats
-              :stack-id="id"
-              :service="stack!.primaryService!"
-            />
             <ServiceLogs
               :stack-id="id"
               :service="stack!.primaryService!"
               :console="can('server:console')"
+            />
+            <ServiceStats
+              class="rounded-sm border border-default p-3"
+              :stack-id="id"
+              :service="stack!.primaryService!"
             />
           </div>
         </template>
