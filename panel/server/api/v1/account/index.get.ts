@@ -5,5 +5,5 @@ export default defineEventHandler(async (event) => {
     where: { id: p.id },
     include: { identities: { select: { provider: true, subject: true, displayName: true, lastLoginAt: true, createdAt: true } } }
   })
-  return { id: u.id, username: u.username, role: u.role, hasPassword: !!u.passwordHash, identities: u.identities, methods: authMethods() }
+  return { id: u.id, username: u.username, displayName: u.displayName, locale: u.locale, role: u.role, hasPassword: !!u.passwordHash, identities: u.identities, methods: authMethods() }
 })

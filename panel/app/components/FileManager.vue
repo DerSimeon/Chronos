@@ -3,6 +3,7 @@ import type { TableColumn } from '@nuxt/ui'
 
 /** Files under the stack's volumes/ dir: browse, edit text, upload, download, rename, delete. */
 const props = defineProps<{ stackId: string, canWrite: boolean, configFiles?: { path: string, label: string }[] }>()
+const { t } = useI18n()
 
 interface Entry { name: string, type: 'file' | 'dir' | 'symlink', size: number, modifiedAt: string }
 
@@ -20,7 +21,7 @@ async function call(fn: () => Promise<unknown>, success?: string) {
     if (success) toast.add({ title: success, color: 'success' })
     return true
   } catch (e) {
-    toast.add({ title: 'Failed', description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('files.failed'), description: errorMessage(e), color: 'error' })
     return false
   } finally {
     await refresh()
@@ -38,18 +39,18 @@ const editing = ref<{ path: string, text: string, original: string } | null>(nul
 async function edit(path: string) {
   try {
     const buf = await $fetch<ArrayBuffer>(`${base}/content`, { query: { path }, responseType: 'arrayBuffer' })
-    if (buf.byteLength > MAX_EDIT) throw new Error('File is larger than 2 MiB; download it instead.')
+    if (buf.byteLength > MAX_EDIT) throw new Error(t('files.tooLarge'))
     const bytes = new Uint8Array(buf)
-    if (bytes.includes(0)) throw new Error('Binary file; download it instead.')
+    if (bytes.includes(0)) throw new Error(t('files.binary'))
     const text = new TextDecoder().decode(bytes)
     editing.value = { path, text, original: text }
   } catch (e) {
-    toast.add({ title: `Cannot open ${path}`, description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('files.cannotOpen', { path }), description: errorMessage(e), color: 'error' })
   }
 }
 async function save() {
   const f = editing.value!
-  const ok = await call(() => $fetch(`${base}/content`, { method: 'PUT', query: { path: f.path }, body: f.text, headers: { 'content-type': 'application/octet-stream' } }), `Saved ${f.path}`)
+  const ok = await call(() => $fetch(`${base}/content`, { method: 'PUT', query: { path: f.path }, body: f.text, headers: { 'content-type': 'application/octet-stream' } }), t('files.saved', { path: f.path }))
   if (ok) f.original = f.text
 }
 
@@ -59,7 +60,7 @@ const uploading = ref<string | null>(null)
 async function upload(files: FileList | null) {
   for (const file of files ?? []) {
     uploading.value = file.name
-    await call(() => $fetch(`${base}/content`, { method: 'PUT', query: { path: join(cwd.value, file.name) }, body: file, headers: { 'content-type': 'application/octet-stream' } }), `Uploaded ${file.name}`)
+    await call(() => $fetch(`${base}/content`, { method: 'PUT', query: { path: join(cwd.value, file.name) }, body: file, headers: { 'content-type': 'application/octet-stream' } }), t('files.uploaded', { name: file.name }))
   }
   uploading.value = null
   if (uploadInput.value) uploadInput.value.value = ''
@@ -71,14 +72,14 @@ async function submitPrompt() {
   const p = prompt.value!
   if (await call(() => p.run(p.value.trim()))) prompt.value = null
 }
-const newFolder = () => (prompt.value = { title: 'New folder', value: '', run: v => $fetch(`${base}/mkdir`, { method: 'POST', body: { path: join(cwd.value, v) } }) })
-const newFile = () => (prompt.value = { title: 'New file', value: '', run: v => $fetch(`${base}/content`, { method: 'PUT', query: { path: join(cwd.value, v) }, body: '', headers: { 'content-type': 'application/octet-stream' } }) })
-const rename = (e: Entry) => (prompt.value = { title: `Rename ${e.name}`, value: e.name, run: v => $fetch(`${base}/move`, { method: 'POST', body: { from: join(cwd.value, e.name), to: join(cwd.value, v) } }) })
+const newFolder = () => (prompt.value = { title: t('files.newFolder'), value: '', run: v => $fetch(`${base}/mkdir`, { method: 'POST', body: { path: join(cwd.value, v) } }) })
+const newFile = () => (prompt.value = { title: t('files.newFile'), value: '', run: v => $fetch(`${base}/content`, { method: 'PUT', query: { path: join(cwd.value, v) }, body: '', headers: { 'content-type': 'application/octet-stream' } }) })
+const rename = (e: Entry) => (prompt.value = { title: t('files.rename', { name: e.name }), value: e.name, run: v => $fetch(`${base}/move`, { method: 'POST', body: { from: join(cwd.value, e.name), to: join(cwd.value, v) } }) })
 
 const deleting = ref<Entry | null>(null)
 async function remove() {
   const e = deleting.value!
-  if (await call(() => $fetch(base, { method: 'DELETE', query: { path: join(cwd.value, e.name) } }), `Deleted ${e.name}`)) deleting.value = null
+  if (await call(() => $fetch(base, { method: 'DELETE', query: { path: join(cwd.value, e.name) } }), t('files.deleted', { name: e.name }))) deleting.value = null
 }
 
 const downloadUrl = (e: Entry) => `${base}/content?path=${encodeURIComponent(join(cwd.value, e.name))}`
@@ -87,12 +88,12 @@ function formatSize(n: number) {
   return n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KiB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MiB` : `${(n / 1024 ** 3).toFixed(2)} GiB`
 }
 
-const columns: TableColumn<Entry>[] = [
-  { accessorKey: 'name', header: 'Name' },
-  { accessorKey: 'size', header: 'Size' },
-  { accessorKey: 'modifiedAt', header: 'Modified', meta: wideOnly },
+const columns = computed<TableColumn<Entry>[]>(() => [
+  { accessorKey: 'name', header: t('files.colName') },
+  { accessorKey: 'size', header: t('files.colSize') },
+  { accessorKey: 'modifiedAt', header: t('files.colModified'), meta: wideOnly },
   { id: 'actions' }
-]
+])
 </script>
 
 <template>
@@ -101,7 +102,7 @@ const columns: TableColumn<Entry>[] = [
       v-if="configFiles?.length"
       class="flex flex-wrap items-center gap-2"
     >
-      <span class="text-sm text-muted">Config</span>
+      <span class="text-sm text-muted">{{ t('files.config') }}</span>
       <UButton
         v-for="f in configFiles"
         :key="f.path"
@@ -121,7 +122,7 @@ const columns: TableColumn<Entry>[] = [
       />
       <template v-if="canWrite">
         <UButton
-          label="New folder"
+          :label="t('files.newFolder')"
           icon="i-lucide-folder-plus"
           color="neutral"
           variant="ghost"
@@ -129,7 +130,7 @@ const columns: TableColumn<Entry>[] = [
           @click="newFolder"
         />
         <UButton
-          label="New file"
+          :label="t('files.newFile')"
           icon="i-lucide-file-plus"
           color="neutral"
           variant="ghost"
@@ -137,7 +138,7 @@ const columns: TableColumn<Entry>[] = [
           @click="newFile"
         />
         <UButton
-          :label="uploading ? `Uploading ${uploading}` : 'Upload'"
+          :label="uploading ? t('files.uploading', { name: uploading }) : t('files.upload')"
           icon="i-lucide-upload"
           size="sm"
           :loading="!!uploading"
@@ -156,7 +157,7 @@ const columns: TableColumn<Entry>[] = [
         color="neutral"
         variant="ghost"
         size="sm"
-        aria-label="Refresh"
+        :aria-label="t('files.refresh')"
         :loading="status === 'pending'"
         @click="() => refresh()"
       />
@@ -206,7 +207,7 @@ const columns: TableColumn<Entry>[] = [
             color="neutral"
             variant="ghost"
             size="xs"
-            aria-label="Download"
+            :aria-label="t('files.download')"
           />
           <template v-if="canWrite">
             <UButton
@@ -214,7 +215,7 @@ const columns: TableColumn<Entry>[] = [
               color="neutral"
               variant="ghost"
               size="xs"
-              aria-label="Rename"
+              :aria-label="t('files.renameLabel')"
               @click="rename(row.original)"
             />
             <UButton
@@ -223,7 +224,7 @@ const columns: TableColumn<Entry>[] = [
               variant="ghost"
               size="xs"
               class="hover:text-error"
-              aria-label="Delete"
+              :aria-label="t('files.delete')"
               @click="deleting = row.original"
             />
           </template>
@@ -231,7 +232,7 @@ const columns: TableColumn<Entry>[] = [
       </template>
       <template #empty>
         <div class="py-6 text-center text-muted">
-          Empty. Files appear here once the stack has run, or upload some.
+          {{ t('files.empty') }}
         </div>
       </template>
     </UTable>
@@ -254,10 +255,10 @@ const columns: TableColumn<Entry>[] = [
       </template>
       <template #footer>
         <div class="flex w-full items-center justify-between">
-          <span class="text-xs text-muted">Most servers read config on start: restart to apply.</span>
+          <span class="text-xs text-muted">{{ t('files.restartHint') }}</span>
           <UButton
             v-if="canWrite"
-            label="Save"
+            :label="t('common.save')"
             :disabled="editing?.text === editing?.original"
             @click="save"
           />
@@ -287,7 +288,7 @@ const columns: TableColumn<Entry>[] = [
         <UButton
           type="submit"
           form="file-prompt"
-          label="OK"
+          :label="t('files.ok')"
           :disabled="!prompt?.value.trim()"
         />
       </template>
@@ -295,13 +296,13 @@ const columns: TableColumn<Entry>[] = [
 
     <UModal
       :open="!!deleting"
-      :title="`Delete ${deleting?.name}?`"
-      :description="deleting?.type === 'dir' ? 'The folder and everything in it is deleted.' : 'This cannot be undone.'"
+      :title="t('files.deleteTitle', { name: deleting?.name })"
+      :description="deleting?.type === 'dir' ? t('files.deleteDir') : t('files.cannotUndo')"
       @update:open="(v) => { if (!v) deleting = null }"
     >
       <template #footer>
         <UButton
-          label="Delete"
+          :label="t('common.delete')"
           color="error"
           @click="remove"
         />

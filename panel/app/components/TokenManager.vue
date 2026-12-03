@@ -20,17 +20,18 @@ const createOpen = ref(false)
 defineExpose({ openCreate: () => (createOpen.value = true) })
 
 const toast = useToast()
+const { t } = useI18n()
 const { data: tokens, refresh } = await useFetch<Token[]>(() => props.endpoint, { default: () => [] })
 
-const columns: TableColumn<Token>[] = [
-  { accessorKey: 'name', header: 'Name' },
-  { accessorKey: 'prefix', header: 'Token', meta: wideOnly },
-  { accessorKey: 'scopes', header: 'Scopes', meta: wideOnly },
-  { accessorKey: 'lastUsedAt', header: 'Last used', meta: wideOnly },
-  { accessorKey: 'expiresAt', header: 'Expires', meta: wideOnly },
-  { id: 'status', header: 'Status' },
+const columns = computed<TableColumn<Token>[]>(() => [
+  { accessorKey: 'name', header: t('common.name') },
+  { accessorKey: 'prefix', header: t('tokens.colToken'), meta: wideOnly },
+  { accessorKey: 'scopes', header: t('tokens.colScopes'), meta: wideOnly },
+  { accessorKey: 'lastUsedAt', header: t('tokens.colLastUsed'), meta: wideOnly },
+  { accessorKey: 'expiresAt', header: t('tokens.colExpires'), meta: wideOnly },
+  { id: 'status', header: t('common.status') },
   { id: 'actions' }
-]
+])
 
 const created = ref<string | null>(null)
 const form = reactive({ name: '', scopes: [] as string[], expiresInDays: undefined as number | undefined })
@@ -48,29 +49,29 @@ async function create() {
     Object.assign(form, { name: '', scopes: [], expiresInDays: undefined })
     await refresh()
   } catch (e) {
-    toast.add({ title: 'Could not create token', description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('tokens.createFailed'), description: errorMessage(e), color: 'error' })
   } finally {
     saving.value = false
   }
 }
 
-async function revoke(t: Token) {
+async function revoke(tk: Token) {
   try {
-    await $fetch(`/api/v1/tokens/${t.id}`, { method: 'DELETE' })
-    toast.add({ title: `Revoked ${t.name}`, color: 'success' })
+    await $fetch(`/api/v1/tokens/${tk.id}`, { method: 'DELETE' })
+    toast.add({ title: t('tokens.revoked', { name: tk.name }), color: 'success' })
     await refresh()
   } catch (e) {
-    toast.add({ title: 'Could not revoke token', description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('tokens.revokeFailed'), description: errorMessage(e), color: 'error' })
   }
 }
 
 async function copy() {
   await navigator.clipboard.writeText(created.value!)
-  toast.add({ title: 'Copied', color: 'success' })
+  toast.add({ title: t('tokens.copied'), color: 'success' })
 }
 
-function isExpired(t: Token) {
-  return !!t.expiresAt && new Date(t.expiresAt) < new Date()
+function isExpired(tk: Token) {
+  return !!tk.expiresAt && new Date(tk.expiresAt) < new Date()
 }
 
 /** Allowed scopes grouped by resource ("server:files:read" -> "server"), for the checkbox grid. */
@@ -82,7 +83,7 @@ const scopeGroups = computed(() => {
 function toggleScope(s: string, on: boolean | 'indeterminate') {
   form.scopes = on === true ? [...new Set([...form.scopes, s])] : form.scopes.filter(x => x !== s)
 }
-const allScopes = (t: Token) => props.allowedScopes.length > 0 && props.allowedScopes.every(s => t.scopes.includes(s))
+const allScopes = (tk: Token) => props.allowedScopes.length > 0 && props.allowedScopes.every(s => tk.scopes.includes(s))
 </script>
 
 <template>
@@ -102,7 +103,7 @@ const allScopes = (t: Token) => props.allowedScopes.length > 0 && props.allowedS
           <span
             v-if="allScopes(row.original)"
             class="border border-default px-1 text-toned"
-          >all ({{ row.original.scopes.length }})</span>
+          >{{ t('tokens.all', { n: row.original.scopes.length }) }}</span>
           <template v-else>
             <span
               v-for="s in row.original.scopes"
@@ -113,17 +114,17 @@ const allScopes = (t: Token) => props.allowedScopes.length > 0 && props.allowedS
           <span
             v-if="row.original.resourceIds.length"
             class="border border-info/50 px-1 text-info"
-          >{{ row.original.resourceIds.length }} stack(s) only</span>
+          >{{ t('tokens.stacksOnly', { n: row.original.resourceIds.length }) }}</span>
         </div>
       </template>
       <template #lastUsedAt-cell="{ row }">
         <span
           class="font-mono text-xs text-muted"
           :title="formatDate(row.original.lastUsedAt)"
-        >{{ row.original.lastUsedAt ? timeAgo(row.original.lastUsedAt) : 'never' }}</span>
+        >{{ row.original.lastUsedAt ? timeAgo(row.original.lastUsedAt) : t('common.never') }}</span>
       </template>
       <template #expiresAt-cell="{ row }">
-        <span class="font-mono text-xs text-muted">{{ row.original.expiresAt ? formatDate(row.original.expiresAt).slice(0, 10) : 'never' }}</span>
+        <span class="font-mono text-xs text-muted">{{ row.original.expiresAt ? formatDate(row.original.expiresAt).slice(0, 10) : t('common.never') }}</span>
       </template>
       <template #status-cell="{ row }">
         <span class="flex items-center gap-2">
@@ -131,14 +132,14 @@ const allScopes = (t: Token) => props.allowedScopes.length > 0 && props.allowedS
             class="size-2 rounded-full"
             :class="row.original.revokedAt || isExpired(row.original) ? 'bg-(--ui-text-dimmed)' : 'bg-success'"
           />
-          <span class="label-caps text-muted">{{ row.original.revokedAt ? 'Revoked' : isExpired(row.original) ? 'Expired' : 'Active' }}</span>
+          <span class="label-caps text-muted">{{ row.original.revokedAt ? t('tokens.statusRevoked') : isExpired(row.original) ? t('tokens.statusExpired') : t('tokens.statusActive') }}</span>
         </span>
       </template>
       <template #actions-cell="{ row }">
         <div class="flex justify-end">
           <UButton
             v-if="!row.original.revokedAt"
-            label="Revoke"
+            :label="t('tokens.revoke')"
             color="neutral"
             variant="ghost"
             size="xs"
@@ -148,13 +149,13 @@ const allScopes = (t: Token) => props.allowedScopes.length > 0 && props.allowedS
         </div>
       </template>
       <template #empty>
-        <span class="label-caps text-dimmed">No tokens</span>
+        <span class="label-caps text-dimmed">{{ t('tokens.none') }}</span>
       </template>
     </UTable>
 
     <UModal
       v-model:open="createOpen"
-      title="New API token"
+      :title="t('tokens.newTitle')"
     >
       <template #body>
         <form
@@ -163,7 +164,7 @@ const allScopes = (t: Token) => props.allowedScopes.length > 0 && props.allowedS
           @submit.prevent="create"
         >
           <UFormField
-            label="Name"
+            :label="t('common.name')"
             required
           >
             <UInput
@@ -173,7 +174,7 @@ const allScopes = (t: Token) => props.allowedScopes.length > 0 && props.allowedS
             />
           </UFormField>
           <UFormField
-            label="Scopes"
+            :label="t('tokens.colScopes')"
             required
           >
             <div class="grid gap-x-4 gap-y-3 rounded-sm border border-default p-3 sm:grid-cols-2">
@@ -197,8 +198,8 @@ const allScopes = (t: Token) => props.allowedScopes.length > 0 && props.allowedS
             </div>
           </UFormField>
           <UFormField
-            label="Expires in (days)"
-            help="Leave empty for no expiry."
+            :label="t('tokens.expires')"
+            :help="t('tokens.expiresHelp')"
           >
             <UInput
               v-model.number="form.expiresInDays"
@@ -211,7 +212,7 @@ const allScopes = (t: Token) => props.allowedScopes.length > 0 && props.allowedS
       </template>
       <template #footer>
         <UButton
-          label="Cancel"
+          :label="t('common.cancel')"
           color="neutral"
           variant="ghost"
           @click="createOpen = false"
@@ -219,7 +220,7 @@ const allScopes = (t: Token) => props.allowedScopes.length > 0 && props.allowedS
         <UButton
           type="submit"
           form="create-token"
-          label="Create"
+          :label="t('common.create')"
           :loading="saving"
           :disabled="!form.name || !form.scopes.length"
         />
@@ -228,8 +229,8 @@ const allScopes = (t: Token) => props.allowedScopes.length > 0 && props.allowedS
 
     <UModal
       :open="!!created"
-      title="Token created"
-      description="Copy it now. It will not be shown again."
+      :title="t('tokens.createdTitle')"
+      :description="t('tokens.createdHint')"
       :dismissible="false"
       :close="false"
     >
@@ -240,14 +241,14 @@ const allScopes = (t: Token) => props.allowedScopes.length > 0 && props.allowedS
             icon="i-lucide-copy"
             color="neutral"
             variant="outline"
-            aria-label="Copy token"
+            :aria-label="t('tokens.copy')"
             @click="copy"
           />
         </div>
       </template>
       <template #footer>
         <UButton
-          label="Done"
+          :label="t('tokens.done')"
           @click="created = null"
         />
       </template>

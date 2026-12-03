@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const { user } = useUserSession()
+const { t } = useI18n()
 const allowed = computed(() => user.value ? ROLE_SCOPES[user.value.role] : [])
 const manager = useTemplateRef('manager')
 </script>
@@ -7,11 +8,11 @@ const manager = useTemplateRef('manager')
 <template>
   <UDashboardPanel id="tokens">
     <template #header>
-      <UDashboardNavbar title="My API tokens">
+      <UDashboardNavbar :title="t('tokens.title')">
         <template #right>
           <UButton
             icon="i-lucide-plus"
-            label="New token"
+            :label="t('tokens.new')"
             size="sm"
             @click="manager?.openCreate()"
           />
@@ -20,8 +21,7 @@ const manager = useTemplateRef('manager')
     </template>
     <template #body>
       <p class="max-w-3xl text-xs text-muted">
-        Personal tokens act as you, limited to the selected scopes and never more than your role allows.
-        They also work as the SFTP password. For CI or automation, prefer a service account.
+        {{ t('tokens.intro') }}
       </p>
       <TokenManager
         ref="manager"

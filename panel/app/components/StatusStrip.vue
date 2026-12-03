@@ -5,6 +5,7 @@
  */
 const props = defineProps<{ containers: Container[], ports?: { key: string, port: number, protocol: string }[] }>()
 
+const { t } = useI18n()
 const tone = lampTone
 
 const tiles = computed(() => props.containers.map(c => ({ c, state: lampState(c) })))
@@ -34,7 +35,7 @@ const tiles = computed(() => props.containers.map(c => ({ c, state: lampState(c)
       class="flex min-w-36 items-center gap-2 rounded-sm border border-dashed border-default px-2.5 py-1.5"
     >
       <span class="size-2 rounded-full bg-(--ui-text-dimmed)" />
-      <span class="label-caps text-muted">Stack down</span>
+      <span class="label-caps text-muted">{{ t('strip.down') }}</span>
     </div>
     <div
       v-for="p in ports ?? []"

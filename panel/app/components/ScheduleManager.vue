@@ -16,21 +16,22 @@ interface Schedule {
 }
 
 const toast = useToast()
+const { t } = useI18n()
 const { can } = useScopes()
 const base = `/api/v1/stacks/${props.stackId}/schedules`
 const { data: schedules, refresh } = await useFetch<Schedule[]>(base, { default: () => [] })
 
-const ACTIONS = [
-  { label: 'Console command', value: 'command' },
-  { label: 'Restart', value: 'restart' },
-  { label: 'Redeploy (pull + recreate)', value: 'redeploy' }
-]
-const PRESETS = [
-  { label: 'Every minute', cron: '* * * * *' },
-  { label: 'Hourly', cron: '0 * * * *' },
-  { label: 'Daily 04:00', cron: '0 4 * * *' },
-  { label: 'Mondays 05:00', cron: '0 5 * * 1' }
-]
+const ACTIONS = computed(() => [
+  { label: t('sched.actionCommand'), value: 'command' },
+  { label: t('sched.actionRestart'), value: 'restart' },
+  { label: t('sched.actionRedeploy'), value: 'redeploy' }
+])
+const PRESETS = computed(() => [
+  { label: t('sched.everyMinute'), cron: '* * * * *' },
+  { label: t('sched.hourly'), cron: '0 * * * *' },
+  { label: t('sched.daily'), cron: '0 4 * * *' },
+  { label: t('sched.mondays'), cron: '0 5 * * 1' }
+])
 // Reka's select can't hold an empty string; this stands for "no service param".
 const DEFAULT = '_default'
 const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -54,7 +55,7 @@ function openEdit(s: Schedule) {
 
 const cronError = computed(() => cronProblem(form.cron, form.tz))
 const preview = computed(() => nextRuns(form.cron, form.tz, 5))
-const serviceItems = computed(() => [{ label: props.primaryService ? `Default (${props.primaryService})` : 'All services', value: DEFAULT }, ...props.services.map(s => ({ label: s, value: s }))])
+const serviceItems = computed(() => [{ label: props.primaryService ? t('sched.defaultService', { service: props.primaryService }) : t('sched.allServices'), value: DEFAULT }, ...props.services.map(s => ({ label: s, value: s }))])
 
 async function save() {
   saving.value = true
@@ -67,7 +68,7 @@ async function save() {
     open.value = false
     await refresh()
   } catch (e) {
-    toast.add({ title: 'Could not save schedule', description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('sched.saveFailed'), description: errorMessage(e), color: 'error' })
   } finally {
     saving.value = false
   }
@@ -78,7 +79,7 @@ async function setEnabled(s: Schedule, enabled: boolean) {
     await $fetch(`${base}/${s.id}`, { method: 'PATCH', body: { enabled } })
     await refresh()
   } catch (e) {
-    toast.add({ title: 'Update failed', description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('sched.updateFailed'), description: errorMessage(e), color: 'error' })
   }
 }
 async function runNow(s: Schedule) {
@@ -86,7 +87,7 @@ async function runNow(s: Schedule) {
     emit('ran', await $fetch<JobRun>(`${base}/${s.id}/run`, { method: 'POST' }))
     await refresh()
   } catch (e) {
-    toast.add({ title: `${s.name} did not start`, description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('sched.notStarted', { name: s.name }), description: errorMessage(e), color: 'error' })
   }
 }
 const deleting = ref<Schedule | null>(null)
@@ -97,19 +98,19 @@ async function remove() {
     deleting.value = null
     await refresh()
   } catch (e) {
-    toast.add({ title: 'Delete failed', description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('stack.deleteFailed'), description: errorMessage(e), color: 'error' })
   }
 }
 
 function describe(s: Schedule) {
   if (s.action === 'command') return `${s.params.service ?? props.primaryService ?? '?'} > ${s.params.command}`
-  if (s.action === 'restart') return `restart ${s.params.service ?? 'all'}`
+  if (s.action === 'restart') return s.params.service ? `restart ${s.params.service}` : t('sched.restartAll')
   return 'pull + up --force-recreate'
 }
 const menu = (s: Schedule) => [[
-  { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openEdit(s) },
-  { label: s.enabled ? 'Disable' : 'Enable', icon: s.enabled ? 'i-lucide-pause' : 'i-lucide-play', onSelect: () => setEnabled(s, !s.enabled) }
-], [{ label: 'Delete…', icon: 'i-lucide-trash-2', onSelect: () => (deleting.value = s) }]]
+  { label: t('common.edit'), icon: 'i-lucide-pencil', onSelect: () => openEdit(s) },
+  { label: s.enabled ? t('sched.disable') : t('sched.enable'), icon: s.enabled ? 'i-lucide-pause' : 'i-lucide-play', onSelect: () => setEnabled(s, !s.enabled) }
+], [{ label: t('sched.deleteMenu'), icon: 'i-lucide-trash-2', onSelect: () => (deleting.value = s) }]]
 </script>
 
 <template>
@@ -119,14 +120,14 @@ const menu = (s: Schedule) => [[
       class="rounded-sm border border-dashed border-default p-6 text-center"
     >
       <p class="label-caps text-dimmed">
-        No schedules
+        {{ t('sched.none') }}
       </p>
       <p class="mt-1 text-sm text-muted">
-        Restart nightly, announce a reboot in the console, or redeploy on a timer.
+        {{ t('sched.noneHint') }}
       </p>
       <UButton
         v-if="can('schedule:write')"
-        label="New schedule"
+        :label="t('sched.new')"
         icon="i-lucide-plus"
         size="sm"
         class="mt-3"
@@ -139,7 +140,7 @@ const menu = (s: Schedule) => [[
       class="flex justify-end"
     >
       <UButton
-        label="New schedule"
+        :label="t('sched.new')"
         icon="i-lucide-plus"
         size="xs"
         color="neutral"
@@ -160,7 +161,7 @@ const menu = (s: Schedule) => [[
         <span
           class="size-2 shrink-0 rounded-full"
           :class="lampTone[s.enabled ? 'ok' : 'off'].lamp"
-          :title="s.enabled ? 'Enabled' : 'Disabled'"
+          :title="s.enabled ? t('common.enabled') : t('common.disabled')"
         />
         <div class="min-w-0 flex-1 basis-48">
           <p class="truncate font-mono text-sm text-highlighted">
@@ -180,18 +181,18 @@ const menu = (s: Schedule) => [[
         </div>
         <div class="basis-40 font-mono text-xs">
           <p :title="formatDate(s.nextRunAt)">
-            <span class="label-caps me-1.5 text-dimmed">NEXT</span>
-            <span :class="s.enabled ? 'text-highlighted' : 'text-dimmed'">{{ s.enabled ? timeAgo(s.nextRunAt) : 'off' }}</span>
+            <span class="label-caps me-1.5 text-dimmed">{{ t('sched.next') }}</span>
+            <span :class="s.enabled ? 'text-highlighted' : 'text-dimmed'">{{ s.enabled ? timeAgo(s.nextRunAt) : t('sched.off') }}</span>
           </p>
           <p :title="formatDate(s.lastRunAt)">
-            <span class="label-caps me-1.5 text-dimmed">LAST</span>
+            <span class="label-caps me-1.5 text-dimmed">{{ t('sched.last') }}</span>
             <span class="text-muted">{{ timeAgo(s.lastRunAt) }}</span>
           </p>
         </div>
         <div class="ms-auto flex items-center gap-1">
           <UButton
             v-if="can('schedule:run')"
-            label="Run now"
+            :label="t('sched.runNow')"
             color="neutral"
             variant="outline"
             size="xs"
@@ -206,7 +207,7 @@ const menu = (s: Schedule) => [[
               color="neutral"
               variant="ghost"
               size="xs"
-              :aria-label="`More for ${s.name}`"
+              :aria-label="t('common.more', { name: s.name })"
             />
           </UDropdownMenu>
         </div>
@@ -215,7 +216,7 @@ const menu = (s: Schedule) => [[
 
     <UModal
       v-model:open="open"
-      :title="editing ? 'Edit schedule' : 'New schedule'"
+      :title="editing ? t('sched.edit') : t('sched.new')"
     >
       <template #body>
         <form
@@ -224,7 +225,7 @@ const menu = (s: Schedule) => [[
           @submit.prevent="save"
         >
           <UFormField
-            label="Name"
+            :label="t('common.name')"
             required
           >
             <UInput
@@ -235,7 +236,7 @@ const menu = (s: Schedule) => [[
             />
           </UFormField>
           <UFormField
-            label="Action"
+            :label="t('sched.action')"
             required
           >
             <USelect
@@ -246,7 +247,7 @@ const menu = (s: Schedule) => [[
           </UFormField>
           <UFormField
             v-if="form.action !== 'redeploy'"
-            label="Service"
+            :label="t('sched.service')"
           >
             <USelect
               v-model="form.service"
@@ -256,23 +257,23 @@ const menu = (s: Schedule) => [[
           </UFormField>
           <UFormField
             v-if="form.action === 'command'"
-            label="Command"
+            :label="t('sched.command')"
             required
-            help="One line, typed into the server console."
+            :help="t('sched.commandHelp')"
           >
             <UInput
               v-model="form.command"
-              placeholder="say Restart in 5 minutes"
+              :placeholder="t('sched.commandPlaceholder')"
               class="w-full"
               :ui="{ base: 'font-mono' }"
             />
           </UFormField>
           <div class="grid gap-4 sm:grid-cols-[1fr_12rem]">
             <UFormField
-              label="Cron"
+              :label="t('sched.cron')"
               required
               :error="cronError ?? undefined"
-              help="minute hour day month weekday"
+              :help="t('sched.cronHelp')"
             >
               <UInput
                 v-model="form.cron"
@@ -281,7 +282,7 @@ const menu = (s: Schedule) => [[
               />
             </UFormField>
             <UFormField
-              label="Timezone"
+              :label="t('sched.tz')"
               required
             >
               <UInput
@@ -307,7 +308,7 @@ const menu = (s: Schedule) => [[
             class="rounded-sm border border-default bg-muted px-3 py-2"
           >
             <p class="label-caps text-dimmed">
-              Next runs (your time)
+              {{ t('sched.preview') }}
             </p>
             <ol class="mt-1 space-y-0.5 font-mono text-xs text-highlighted">
               <li
@@ -320,14 +321,14 @@ const menu = (s: Schedule) => [[
           </div>
           <UCheckbox
             v-model="form.enabled"
-            label="Enabled"
+            :label="t('common.enabled')"
           />
         </form>
       </template>
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton
-            label="Cancel"
+            :label="t('common.cancel')"
             color="neutral"
             variant="ghost"
             @click="open = false"
@@ -335,7 +336,7 @@ const menu = (s: Schedule) => [[
           <UButton
             type="submit"
             form="schedule-form"
-            :label="editing ? 'Save' : 'Create'"
+            :label="editing ? t('common.save') : t('common.create')"
             :loading="saving"
             :disabled="!form.name || !!cronError || (form.action === 'command' && !form.command)"
           />
@@ -345,20 +346,20 @@ const menu = (s: Schedule) => [[
 
     <UModal
       :open="!!deleting"
-      :title="`Delete ${deleting?.name}?`"
-      description="Its past runs stay in the history."
+      :title="t('sched.deleteTitle', { name: deleting?.name })"
+      :description="t('sched.deleteHint')"
       @update:open="(v) => { if (!v) deleting = null }"
     >
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton
-            label="Cancel"
+            :label="t('common.cancel')"
             color="neutral"
             variant="ghost"
             @click="deleting = null"
           />
           <UButton
-            label="Delete"
+            :label="t('common.delete')"
             color="error"
             @click="remove"
           />

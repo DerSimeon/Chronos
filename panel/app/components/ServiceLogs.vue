@@ -2,6 +2,7 @@
 /** Live logs of one service over server-sent events, optionally with a console command bar. */
 const props = defineProps<{ stackId: string, service: string, console?: boolean }>()
 const toast = useToast()
+const { t } = useI18n()
 
 const MAX_LINES = 5000
 const lines = ref<LogLine[]>([])
@@ -65,7 +66,7 @@ async function send() {
     command.value = ''
     follow.value = true
   } catch (e) {
-    toast.add({ title: 'Command not sent', description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('logs.notSent'), description: errorMessage(e), color: 'error' })
   }
 }
 function recall(step: number) {
@@ -79,7 +80,7 @@ const toneClass = { error: 'text-error', warn: 'text-warning' } as const
 <template>
   <div class="flex h-full min-h-80 flex-col rounded-sm border border-default bg-muted">
     <div class="flex items-center gap-3 border-b border-default px-3 py-1.5">
-      <span class="label-caps text-muted">{{ console ? 'Console' : 'Logs' }}</span>
+      <span class="label-caps text-muted">{{ console ? t('logs.console') : t('logs.logs') }}</span>
       <span class="font-mono text-xs text-dimmed">{{ service }}</span>
       <span class="ms-auto flex items-center gap-1.5">
         <span
@@ -89,11 +90,11 @@ const toneClass = { error: 'text-error', warn: 'text-warning' } as const
         <span
           class="label-caps"
           :class="connected ? 'text-success' : 'text-dimmed'"
-        >{{ connected ? 'Live' : 'Offline' }}</span>
+        >{{ connected ? t('logs.live') : t('logs.offline') }}</span>
       </span>
       <UButton
         v-if="!follow"
-        label="Follow"
+        :label="t('logs.follow')"
         icon="i-lucide-arrow-down-to-line"
         size="xs"
         color="neutral"
@@ -102,7 +103,7 @@ const toneClass = { error: 'text-error', warn: 'text-warning' } as const
       />
       <UButton
         v-if="!connected"
-        label="Reconnect"
+        :label="t('logs.reconnect')"
         size="xs"
         color="neutral"
         variant="ghost"
@@ -134,7 +135,7 @@ const toneClass = { error: 'text-error', warn: 'text-warning' } as const
         v-if="!lines.length"
         class="label-caps text-dimmed"
       >
-        No output yet
+        {{ t('logs.empty') }}
       </div>
     </div>
 
@@ -147,14 +148,14 @@ const toneClass = { error: 'text-error', warn: 'text-warning' } as const
       <input
         v-model="command"
         class="min-w-0 flex-1 bg-transparent font-mono text-sm text-highlighted outline-none placeholder:text-dimmed"
-        placeholder="command, e.g. say hello"
+        :placeholder="t('logs.placeholder')"
         autocomplete="off"
         spellcheck="false"
-        aria-label="Console command"
+        :aria-label="t('logs.commandLabel')"
         @keydown.up.prevent="recall(-1)"
         @keydown.down.prevent="recall(1)"
       >
-      <span class="hidden label-caps text-dimmed sm:inline">↵ send · ↑↓ history</span>
+      <span class="hidden label-caps text-dimmed sm:inline">{{ t('logs.keys') }}</span>
     </form>
   </div>
 </template>

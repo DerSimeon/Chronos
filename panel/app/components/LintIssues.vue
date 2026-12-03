@@ -1,5 +1,6 @@
 <script setup lang="ts">
 defineProps<{ issues: LintIssue[] }>()
+const { t } = useI18n()
 </script>
 
 <template>
@@ -7,7 +8,7 @@ defineProps<{ issues: LintIssue[] }>()
     v-if="issues.length"
     color="error"
     icon="i-lucide-shield-alert"
-    title="Compose file rejected"
+    :title="t('lint.title')"
   >
     <template #description>
       <ul class="mt-1 space-y-1">

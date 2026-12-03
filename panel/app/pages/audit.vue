@@ -14,6 +14,7 @@ interface AuditRow {
   detail: unknown
 }
 
+const { t } = useI18n()
 const filters = reactive({ actor: '', action: '', result: undefined as AuditRow['result'] | undefined })
 const rows = ref<AuditRow[]>([])
 const done = ref(false)
@@ -47,15 +48,15 @@ watch(filters, () => {
   debounce = setTimeout(() => load(true), 300)
 }, { deep: true })
 
-const columns: TableColumn<AuditRow>[] = [
-  { accessorKey: 'at', header: 'Time' },
-  { accessorKey: 'actorName', header: 'Actor' },
-  { accessorKey: 'action', header: 'Action', meta: wideOnly },
-  { accessorKey: 'result', header: 'Result' },
-  { id: 'resource', header: 'Resource', meta: wideOnly },
-  { accessorKey: 'ip', header: 'IP', meta: wideOnly },
-  { id: 'detail', header: 'Detail', meta: wideOnly }
-]
+const columns = computed<TableColumn<AuditRow>[]>(() => [
+  { accessorKey: 'at', header: t('audit.time') },
+  { accessorKey: 'actorName', header: t('audit.actor') },
+  { accessorKey: 'action', header: t('audit.action'), meta: wideOnly },
+  { accessorKey: 'result', header: t('audit.result') },
+  { id: 'resource', header: t('audit.resource'), meta: wideOnly },
+  { accessorKey: 'ip', header: t('audit.ip'), meta: wideOnly },
+  { id: 'detail', header: t('audit.detail'), meta: wideOnly }
+])
 const resultTone = { ok: '', denied: 'text-warning', error: 'text-error' } as const
 const expanded = ref(new Set<string>())
 function toggle(id: string) {
@@ -68,7 +69,7 @@ function toggle(id: string) {
 <template>
   <UDashboardPanel id="audit">
     <template #header>
-      <UDashboardNavbar title="Audit log" />
+      <UDashboardNavbar :title="t('audit.title')" />
     </template>
 
     <template #body>
@@ -76,27 +77,27 @@ function toggle(id: string) {
         <UInput
           v-model="filters.actor"
           icon="i-lucide-user"
-          placeholder="Actor"
+          :placeholder="t('audit.actor')"
           size="sm"
           :ui="{ base: 'font-mono' }"
         />
         <UInput
           v-model="filters.action"
           icon="i-lucide-search"
-          placeholder="Action prefix, e.g. token."
+          :placeholder="t('audit.actionPrefix')"
           size="sm"
           :ui="{ base: 'font-mono' }"
         />
         <USelect
           v-model="filters.result"
-          :items="['ok', 'denied', 'error']"
-          placeholder="Any result"
+          :items="(['ok', 'denied', 'error'] as const).map(r => ({ label: t(`audit.${r}`), value: r }))"
+          :placeholder="t('audit.anyResult')"
           size="sm"
           class="w-32"
         />
         <UButton
           v-if="filters.result"
-          label="Clear"
+          :label="t('audit.clear')"
           color="neutral"
           variant="ghost"
           @click="filters.result = undefined"
@@ -130,7 +131,7 @@ function toggle(id: string) {
           ><span
             class="size-1.5 rounded-full"
             :class="row.original.result === 'error' ? 'bg-error' : 'bg-warning'"
-          />{{ row.original.result }}</span>
+          />{{ t(`audit.${row.original.result}`) }}</span>
           <span
             v-else
             class="text-dimmed"
@@ -164,7 +165,7 @@ function toggle(id: string) {
         class="flex justify-center"
       >
         <UButton
-          label="Load more"
+          :label="t('audit.loadMore')"
           color="neutral"
           variant="outline"
           :loading="loading"

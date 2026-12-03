@@ -3,12 +3,11 @@ definePageMeta({ layout: false })
 
 const { data: methods } = await useFetch('/api/v1/auth/methods')
 const route = useRoute()
+const { t, locale, locales, setLocale } = useI18n()
 
-const queryErrors: Record<string, string> = {
-  discord_not_linked: 'This Discord account is not linked to a Chronos user. Ask an admin to link it.',
-  discord_failed: 'Discord login failed. Try again, or use password login if enabled.'
-}
-const error = ref(queryErrors[route.query.error as string] ?? '')
+const queryErrors: Record<string, string> = { discord_not_linked: 'login.discordNotLinked', discord_failed: 'login.discordFailed' }
+const queryError = queryErrors[route.query.error as string]
+const error = ref(queryError ? t(queryError) : '')
 const loading = ref(false)
 const form = reactive({ username: '', password: '' })
 const { fetch: refreshSession } = useUserSession()
@@ -35,7 +34,7 @@ const enabled = computed(() => Object.entries(methods.value ?? {}).filter(([, on
       <div class="flex items-center gap-2 border-b border-default px-4 py-3">
         <span class="size-1.5 bg-primary" />
         <span class="font-condensed text-[15px] font-semibold tracking-[0.18em] text-highlighted">CHRONOS</span>
-        <span class="ms-auto label-caps text-dimmed">Sign in</span>
+        <span class="ms-auto label-caps text-dimmed">{{ t('login.title') }}</span>
       </div>
 
       <form
@@ -44,7 +43,7 @@ const enabled = computed(() => Object.entries(methods.value ?? {}).filter(([, on
         @submit.prevent="onSubmit"
       >
         <UFormField
-          label="Username"
+          :label="t('login.username')"
           name="username"
         >
           <UInput
@@ -57,7 +56,7 @@ const enabled = computed(() => Object.entries(methods.value ?? {}).filter(([, on
           />
         </UFormField>
         <UFormField
-          label="Password"
+          :label="t('login.password')"
           name="password"
         >
           <UInput
@@ -71,7 +70,7 @@ const enabled = computed(() => Object.entries(methods.value ?? {}).filter(([, on
         </UFormField>
         <UButton
           type="submit"
-          label="Sign in"
+          :label="t('login.submit')"
           block
           :loading="loading"
         />
@@ -83,7 +82,7 @@ const enabled = computed(() => Object.entries(methods.value ?? {}).filter(([, on
         :class="{ 'pt-4': !methods?.password }"
       >
         <UButton
-          label="Continue with Discord"
+          :label="t('login.discord')"
           icon="i-simple-icons-discord"
           color="neutral"
           variant="outline"
@@ -102,8 +101,21 @@ const enabled = computed(() => Object.entries(methods.value ?? {}).filter(([, on
       </div>
 
       <div class="flex items-center gap-2 border-t border-default px-4 py-1.5">
-        <span class="label-caps text-dimmed">Auth</span>
+        <span class="label-caps text-dimmed">{{ t('login.methods') }}</span>
         <span class="font-mono text-[11px] text-muted">{{ enabled || '—' }}</span>
+        <span class="ms-auto flex gap-1">
+          <button
+            v-for="l in locales"
+            :key="l.code"
+            type="button"
+            class="label-caps px-1 hover:text-highlighted"
+            :class="l.code === locale ? 'text-primary' : 'text-dimmed'"
+            :aria-pressed="l.code === locale"
+            @click="setLocale(l.code)"
+          >
+            {{ l.code }}
+          </button>
+        </span>
       </div>
     </div>
   </main>

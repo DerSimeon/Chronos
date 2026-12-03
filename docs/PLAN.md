@@ -99,6 +99,7 @@ A token's effective scopes = token scopes ∩ owner role (service accounts: the 
 | `/auth/discord` (not under /api) | GET (OAuth start + callback; links if logged in) | public |
 | `/me` | GET | any principal |
 | `/account`, `/account/password`, `/account/identities/:provider` | GET, PUT, DELETE (refuses to remove the last usable login) | session |
+| `/account/profile` | PUT `{displayName, locale: en|de}` (also the first-sign-in step; updates the session) | session |
 | `/users`, `/users/:id` | GET POST PATCH DELETE | admin:users |
 | `/service-accounts[/:id]` | GET POST PATCH DELETE | admin:tokens |
 | `/tokens` (own), `/service-accounts/:id/tokens` | GET POST, DELETE `/:id` (revoke) | session / admin:tokens |

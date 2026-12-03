@@ -8,6 +8,7 @@ defineProps<{ rows: Row[], compact?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 const { can } = useScopes()
 const toast = useToast()
+const { t } = useI18n()
 
 function primary(r: Row) {
   return r.containers.find(c => c.service === r.stack.primaryService) ?? r.containers[0]
@@ -24,10 +25,10 @@ async function power(r: Row, action: 'up' | 'down') {
   busy.value = r.stack.id
   try {
     await $fetch(`/api/v1/stacks/${r.stack.id}/${action}`, { method: 'POST' })
-    toast.add({ title: `${r.stack.name}: ${action} started`, color: 'info' })
+    toast.add({ title: t('board.started', { name: r.stack.name, action }), color: 'info' })
     setTimeout(() => emit('changed'), 3000)
   } catch (e) {
-    toast.add({ title: `${action} failed to start`, description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('board.failed', { action }), description: errorMessage(e), color: 'error' })
   } finally {
     busy.value = null
   }
@@ -37,7 +38,7 @@ async function power(r: Row, action: 'up' | 'down') {
 <template>
   <div class="overflow-hidden rounded-sm border border-default">
     <div class="hidden h-7 grid-cols-[1.25rem_minmax(0,1.5fr)_6.5rem_minmax(0,1fr)_8rem_4.5rem] items-center gap-3 border-b border-default bg-muted px-3 label-caps text-muted md:grid">
-      <span /><span>Stack</span><span>Status</span><span>Ports</span><span>Source</span><span />
+      <span /><span>{{ t('board.stack') }}</span><span>{{ t('board.status') }}</span><span>{{ t('board.ports') }}</span><span>{{ t('board.source') }}</span><span />
     </div>
     <div
       v-for="r in rows"
@@ -79,7 +80,7 @@ async function power(r: Row, action: 'up' | 'down') {
             color="neutral"
             variant="ghost"
             :loading="busy === r.stack.id"
-            :aria-label="`Up ${r.stack.name}`"
+            :aria-label="t('board.upLabel', { name: r.stack.name })"
             class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
             @click="power(r, 'up')"
           />
@@ -90,7 +91,7 @@ async function power(r: Row, action: 'up' | 'down') {
             color="neutral"
             variant="ghost"
             :loading="busy === r.stack.id"
-            :aria-label="`Down ${r.stack.name}`"
+            :aria-label="t('board.downLabel', { name: r.stack.name })"
             class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
             @click="power(r, 'down')"
           />

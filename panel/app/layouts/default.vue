@@ -1,22 +1,23 @@
 <script setup lang="ts">
 const { user, clear } = useUserSession()
+const { t } = useI18n()
 const { can } = useScopes()
 const route = useRoute()
 
 interface NavItem { label: string, icon: string, to: string }
 const groups = computed(() => {
   const g: { title: string, items: NavItem[] }[] = [
-    { title: 'Ops', items: [
-      { label: 'Overview', icon: 'i-lucide-gauge', to: '/' },
-      { label: 'Stacks', icon: 'i-lucide-layers', to: '/stacks' }
+    { title: t('nav.ops'), items: [
+      { label: t('nav.overview'), icon: 'i-lucide-gauge', to: '/' },
+      { label: t('nav.stacks'), icon: 'i-lucide-layers', to: '/stacks' }
     ] },
-    { title: 'Access', items: [
-      ...(can('admin:users') ? [{ label: 'Users', icon: 'i-lucide-users', to: '/users' }, { label: 'Service accounts', icon: 'i-lucide-bot', to: '/service-accounts' }] : []),
-      { label: 'API tokens', icon: 'i-lucide-key-round', to: '/tokens' },
-      { label: 'Account', icon: 'i-lucide-user-cog', to: '/account' }
+    { title: t('nav.access'), items: [
+      ...(can('admin:users') ? [{ label: t('nav.users'), icon: 'i-lucide-users', to: '/users' }, { label: t('nav.serviceAccounts'), icon: 'i-lucide-bot', to: '/service-accounts' }] : []),
+      { label: t('nav.tokens'), icon: 'i-lucide-key-round', to: '/tokens' },
+      { label: t('nav.account'), icon: 'i-lucide-user-cog', to: '/account' }
     ] }
   ]
-  if (can('admin:audit')) g.push({ title: 'Record', items: [{ label: 'Audit log', icon: 'i-lucide-scroll-text', to: '/audit' }] })
+  if (can('admin:audit')) g.push({ title: t('nav.record'), items: [{ label: t('nav.audit'), icon: 'i-lucide-scroll-text', to: '/audit' }] })
   return g
 })
 const active = (to: string) => (to === '/' ? route.path === '/' : route.path.startsWith(to))
@@ -72,11 +73,14 @@ async function logout() {
               v-if="!collapsed"
               class="min-w-0 flex-1 leading-tight"
             >
-              <p class="truncate font-mono text-xs text-highlighted">
-                {{ user?.username }}
+              <p
+                class="truncate text-xs text-highlighted"
+                :title="user?.username"
+              >
+                {{ user?.displayName || user?.username }}
               </p>
               <p class="label-caps text-dimmed">
-                {{ user?.role }}
+                {{ user?.role ? t(`role.${user.role}`) : '' }}
               </p>
             </div>
             <UButton
@@ -84,7 +88,7 @@ async function logout() {
               color="neutral"
               variant="ghost"
               size="xs"
-              aria-label="Log out"
+              :aria-label="t('nav.logout')"
               @click="logout"
             />
           </div>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Whole-machine CPU, memory and data-disk gauges for the overview; polls every 5 s. */
 interface NodeStats { cpuPercent: number, cores: number, memoryBytes: number, memoryTotalBytes: number, diskBytes: number | null, diskTotalBytes: number | null }
+const { t } = useI18n()
 const { data: s, refresh } = await useFetch<NodeStats>('/api/v1/node/stats', { key: 'node-stats' })
 onMounted(() => {
   const t = setInterval(() => void refresh(), 5000)
@@ -11,10 +12,10 @@ const gauges = computed(() => {
   const v = s.value
   if (!v) return []
   return [
-    { label: 'CPU', value: `${v.cpuPercent.toFixed(0)}%`, sub: `${v.cores} cores`, fraction: v.cpuPercent / 100 },
+    { label: 'CPU', value: `${v.cpuPercent.toFixed(0)}%`, sub: t('host.cores', { n: v.cores }), fraction: v.cpuPercent / 100 },
     { label: 'MEM', value: `${shortBytes(v.memoryBytes)} / ${shortBytes(v.memoryTotalBytes)}`, sub: `${Math.round(v.memoryBytes / v.memoryTotalBytes * 100)}%`, fraction: v.memoryBytes / v.memoryTotalBytes },
     ...(v.diskTotalBytes
-      ? [{ label: 'DISK', value: `${shortBytes(v.diskBytes!)} / ${shortBytes(v.diskTotalBytes)}`, sub: 'data root', fraction: v.diskBytes! / v.diskTotalBytes }]
+      ? [{ label: 'DISK', value: `${shortBytes(v.diskBytes!)} / ${shortBytes(v.diskTotalBytes)}`, sub: t('host.dataRoot'), fraction: v.diskBytes! / v.diskTotalBytes }]
       : [])
   ]
 })
@@ -38,7 +39,7 @@ const gauges = computed(() => {
       v-if="!gauges.length"
       class="label-caps text-dimmed"
     >
-      No telemetry
+      {{ t('host.noTelemetry') }}
     </p>
   </div>
 </template>

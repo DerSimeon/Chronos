@@ -2,6 +2,7 @@
 /** Shows a job run's output, polling while it is still running. */
 const props = defineProps<{ runId: string }>()
 const emit = defineEmits<{ finished: [run: JobRun] }>()
+const { t } = useI18n()
 
 const run = ref<JobRun | null>(null)
 const pre = useTemplateRef('pre')
@@ -30,14 +31,14 @@ onBeforeUnmount(() => clearTimeout(timer))
     >
       <span
         class="label-caps"
-        :class="run.status === 'failed' ? 'text-error' : run.status === 'running' ? 'text-info' : 'text-success'"
-      >{{ run.status }}</span>
-      <span class="font-mono text-highlighted">{{ run.action }}</span>
+        :class="run.status === 'failed' ? 'text-error' : run.status === 'running' ? 'text-info' : run.status === 'skipped' ? 'text-warning' : 'text-success'"
+      >{{ t(`run.${run.status}`) }}</span>
+      <span class="font-mono text-highlighted">{{ t(`action.${run.action}`) }}</span>
       <span class="font-mono text-xs text-muted">{{ run.actorName }} · {{ formatDate(run.startedAt) }}</span>
       <span
         v-if="run.exitCode !== null"
         class="text-muted"
-      >· exit {{ run.exitCode }}</span>
+      >· {{ t('run.exit', { code: run.exitCode }) }}</span>
     </div>
     <pre
       ref="pre"

@@ -12,16 +12,17 @@ interface ServiceAccount {
 }
 
 const toast = useToast()
+const { t } = useI18n()
 const { data: accounts, refresh } = await useFetch<ServiceAccount[]>('/api/v1/service-accounts', { default: () => [] })
 
-const columns: TableColumn<ServiceAccount>[] = [
-  { accessorKey: 'name', header: 'Name' },
-  { accessorKey: 'description', header: 'Description', meta: wideOnly },
-  { accessorKey: 'activeTokens', header: 'Active tokens', meta: wideOnly },
-  { id: 'status', header: 'Status' },
-  { accessorKey: 'createdBy', header: 'Created by', meta: wideOnly },
+const columns = computed<TableColumn<ServiceAccount>[]>(() => [
+  { accessorKey: 'name', header: t('common.name') },
+  { accessorKey: 'description', header: t('sa.description'), meta: wideOnly },
+  { accessorKey: 'activeTokens', header: t('sa.activeTokens'), meta: wideOnly },
+  { id: 'status', header: t('common.status') },
+  { accessorKey: 'createdBy', header: t('sa.createdBy'), meta: wideOnly },
   { id: 'actions' }
-]
+])
 
 const createOpen = ref(false)
 const form = reactive({ name: '', description: '' })
@@ -33,17 +34,17 @@ async function create() {
     Object.assign(form, { name: '', description: '' })
     await navigateTo(`/service-accounts/${sa.id}`)
   } catch (e) {
-    toast.add({ title: 'Could not create service account', description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('sa.createFailed'), description: errorMessage(e), color: 'error' })
   }
 }
 
 async function remove(sa: ServiceAccount) {
   try {
     await $fetch(`/api/v1/service-accounts/${sa.id}`, { method: 'DELETE' })
-    toast.add({ title: `Deleted ${sa.name}`, color: 'success' })
+    toast.add({ title: t('sa.deleted', { name: sa.name }), color: 'success' })
     await refresh()
   } catch (e) {
-    toast.add({ title: 'Could not delete', description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('sa.deleteFailed'), description: errorMessage(e), color: 'error' })
   }
 }
 </script>
@@ -51,11 +52,11 @@ async function remove(sa: ServiceAccount) {
 <template>
   <UDashboardPanel id="service-accounts">
     <template #header>
-      <UDashboardNavbar title="Service accounts">
+      <UDashboardNavbar :title="t('sa.title')">
         <template #right>
           <UButton
             icon="i-lucide-plus"
-            label="New service account"
+            :label="t('sa.new')"
             size="sm"
             @click="createOpen = true"
           />
@@ -65,7 +66,7 @@ async function remove(sa: ServiceAccount) {
 
     <template #body>
       <p class="text-xs text-muted">
-        Non-login identities for CI/CD and agents. They authenticate only with API tokens.
+        {{ t('sa.intro') }}
       </p>
       <UTable
         :data="accounts"
@@ -85,20 +86,20 @@ async function remove(sa: ServiceAccount) {
               class="size-2 rounded-full"
               :class="row.original.disabledAt ? 'bg-(--ui-text-dimmed)' : 'bg-success'"
             />
-            <span class="label-caps text-muted">{{ row.original.disabledAt ? 'Disabled' : 'Active' }}</span>
+            <span class="label-caps text-muted">{{ row.original.disabledAt ? t('common.disabled') : t('users.active') }}</span>
           </span>
         </template>
         <template #actions-cell="{ row }">
           <div class="flex justify-end gap-1">
             <UButton
-              label="Tokens"
+              :label="t('sa.tokens')"
               color="neutral"
               variant="ghost"
               size="xs"
               :to="`/service-accounts/${row.original.id}`"
             />
             <UButton
-              label="Delete"
+              :label="t('common.delete')"
               color="neutral"
               variant="ghost"
               size="xs"
@@ -111,7 +112,7 @@ async function remove(sa: ServiceAccount) {
 
       <UModal
         v-model:open="createOpen"
-        title="New service account"
+        :title="t('sa.new')"
       >
         <template #body>
           <form
@@ -120,7 +121,7 @@ async function remove(sa: ServiceAccount) {
             @submit.prevent="create"
           >
             <UFormField
-              label="Name"
+              :label="t('common.name')"
               required
             >
               <UInput
@@ -129,7 +130,7 @@ async function remove(sa: ServiceAccount) {
                 placeholder="github-actions"
               />
             </UFormField>
-            <UFormField label="Description">
+            <UFormField :label="t('sa.description')">
               <UTextarea
                 v-model="form.description"
                 class="w-full"
@@ -141,7 +142,7 @@ async function remove(sa: ServiceAccount) {
           <UButton
             type="submit"
             form="create-sa"
-            label="Create"
+            :label="t('common.create')"
             :disabled="!form.name"
           />
         </template>

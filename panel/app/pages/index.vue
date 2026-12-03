@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const { can } = useScopes()
+const { t } = useI18n()
 const { rows, counts, refresh } = useFleet()
 const { data: ping } = await useFetch<{ ok: boolean, version?: string, apiVersion?: string, error?: string }>('/api/v1/node/ping', { key: 'node-ping', immediate: can('node:read') })
 const { data: events } = await useFetch<{ id: string, at: string, actorName: string | null, action: string, result: string, resourceType: string | null }[]>('/api/v1/audit', {
@@ -8,38 +9,38 @@ const { data: events } = await useFetch<{ id: string, at: string, actorName: str
 
 const attention = computed(() => rows.value.filter(r => r.lamp === 'fault' || r.lamp === 'caution'))
 const tiles = computed(() => [
-  { label: 'Docker', value: !ping.value ? '—' : ping.value.ok ? ping.value.version! : 'UNREACHABLE', lamp: (!ping.value ? 'off' : ping.value.ok ? 'ok' : 'fault') as Lamp },
-  { label: 'Stacks up', value: `${counts.value.up}/${counts.value.total}`, lamp: (counts.value.total ? 'ok' : 'off') as Lamp },
-  { label: 'Caution', value: String(counts.value.caution), lamp: (counts.value.caution ? 'caution' : 'off') as Lamp },
-  { label: 'Fault', value: String(counts.value.fault), lamp: (counts.value.fault ? 'fault' : 'off') as Lamp }
+  { label: t('overview.docker'), value: !ping.value ? '—' : ping.value.ok ? ping.value.version! : t('overview.unreachable'), lamp: (!ping.value ? 'off' : ping.value.ok ? 'ok' : 'fault') as Lamp },
+  { label: t('overview.stacksUp'), value: `${counts.value.up}/${counts.value.total}`, lamp: (counts.value.total ? 'ok' : 'off') as Lamp },
+  { label: t('lamp.caution'), value: String(counts.value.caution), lamp: (counts.value.caution ? 'caution' : 'off') as Lamp },
+  { label: t('lamp.fault'), value: String(counts.value.fault), lamp: (counts.value.fault ? 'fault' : 'off') as Lamp }
 ])
 </script>
 
 <template>
   <UDashboardPanel id="overview">
     <template #header>
-      <UDashboardNavbar title="Overview" />
+      <UDashboardNavbar :title="t('overview.title')" />
     </template>
 
     <template #body>
       <div class="grid grid-cols-2 gap-1.5 lg:grid-cols-4">
         <div
-          v-for="t in tiles"
-          :key="t.label"
+          v-for="tile in tiles"
+          :key="tile.label"
           class="flex flex-col gap-1 rounded-sm border px-3 py-2"
-          :class="t.lamp === 'ok' || t.lamp === 'off' ? 'border-default' : lampTone[t.lamp].tile"
+          :class="tile.lamp === 'ok' || tile.lamp === 'off' ? 'border-default' : lampTone[tile.lamp].tile"
         >
           <span class="flex items-center gap-2">
             <span
               class="size-1.5 rounded-full"
-              :class="lampTone[t.lamp].lamp"
+              :class="lampTone[tile.lamp].lamp"
             />
-            <span class="label-caps text-muted">{{ t.label }}</span>
+            <span class="label-caps text-muted">{{ tile.label }}</span>
           </span>
           <span
             class="font-mono text-xl tabular-nums"
-            :class="t.lamp === 'caution' || t.lamp === 'fault' ? lampTone[t.lamp].text : 'text-highlighted'"
-          >{{ t.value }}</span>
+            :class="tile.lamp === 'caution' || tile.lamp === 'fault' ? lampTone[tile.lamp].text : 'text-highlighted'"
+          >{{ tile.value }}</span>
         </div>
       </div>
 
@@ -48,7 +49,7 @@ const tiles = computed(() => [
         class="space-y-1.5"
       >
         <h2 class="label-caps text-muted">
-          Host
+          {{ t('overview.host') }}
         </h2>
         <HostGauges />
       </section>
@@ -58,7 +59,7 @@ const tiles = computed(() => [
         class="space-y-1.5"
       >
         <h2 class="label-caps text-muted">
-          Needs attention
+          {{ t('overview.attention') }}
         </h2>
         <StackBoard
           v-if="attention.length"
@@ -70,8 +71,8 @@ const tiles = computed(() => [
           class="flex h-9 items-center gap-2 rounded-sm border border-default px-3"
         >
           <span class="size-1.5 rounded-full bg-success" />
-          <span class="label-caps text-success">All nominal</span>
-          <span class="font-mono text-xs text-muted">{{ counts.up }} running · {{ counts.total - counts.up }} down</span>
+          <span class="label-caps text-success">{{ t('overview.nominal') }}</span>
+          <span class="font-mono text-xs text-muted">{{ t('overview.runningDown', { up: counts.up, down: counts.total - counts.up }) }}</span>
         </div>
       </section>
 
@@ -82,12 +83,12 @@ const tiles = computed(() => [
         >
           <div class="flex items-center justify-between">
             <h2 class="label-caps text-muted">
-              All stacks
+              {{ t('overview.allStacks') }}
             </h2>
             <ULink
               to="/stacks"
               class="label-caps text-muted hover:text-highlighted"
-            >Open board →</ULink>
+            >{{ t('overview.openBoard') }}</ULink>
           </div>
           <StackBoard
             :rows="rows"
@@ -96,12 +97,12 @@ const tiles = computed(() => [
           >
             <template #empty>
               <div class="flex h-9 items-center gap-3 px-3">
-                <span class="label-caps text-muted">No stacks</span>
+                <span class="label-caps text-muted">{{ t('overview.noStacks') }}</span>
                 <ULink
                   v-if="can('stack:create')"
                   to="/stacks/new"
                   class="label-caps text-primary"
-                >+ New stack</ULink>
+                >{{ t('overview.newStack') }}</ULink>
               </div>
             </template>
           </StackBoard>
@@ -113,12 +114,12 @@ const tiles = computed(() => [
         >
           <div class="flex items-center justify-between">
             <h2 class="label-caps text-muted">
-              Recent activity
+              {{ t('overview.recent') }}
             </h2>
             <ULink
               to="/audit"
               class="label-caps text-muted hover:text-highlighted"
-            >Audit log →</ULink>
+            >{{ t('overview.auditLink') }}</ULink>
           </div>
           <ol class="rounded-sm border border-default bg-muted px-3 py-2 font-mono text-xs leading-6">
             <li
@@ -140,7 +141,7 @@ const tiles = computed(() => [
               v-if="!events.length"
               class="label-caps text-dimmed"
             >
-              No events
+              {{ t('overview.noEvents') }}
             </li>
           </ol>
         </section>

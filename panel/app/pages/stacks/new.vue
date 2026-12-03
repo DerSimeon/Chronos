@@ -1,15 +1,16 @@
 <script setup lang="ts">
 const toast = useToast()
+const { t } = useI18n()
 const { data: templates } = await useFetch<Template[]>('/api/v1/templates', { default: () => [] })
 
 /** null = raw compose */
 const template = ref<Template | null>(null)
 const values = ref<TemplateValues>({})
-function pick(t: Template | null) {
-  template.value = t
-  values.value = t ? templateValues(t) : {}
+function pick(tpl: Template | null) {
+  template.value = tpl
+  values.value = tpl ? templateValues(tpl) : {}
   issues.value = []
-  if (t && !form.name) form.name = t.name
+  if (tpl && !form.name) form.name = tpl.name
 }
 
 const form = reactive({
@@ -31,7 +32,7 @@ async function create() {
     await navigateTo(`/stacks/${stack.id}`)
   } catch (e) {
     issues.value = lintIssues(e)
-    if (!issues.value.length) toast.add({ title: 'Could not create stack', description: errorMessage(e), color: 'error' })
+    if (!issues.value.length) toast.add({ title: t('newStack.failed'), description: errorMessage(e), color: 'error' })
   } finally {
     saving.value = false
   }
@@ -41,14 +42,14 @@ async function create() {
 <template>
   <UDashboardPanel id="stack-new">
     <template #header>
-      <UDashboardNavbar title="New stack">
+      <UDashboardNavbar :title="t('newStack.title')">
         <template #leading>
           <UButton
             icon="i-lucide-arrow-left"
             color="neutral"
             variant="ghost"
             to="/stacks"
-            aria-label="Back"
+            :aria-label="t('common.back')"
           />
         </template>
       </UDashboardNavbar>
@@ -59,37 +60,37 @@ async function create() {
         class="max-w-4xl space-y-6"
         @submit.prevent="create"
       >
-        <UFormField label="Start from">
+        <UFormField :label="t('newStack.startFrom')">
           <div class="grid gap-2 sm:grid-cols-3">
             <button
-              v-for="t in [...templates, null]"
-              :key="t?.slug ?? 'raw'"
+              v-for="tpl in [...templates, null]"
+              :key="tpl?.slug ?? 'raw'"
               type="button"
               class="relative flex items-start gap-3 rounded-sm border p-3 text-start outline-none focus-visible:ring-1 focus-visible:ring-primary"
-              :class="template?.slug === t?.slug ? 'border-primary bg-elevated before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-primary' : 'border-default hover:bg-elevated'"
-              :aria-pressed="template?.slug === t?.slug"
-              @click="pick(t)"
+              :class="template?.slug === tpl?.slug ? 'border-primary bg-elevated before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-primary' : 'border-default hover:bg-elevated'"
+              :aria-pressed="template?.slug === tpl?.slug"
+              @click="pick(tpl)"
             >
               <UIcon
-                :name="t?.icon ?? 'i-lucide-file-code'"
+                :name="tpl?.icon ?? 'i-lucide-file-code'"
                 class="mt-0.5 size-5 shrink-0"
-                :class="template?.slug === t?.slug ? 'text-primary' : 'text-muted'"
+                :class="template?.slug === tpl?.slug ? 'text-primary' : 'text-muted'"
               />
               <span class="min-w-0">
                 <span class="flex items-baseline gap-2">
-                  <span class="font-medium text-highlighted">{{ t?.name ?? 'Raw compose' }}</span>
-                  <span class="label-caps text-dimmed">{{ t?.kind ?? 'compose' }}</span>
+                  <span class="font-medium text-highlighted">{{ tpl?.name ?? t('newStack.raw') }}</span>
+                  <span class="label-caps text-dimmed">{{ tpl?.kind ?? 'compose' }}</span>
                 </span>
-                <span class="mt-0.5 block text-xs text-muted">{{ t?.description ?? 'Paste your own compose.yml.' }}</span>
+                <span class="mt-0.5 block text-xs text-muted">{{ tpl?.description ?? t('newStack.rawDescription') }}</span>
               </span>
             </button>
           </div>
         </UFormField>
 
         <UFormField
-          label="Name"
+          :label="t('common.name')"
           required
-          help="The Docker project name is derived from it and cannot change later."
+          :help="t('newStack.nameHelp')"
         >
           <UInput
             v-model="form.name"
@@ -107,7 +108,7 @@ async function create() {
           <UFormField
             label="compose.yml"
             required
-            help="Bind mounts must be relative (./volumes/...). They resolve inside the stack's directory."
+            :help="t('newStack.composeHelp')"
           >
             <UTextarea
               v-model="form.compose"
@@ -118,14 +119,14 @@ async function create() {
               spellcheck="false"
             />
           </UFormField>
-          <UFormField label="Variables">
+          <UFormField :label="t('newStack.variables')">
             <VarsEditor v-model="form.vars" />
           </UFormField>
         </template>
         <LintIssues :issues="template ? issues.filter(i => !template!.variables.some(v => v.key === i.path)) : issues" />
         <UButton
           type="submit"
-          label="Create stack"
+          :label="t('newStack.submit')"
           :loading="saving"
           :disabled="!form.name || (!template && !form.compose)"
         />

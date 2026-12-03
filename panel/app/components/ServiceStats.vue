@@ -4,6 +4,7 @@
  * 60-second sparklines. Live over server-sent events, about one sample a second.
  */
 const props = defineProps<{ stackId: string, service: string }>()
+const { t } = useI18n()
 interface Sample { cpuPercent: number, memoryBytes: number, memoryLimitBytes: number, netRxBytes: number, netTxBytes: number }
 
 const WINDOW = 60
@@ -158,7 +159,7 @@ const gauges = computed(() => {
       v-else
       class="label-caps text-dimmed"
     >
-      No telemetry
+      {{ t('host.noTelemetry') }}
     </div>
   </div>
 </template>

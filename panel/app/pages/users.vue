@@ -14,17 +14,18 @@ interface User {
 const discordOf = (u: User) => u.identities.find(i => i.provider === 'discord')
 
 const toast = useToast()
+const { t } = useI18n()
 const { user: me } = useUserSession()
 const { data: users, refresh } = await useFetch<User[]>('/api/v1/users', { default: () => [] })
 
-const columns: TableColumn<User>[] = [
-  { accessorKey: 'username', header: 'Username' },
-  { accessorKey: 'role', header: 'Role' },
-  { id: 'login', header: 'Login', meta: wideOnly },
-  { id: 'status', header: 'Status' },
-  { accessorKey: 'createdAt', header: 'Created', meta: wideOnly },
+const columns = computed<TableColumn<User>[]>(() => [
+  { accessorKey: 'username', header: t('users.username') },
+  { accessorKey: 'role', header: t('users.role') },
+  { id: 'login', header: t('users.login'), meta: wideOnly },
+  { id: 'status', header: t('common.status') },
+  { accessorKey: 'createdAt', header: t('common.created'), meta: wideOnly },
   { id: 'actions' }
-]
+])
 
 async function call(fn: () => Promise<unknown>, success: string) {
   try {
@@ -32,7 +33,7 @@ async function call(fn: () => Promise<unknown>, success: string) {
     toast.add({ title: success, color: 'success' })
     await refresh()
   } catch (e) {
-    toast.add({ title: 'Failed', description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('users.failed'), description: errorMessage(e), color: 'error' })
     await refresh()
   }
 }
@@ -41,13 +42,13 @@ const patch = (u: User, body: Record<string, unknown>, msg: string) =>
   call(() => $fetch(`/api/v1/users/${u.id}`, { method: 'PATCH', body }), msg)
 
 const remove = (u: User) =>
-  call(() => $fetch(`/api/v1/users/${u.id}`, { method: 'DELETE' }), `Deleted ${u.username}`)
+  call(() => $fetch(`/api/v1/users/${u.id}`, { method: 'DELETE' }), t('users.deleted', { name: u.username }))
 
 const createOpen = ref(false)
 const createForm = reactive({ username: '', password: '', discordId: '', role: 'operator' as Role })
 async function create() {
   const body = { username: createForm.username, role: createForm.role, password: createForm.password || undefined, discordId: createForm.discordId || undefined }
-  await call(() => $fetch('/api/v1/users', { method: 'POST', body }), `Created ${createForm.username}`)
+  await call(() => $fetch('/api/v1/users', { method: 'POST', body }), t('users.created', { name: createForm.username }))
   createOpen.value = false
   Object.assign(createForm, { username: '', password: '', discordId: '', role: 'operator' })
 }
@@ -55,7 +56,7 @@ async function create() {
 const pwUser = ref<User | null>(null)
 const newPassword = ref('')
 async function setPassword() {
-  await patch(pwUser.value!, { password: newPassword.value }, `Password changed for ${pwUser.value!.username}`)
+  await patch(pwUser.value!, { password: newPassword.value }, t('users.passwordChanged', { name: pwUser.value!.username }))
   pwUser.value = null
   newPassword.value = ''
 }
@@ -67,28 +68,28 @@ function editDiscord(u: User) {
   discordId.value = discordOf(u)?.subject ?? ''
 }
 async function saveDiscord() {
-  await patch(discordUser.value!, { discordId: discordId.value || null }, `Discord updated for ${discordUser.value!.username}`)
+  await patch(discordUser.value!, { discordId: discordId.value || null }, t('users.discordUpdated', { name: discordUser.value!.username }))
   discordUser.value = null
 }
 
-const roleItems = [...ROLES]
+const roleItems = computed(() => ROLES.map(r => ({ label: t(`role.${r}`), value: r })))
 const rowActions = (u: User) => [[
-  { label: 'Set password…', icon: 'i-lucide-key', onSelect: () => (pwUser.value = u) },
-  { label: 'Discord link…', icon: 'i-simple-icons-discord', onSelect: () => editDiscord(u) },
-  { label: u.disabledAt ? 'Enable' : 'Disable', icon: u.disabledAt ? 'i-lucide-circle-play' : 'i-lucide-circle-pause', onSelect: () => patch(u, { disabled: !u.disabledAt }, 'Updated') }
+  { label: t('users.setPassword'), icon: 'i-lucide-key', onSelect: () => (pwUser.value = u) },
+  { label: t('users.discordLink'), icon: 'i-simple-icons-discord', onSelect: () => editDiscord(u) },
+  { label: u.disabledAt ? t('users.enable') : t('users.disable'), icon: u.disabledAt ? 'i-lucide-circle-play' : 'i-lucide-circle-pause', onSelect: () => patch(u, { disabled: !u.disabledAt }, t('users.updated')) }
 ], [
-  { label: 'Delete user', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => remove(u) }
+  { label: t('users.delete'), icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => remove(u) }
 ]]
 </script>
 
 <template>
   <UDashboardPanel id="users">
     <template #header>
-      <UDashboardNavbar title="Users">
+      <UDashboardNavbar :title="t('users.title')">
         <template #right>
           <UButton
             icon="i-lucide-plus"
-            label="New user"
+            :label="t('users.new')"
             size="sm"
             @click="createOpen = true"
           />
@@ -106,7 +107,7 @@ const rowActions = (u: User) => [[
           <span
             v-if="row.original.id === me?.id"
             class="ms-2 label-caps text-dimmed"
-          >you</span>
+          >{{ t('users.you') }}</span>
         </template>
         <template #role-cell="{ row }">
           <USelect
@@ -115,7 +116,7 @@ const rowActions = (u: User) => [[
             size="xs"
             class="w-28"
             :disabled="row.original.id === me?.id"
-            @update:model-value="(role) => patch(row.original, { role }, `Role updated`)"
+            @update:model-value="(role) => patch(row.original, { role }, t('users.roleUpdated'))"
           />
         </template>
         <template #login-cell="{ row }">
@@ -123,7 +124,7 @@ const rowActions = (u: User) => [[
             <span
               v-if="row.original.hasPassword"
               class="border border-default px-1 text-toned"
-            >password</span>
+            >{{ t('users.password') }}</span>
             <span
               v-if="discordOf(row.original)"
               class="border border-default px-1 text-toned"
@@ -136,7 +137,7 @@ const rowActions = (u: User) => [[
               class="size-2 rounded-full"
               :class="row.original.disabledAt ? 'bg-(--ui-text-dimmed)' : 'bg-success'"
             />
-            <span class="label-caps text-muted">{{ row.original.disabledAt ? 'Disabled' : 'Active' }}</span>
+            <span class="label-caps text-muted">{{ row.original.disabledAt ? t('common.disabled') : t('users.active') }}</span>
           </span>
         </template>
         <template #createdAt-cell="{ row }">
@@ -156,7 +157,7 @@ const rowActions = (u: User) => [[
                 color="neutral"
                 variant="ghost"
                 size="xs"
-                :aria-label="`Actions for ${row.original.username}`"
+                :aria-label="t('users.actionsFor', { name: row.original.username })"
               />
             </UDropdownMenu>
           </div>
@@ -165,7 +166,7 @@ const rowActions = (u: User) => [[
 
       <UModal
         v-model:open="createOpen"
-        title="New user"
+        :title="t('users.new')"
       >
         <template #body>
           <form
@@ -174,7 +175,7 @@ const rowActions = (u: User) => [[
             @submit.prevent="create"
           >
             <UFormField
-              label="Username"
+              :label="t('users.username')"
               required
             >
               <UInput
@@ -184,8 +185,8 @@ const rowActions = (u: User) => [[
               />
             </UFormField>
             <UFormField
-              label="Password"
-              help="At least 8 characters. Optional if a Discord ID is set."
+              :label="t('login.password')"
+              :help="t('users.passwordHelp')"
             >
               <UInput
                 v-model="createForm.password"
@@ -195,8 +196,8 @@ const rowActions = (u: User) => [[
               />
             </UFormField>
             <UFormField
-              label="Discord user ID"
-              help="Optional. In Discord (developer mode): right-click the user, Copy User ID."
+              :label="t('users.discordId')"
+              :help="t('users.discordIdHelp')"
             >
               <UInput
                 v-model="createForm.discordId"
@@ -204,7 +205,7 @@ const rowActions = (u: User) => [[
                 inputmode="numeric"
               />
             </UFormField>
-            <UFormField label="Role">
+            <UFormField :label="t('users.role')">
               <USelect
                 v-model="createForm.role"
                 :items="roleItems"
@@ -217,7 +218,7 @@ const rowActions = (u: User) => [[
           <UButton
             type="submit"
             form="create-user"
-            label="Create"
+            :label="t('common.create')"
             :disabled="!createForm.username || (createForm.password.length < 8 && !createForm.discordId)"
           />
         </template>
@@ -225,7 +226,7 @@ const rowActions = (u: User) => [[
 
       <UModal
         :open="!!discordUser"
-        :title="`Discord for ${discordUser?.username}`"
+        :title="t('users.discordFor', { name: discordUser?.username })"
         @update:open="(v) => { if (!v) discordUser = null }"
       >
         <template #body>
@@ -234,8 +235,8 @@ const rowActions = (u: User) => [[
             @submit.prevent="saveDiscord"
           >
             <UFormField
-              label="Discord user ID"
-              help="Leave empty to unlink."
+              :label="t('users.discordId')"
+              :help="t('users.unlinkHelp')"
             >
               <UInput
                 v-model="discordId"
@@ -249,14 +250,14 @@ const rowActions = (u: User) => [[
           <UButton
             type="submit"
             form="set-discord"
-            label="Save"
+            :label="t('common.save')"
           />
         </template>
       </UModal>
 
       <UModal
         :open="!!pwUser"
-        :title="`Set password for ${pwUser?.username}`"
+        :title="t('users.passwordFor', { name: pwUser?.username })"
         @update:open="(v) => { if (!v) pwUser = null }"
       >
         <template #body>
@@ -265,8 +266,8 @@ const rowActions = (u: User) => [[
             @submit.prevent="setPassword"
           >
             <UFormField
-              label="New password"
-              help="At least 8 characters."
+              :label="t('account.newPassword')"
+              :help="t('account.passwordHelp')"
             >
               <UInput
                 v-model="newPassword"
@@ -281,7 +282,7 @@ const rowActions = (u: User) => [[
           <UButton
             type="submit"
             form="set-password"
-            label="Save"
+            :label="t('common.save')"
             :disabled="newPassword.length < 8"
           />
         </template>

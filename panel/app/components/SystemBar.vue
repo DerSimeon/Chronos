@@ -4,6 +4,7 @@
  * caution/fault annunciators that light when any stack is off-nominal. Click-through to the stacks list.
  */
 const { can } = useScopes()
+const { t } = useI18n()
 const { counts } = useFleet()
 const { data: ping, refresh } = useFetch<{ ok: boolean, version?: string, error?: string }>('/api/v1/node/ping', { key: 'node-ping', immediate: can('node:read') })
 
@@ -38,8 +39,8 @@ const dockerLamp = computed<Lamp>(() => (!ping.value ? 'off' : ping.value.ok ? '
         class="size-1.5 rounded-full"
         :class="lampTone[dockerLamp].lamp"
       />
-      <span class="hidden label-caps text-muted sm:inline">Node local</span>
-      <span class="hidden font-mono text-muted sm:inline">{{ ping?.ok ? `docker ${ping.version}` : ping ? 'docker unreachable' : '' }}</span>
+      <span class="hidden label-caps text-muted sm:inline">{{ t('bar.node') }}</span>
+      <span class="hidden font-mono text-muted sm:inline">{{ ping?.ok ? `docker ${ping.version}` : ping ? t('bar.dockerDown') : '' }}</span>
     </div>
 
     <NuxtLink
@@ -47,9 +48,9 @@ const dockerLamp = computed<Lamp>(() => (!ping.value ? 'off' : ping.value.ok ? '
       to="/stacks"
       class="flex items-center gap-2 border-e border-default px-3 hover:bg-elevated"
     >
-      <span class="label-caps text-muted">Stacks</span>
+      <span class="label-caps text-muted">{{ t('bar.stacks') }}</span>
       <span class="font-mono text-highlighted">{{ counts.up }}/{{ counts.total }}</span>
-      <span class="hidden label-caps text-muted sm:inline">up</span>
+      <span class="hidden label-caps text-muted sm:inline">{{ t('bar.up') }}</span>
     </NuxtLink>
 
     <NuxtLink
@@ -57,14 +58,14 @@ const dockerLamp = computed<Lamp>(() => (!ping.value ? 'off' : ping.value.ok ? '
       to="/stacks"
       class="flex items-center gap-2 border-e border-default bg-warning px-3 text-inverted"
     >
-      <span class="label-caps">Caution</span><span class="font-mono font-semibold">{{ counts.caution }}</span>
+      <span class="label-caps">{{ t('lamp.caution') }}</span><span class="font-mono font-semibold">{{ counts.caution }}</span>
     </NuxtLink>
     <NuxtLink
       v-if="counts.fault"
       to="/stacks"
       class="flex items-center gap-2 border-e border-default bg-error px-3 text-inverted"
     >
-      <span class="label-caps">Fault</span><span class="font-mono font-semibold">{{ counts.fault }}</span>
+      <span class="label-caps">{{ t('lamp.fault') }}</span><span class="font-mono font-semibold">{{ counts.fault }}</span>
     </NuxtLink>
 
     <div class="ms-auto hidden items-center border-s border-default px-3 font-mono text-muted tabular-nums sm:flex">

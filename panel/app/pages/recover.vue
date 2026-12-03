@@ -2,6 +2,7 @@
 definePageMeta({ layout: false })
 
 const route = useRoute()
+const { t } = useI18n()
 const code = computed(() => (route.query.code as string) || '')
 const error = ref('')
 const loading = ref(false)
@@ -27,15 +28,15 @@ async function redeem() {
   <div class="flex min-h-screen items-center justify-center p-4">
     <UPageCard
       class="w-full max-w-sm"
-      title="Recovery login"
-      description="Sign in with a one-time code from the server's recover command."
+      :title="t('recover.title')"
+      :description="t('recover.description')"
       icon="i-lucide-life-buoy"
     >
       <UAlert
         v-if="!code"
         color="warning"
-        title="No code in the link"
-        description="Run: docker compose exec chronos bun scripts/recover.ts <username>"
+        :title="t('recover.noCode')"
+        :description="t('recover.howTo')"
       />
       <UAlert
         v-if="error"
@@ -45,7 +46,7 @@ async function redeem() {
       />
       <UButton
         v-if="code"
-        label="Sign in"
+        :label="t('login.submit')"
         block
         :loading="loading"
         @click="redeem"

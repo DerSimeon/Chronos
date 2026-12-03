@@ -5,6 +5,7 @@ const route = useRoute()
 const toast = useToast()
 const id = route.params.id as string
 const { can } = useScopes()
+const { t } = useI18n()
 
 const { data: stack, refresh: refreshStack } = await useFetch<Stack>(`/api/v1/stacks/${id}`)
 const { data: containers, refresh: refreshPs, status: psStatus } = await useFetch<Container[]>(`/api/v1/stacks/${id}/ps`, { default: () => [] })
@@ -26,10 +27,10 @@ async function saveValues() {
   try {
     stack.value = await $fetch<Stack>(`/api/v1/stacks/${id}/values`, { method: 'PUT', body: values.value })
     values.value = templateValues(template.value!, stack.value.vars)
-    toast.add({ title: 'Settings saved', description: 'Run Up or Redeploy to apply them.', color: 'success' })
+    toast.add({ title: t('stack.settingsSaved'), description: t('stack.applyHint'), color: 'success' })
   } catch (e) {
     valueIssues.value = lintIssues(e)
-    if (!valueIssues.value.length) toast.add({ title: 'Save failed', description: errorMessage(e), color: 'error' })
+    if (!valueIssues.value.length) toast.add({ title: t('stack.saveFailed'), description: errorMessage(e), color: 'error' })
   }
 }
 async function eject() {
@@ -38,9 +39,9 @@ async function eject() {
     await refreshStack()
     template.value = null
     vars.value = structuredClone(toRaw(stack.value?.vars ?? []))
-    toast.add({ title: 'Detached from template', description: 'Compose and variables are now editable.', color: 'success' })
+    toast.add({ title: t('stack.ejected'), description: t('stack.ejectedHint'), color: 'success' })
   } catch (e) {
-    toast.add({ title: 'Eject failed', description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('stack.ejectFailed'), description: errorMessage(e), color: 'error' })
   }
 }
 
@@ -50,7 +51,7 @@ const activeRun = ref<string | null>(null)
 const consoleKey = ref(0)
 async function onRunFinished(run: JobRun) {
   consoleKey.value++
-  toast.add({ title: `${run.action} ${run.status}`, color: run.status === 'success' ? 'success' : 'error' })
+  toast.add({ title: t('stack.runResult', { action: t(`action.${run.action}`), status: t(`run.${run.status}`) }), color: run.status === 'success' ? 'success' : 'error' })
   await Promise.all([refreshPs(), refreshRuns()])
 }
 
@@ -60,7 +61,7 @@ async function stackAction(action: 'up' | 'down' | 'pull' | 'redeploy') {
     activeRun.value = run.id
     await refreshRuns()
   } catch (e) {
-    toast.add({ title: `${action} failed to start`, description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('stack.startFailed', { action: t(`action.${action}`) }), description: errorMessage(e), color: 'error' })
   }
 }
 
@@ -69,9 +70,9 @@ async function serviceAction(service: string, action: 'start' | 'stop' | 'restar
   pending.value = `${service}:${action}`
   try {
     await $fetch(`/api/v1/stacks/${id}/services/${encodeURIComponent(service)}/${action}`, { method: 'POST' })
-    toast.add({ title: `${service}: ${action} done`, color: 'success' })
+    toast.add({ title: t('stack.serviceDone', { service, action: t(`action.${action}`) }), color: 'success' })
   } catch (e) {
-    toast.add({ title: `${service}: ${action} failed`, description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('stack.serviceFailed', { service, action: t(`action.${action}`) }), description: errorMessage(e), color: 'error' })
   } finally {
     pending.value = null
     await refreshPs()
@@ -87,11 +88,11 @@ async function saveCompose() {
   composeIssues.value = []
   try {
     await $fetch(`/api/v1/stacks/${id}`, { method: 'PATCH', body: { compose: composeText.value } })
-    toast.add({ title: 'Compose saved', description: 'Run Up or Redeploy to apply it.', color: 'success' })
+    toast.add({ title: t('stack.composeSaved'), description: t('stack.applyHint'), color: 'success' })
     await refreshStack()
   } catch (e) {
     composeIssues.value = lintIssues(e)
-    if (!composeIssues.value.length) toast.add({ title: 'Save failed', description: errorMessage(e), color: 'error' })
+    if (!composeIssues.value.length) toast.add({ title: t('stack.saveFailed'), description: errorMessage(e), color: 'error' })
   }
 }
 
@@ -102,10 +103,10 @@ async function saveVars() {
   varIssues.value = []
   try {
     vars.value = await $fetch<StackVar[]>(`/api/v1/stacks/${id}/vars`, { method: 'PUT', body: varsPayload(vars.value) })
-    toast.add({ title: 'Variables saved', description: 'Run Up or Redeploy to apply them.', color: 'success' })
+    toast.add({ title: t('stack.varsSaved'), description: t('stack.applyHint'), color: 'success' })
   } catch (e) {
     varIssues.value = lintIssues(e)
-    if (!varIssues.value.length) toast.add({ title: 'Save failed', description: errorMessage(e), color: 'error' })
+    if (!varIssues.value.length) toast.add({ title: t('stack.saveFailed'), description: errorMessage(e), color: 'error' })
   }
 }
 
@@ -117,41 +118,41 @@ async function remove() {
   deleting.value = true
   try {
     await $fetch(`/api/v1/stacks/${id}`, { method: 'DELETE', query: { purge: String(purge.value) } })
-    toast.add({ title: `Deleted ${stack.value?.name}`, color: 'success' })
+    toast.add({ title: t('stack.deleted', { name: stack.value?.name ?? '' }), color: 'success' })
     await navigateTo('/stacks')
   } catch (e) {
-    toast.add({ title: 'Delete failed', description: errorMessage(e), color: 'error' })
+    toast.add({ title: t('stack.deleteFailed'), description: errorMessage(e), color: 'error' })
   } finally {
     deleting.value = false
   }
 }
 
 const tabs = computed<TabsItem[]>(() => [
-  ...(stack.value?.primaryService ? [{ label: 'Console', icon: 'i-lucide-terminal', slot: 'console' as const }] : []),
-  { label: 'Services', icon: 'i-lucide-boxes', slot: 'services' as const },
+  ...(stack.value?.primaryService ? [{ label: t('tab.console'), icon: 'i-lucide-terminal', slot: 'console' as const }] : []),
+  { label: t('tab.services'), icon: 'i-lucide-boxes', slot: 'services' as const },
   template.value
-    ? { label: 'Settings', icon: 'i-lucide-sliders-horizontal', slot: 'settings' as const }
-    : { label: 'Variables', icon: 'i-lucide-braces', slot: 'variables' as const },
-  ...(can('server:files:read') ? [{ label: 'Files', icon: 'i-lucide-folder', slot: 'files' as const }] : []),
-  { label: 'Compose', icon: 'i-lucide-file-code', slot: 'compose' as const },
-  ...(can('schedule:read') ? [{ label: 'Schedules', icon: 'i-lucide-calendar-clock', slot: 'schedules' as const }] : []),
-  { label: 'Runs', icon: 'i-lucide-history', slot: 'runs' as const }
+    ? { label: t('tab.settings'), icon: 'i-lucide-sliders-horizontal', slot: 'settings' as const }
+    : { label: t('tab.variables'), icon: 'i-lucide-braces', slot: 'variables' as const },
+  ...(can('server:files:read') ? [{ label: t('tab.files'), icon: 'i-lucide-folder', slot: 'files' as const }] : []),
+  { label: t('tab.compose'), icon: 'i-lucide-file-code', slot: 'compose' as const },
+  ...(can('schedule:read') ? [{ label: t('tab.schedules'), icon: 'i-lucide-calendar-clock', slot: 'schedules' as const }] : []),
+  { label: t('tab.runs'), icon: 'i-lucide-history', slot: 'runs' as const }
 ])
 
-const containerColumns: TableColumn<Container>[] = [
-  { accessorKey: 'service', header: 'Service' },
-  { accessorKey: 'state', header: 'State' },
-  { accessorKey: 'image', header: 'Image', meta: wideOnly },
-  { id: 'ports', header: 'Ports', meta: wideOnly },
+const containerColumns = computed<TableColumn<Container>[]>(() => [
+  { accessorKey: 'service', header: t('stack.col.service') },
+  { accessorKey: 'state', header: t('stack.col.state') },
+  { accessorKey: 'image', header: t('stack.col.image'), meta: wideOnly },
+  { id: 'ports', header: t('stack.col.ports'), meta: wideOnly },
   { id: 'actions' }
-]
-const runColumns: TableColumn<JobRun>[] = [
-  { accessorKey: 'startedAt', header: 'Started' },
-  { accessorKey: 'action', header: 'Action' },
-  { accessorKey: 'status', header: 'Status' },
-  { accessorKey: 'actorName', header: 'By', meta: wideOnly },
+])
+const runColumns = computed<TableColumn<JobRun>[]>(() => [
+  { accessorKey: 'startedAt', header: t('stack.col.started') },
+  { accessorKey: 'action', header: t('stack.col.action') },
+  { accessorKey: 'status', header: t('stack.col.status') },
+  { accessorKey: 'actorName', header: t('stack.col.by'), meta: wideOnly },
   { id: 'actions' }
-]
+])
 const runTone = { running: 'text-info', success: 'text-muted', failed: 'text-error', skipped: 'text-warning' } as const
 const serviceNames = computed(() => [...new Set(containers.value.map(c => c.service))].sort())
 async function onScheduleRan(run: JobRun) {
@@ -163,12 +164,12 @@ const running = computed(() => lamp.value !== 'off')
 const moreActions = computed(() => [
   ...(can('stack:deploy')
     ? [[
-        { label: running.value ? 'Up (apply changes)' : 'Up', icon: 'i-lucide-play', onSelect: () => stackAction('up') },
-        { label: 'Pull images', icon: 'i-lucide-download', onSelect: () => stackAction('pull') },
-        { label: 'Redeploy', icon: 'i-lucide-rotate-cw', onSelect: () => stackAction('redeploy') }
+        { label: running.value ? t('stack.upApply') : t('action.up'), icon: 'i-lucide-play', onSelect: () => stackAction('up') },
+        { label: t('stack.pull'), icon: 'i-lucide-download', onSelect: () => stackAction('pull') },
+        { label: t('action.redeploy'), icon: 'i-lucide-rotate-cw', onSelect: () => stackAction('redeploy') }
       ]]
     : []),
-  ...(can('stack:delete') ? [[{ label: 'Delete stack…', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => (deleteOpen.value = true) }]] : [])
+  ...(can('stack:delete') ? [[{ label: t('stack.deleteMenu'), icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => (deleteOpen.value = true) }]] : [])
 ])
 const composeLines = computed(() => composeText.value.split('\n').length)
 </script>
@@ -183,7 +184,7 @@ const composeLines = computed(() => composeText.value.split('\n').length)
             color="neutral"
             variant="ghost"
             to="/stacks"
-            aria-label="Back"
+            :aria-label="t('common.back')"
           />
         </template>
         <template #right>
@@ -207,14 +208,14 @@ const composeLines = computed(() => composeText.value.split('\n').length)
             <UButton
               v-if="!running"
               size="sm"
-              label="Up"
+              :label="t('action.up')"
               icon="i-lucide-play"
               @click="stackAction('up')"
             />
             <template v-else>
               <UButton
                 size="sm"
-                label="Redeploy"
+                :label="t('action.redeploy')"
                 icon="i-lucide-rotate-cw"
                 color="neutral"
                 variant="outline"
@@ -223,7 +224,7 @@ const composeLines = computed(() => composeText.value.split('\n').length)
               />
               <UButton
                 size="sm"
-                label="Down"
+                :label="t('action.down')"
                 icon="i-lucide-square"
                 color="neutral"
                 variant="outline"
@@ -240,7 +241,7 @@ const composeLines = computed(() => composeText.value.split('\n').length)
               icon="i-lucide-ellipsis"
               color="neutral"
               variant="outline"
-              aria-label="More actions"
+              :aria-label="t('stack.more')"
             />
           </UDropdownMenu>
         </div>
@@ -253,7 +254,7 @@ const composeLines = computed(() => composeText.value.split('\n').length)
         <span
           v-if="stack?.unsafe"
           class="text-warning"
-        >UNSAFE: compose checks off</span>
+        >{{ t('stack.unsafe') }}</span>
       </p>
 
       <UTabs
@@ -294,7 +295,7 @@ const composeLines = computed(() => composeText.value.split('\n').length)
             <LintIssues :issues="valueIssues.filter(i => !template!.variables.some(v => v.key === i.path))" />
             <UButton
               v-if="can('stack:edit')"
-              label="Save settings"
+              :label="t('stack.saveSettings')"
               @click="saveValues"
             />
           </div>
@@ -314,7 +315,7 @@ const composeLines = computed(() => composeText.value.split('\n').length)
             <div class="flex justify-end">
               <UButton
                 icon="i-lucide-refresh-cw"
-                label="Refresh"
+                :label="t('stack.refresh')"
                 color="neutral"
                 variant="ghost"
                 size="sm"
@@ -357,7 +358,7 @@ const composeLines = computed(() => composeText.value.split('\n').length)
               <template #actions-cell="{ row }">
                 <div class="flex justify-end gap-1">
                   <UButton
-                    label="Logs"
+                    :label="t('stack.logs')"
                     icon="i-lucide-scroll-text"
                     color="neutral"
                     variant="ghost"
@@ -368,7 +369,7 @@ const composeLines = computed(() => composeText.value.split('\n').length)
                     <UButton
                       v-for="a in (['start', 'stop', 'restart', 'kill'] as const)"
                       :key="a"
-                      :label="a"
+                      :label="t(`action.${a}`)"
                       color="neutral"
                       variant="ghost"
                       size="xs"
@@ -381,7 +382,7 @@ const composeLines = computed(() => composeText.value.split('\n').length)
               </template>
               <template #empty>
                 <div class="py-6 text-center text-muted">
-                  No containers. Press Up to start the stack.
+                  {{ t('stack.noContainers') }}
                 </div>
               </template>
             </UTable>
@@ -398,11 +399,11 @@ const composeLines = computed(() => composeText.value.split('\n').length)
                 name="i-lucide-lock"
                 class="size-4 text-warning"
               />
-              <span class="label-caps text-warning">Managed by template</span>
-              <span class="text-xs text-toned">Change it in Settings. Eject detaches the stack for good and makes compose and variables editable.</span>
+              <span class="label-caps text-warning">{{ t('stack.managed') }}</span>
+              <span class="text-xs text-toned">{{ t('stack.managedHint') }}</span>
               <UButton
                 v-if="can('stack:edit')"
-                label="Eject"
+                :label="t('stack.eject')"
                 size="xs"
                 color="neutral"
                 variant="outline"
@@ -428,7 +429,7 @@ const composeLines = computed(() => composeText.value.split('\n').length)
             <LintIssues :issues="composeIssues" />
             <UButton
               v-if="can('stack:edit') && !template"
-              label="Save compose"
+              :label="t('stack.saveCompose')"
               :disabled="composeText === stack?.compose"
               @click="saveCompose"
             />
@@ -441,7 +442,7 @@ const composeLines = computed(() => composeText.value.split('\n').length)
             <LintIssues :issues="varIssues" />
             <UButton
               v-if="can('stack:edit')"
-              label="Save variables"
+              :label="t('stack.saveVars')"
               @click="saveVars"
             />
           </div>
@@ -469,25 +470,25 @@ const composeLines = computed(() => composeText.value.split('\n').length)
               >{{ formatDate(row.original.startedAt) }}</span>
             </template>
             <template #action-cell="{ row }">
-              <span class="font-mono">{{ row.original.action }}</span>
+              <span class="font-mono">{{ t(`action.${row.original.action}`) }}</span>
             </template>
             <template #status-cell="{ row }">
               <span
                 class="label-caps"
                 :class="runTone[row.original.status]"
-              >{{ row.original.status }}<template v-if="row.original.exitCode"> · {{ row.original.exitCode }}</template></span>
+              >{{ t(`run.${row.original.status}`) }}<template v-if="row.original.exitCode"> · {{ row.original.exitCode }}</template></span>
             </template>
             <template #actorName-cell="{ row }">
               <span class="font-mono text-xs">
                 <span
                   v-if="row.original.trigger === 'schedule'"
                   class="label-caps me-1.5 text-dimmed"
-                >SCHED</span>{{ row.original.actorName }}
+                >{{ t('stack.sched') }}</span>{{ row.original.actorName }}
               </span>
             </template>
             <template #actions-cell="{ row }">
               <UButton
-                label="Output"
+                :label="t('stack.output')"
                 color="neutral"
                 variant="ghost"
                 size="xs"
@@ -500,7 +501,7 @@ const composeLines = computed(() => composeText.value.split('\n').length)
 
       <UModal
         :open="!!activeRun"
-        title="Run output"
+        :title="t('stack.runOutput')"
         :ui="{ content: 'max-w-4xl' }"
         @update:open="(v) => { if (!v) activeRun = null }"
       >
@@ -515,7 +516,7 @@ const composeLines = computed(() => composeText.value.split('\n').length)
 
       <UModal
         :open="!!logsFor"
-        :title="`Logs: ${logsFor}`"
+        :title="t('stack.logsTitle', { service: logsFor })"
         :ui="{ content: 'max-w-5xl' }"
         @update:open="(v) => { if (!v) logsFor = null }"
       >
@@ -530,25 +531,25 @@ const composeLines = computed(() => composeText.value.split('\n').length)
 
       <UModal
         v-model:open="deleteOpen"
-        :title="`Delete ${stack?.name}?`"
-        description="Stops and removes all containers of this stack."
+        :title="t('stack.deleteTitle', { name: stack?.name })"
+        :description="t('stack.deleteDescription')"
       >
         <template #body>
           <UCheckbox
             v-model="purge"
-            label="Also delete volumes and the stack directory (data is lost)"
+            :label="t('stack.purge')"
           />
         </template>
         <template #footer>
           <div class="flex w-full justify-end gap-2">
             <UButton
-              label="Cancel"
+              :label="t('common.cancel')"
               color="neutral"
               variant="ghost"
               @click="deleteOpen = false"
             />
             <UButton
-              label="Delete stack"
+              :label="t('stack.deleteConfirm')"
               color="error"
               :loading="deleting"
               @click="remove"
