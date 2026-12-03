@@ -11,7 +11,7 @@
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
   --font-condensed: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif;
 
-  /* Amber accent ("signal"); 400 is the dark-mode accent, 700 the light-mode one. */
+  /* Amber accent ("signal"); 400 is the accent. */
   --color-signal-50: #FFF8E6;
   --color-signal-100: #FFEDBF;
   --color-signal-200: #FFDD85;
@@ -25,33 +25,12 @@
   --color-signal-950: #331D00;
 }
 
-:root {
+:root,
+:root.dark {
+  /* :root.dark outranks Nuxt UI's own .dark token rules. */
+  color-scheme: dark;
   --ui-radius: 0.125rem;
 
-  --ui-primary: #9A5B00;
-  --ui-success: #1E7A45;
-  --ui-warning: #9A5B00;
-  --ui-error: #B42318;
-  --ui-info: #0B6E80;
-
-  --ui-bg: #F2F0EA;
-  --ui-bg-muted: #EAE7DF;
-  --ui-bg-elevated: #E3E0D7;
-  --ui-bg-accented: #D6D2C7;
-  --ui-bg-inverted: #1A1A17;
-  --ui-border: #CFCBC0;
-  --ui-border-muted: #DDD9CF;
-  --ui-border-accented: #B5B0A3;
-  --ui-border-inverted: #1A1A17;
-  --ui-text: #2A2925;
-  --ui-text-highlighted: #111110;
-  --ui-text-toned: #3F3D37;
-  --ui-text-muted: #6B675E;
-  --ui-text-dimmed: #706C63;
-  --ui-text-inverted: #F2F0EA;
-}
-
-.dark {
   --ui-primary: #FFB000;
   --ui-success: #3FD07A;
   --ui-warning: #FFB000;

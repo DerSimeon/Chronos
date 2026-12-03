@@ -20,9 +20,9 @@ const { data: users, refresh } = await useFetch<User[]>('/api/v1/users', { defau
 const columns: TableColumn<User>[] = [
   { accessorKey: 'username', header: 'Username' },
   { accessorKey: 'role', header: 'Role' },
-  { id: 'login', header: 'Login' },
+  { id: 'login', header: 'Login', meta: wideOnly },
   { id: 'status', header: 'Status' },
-  { accessorKey: 'createdAt', header: 'Created' },
+  { accessorKey: 'createdAt', header: 'Created', meta: wideOnly },
   { id: 'actions' }
 ]
 

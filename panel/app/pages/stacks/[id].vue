@@ -141,15 +141,15 @@ const tabs = computed<TabsItem[]>(() => [
 const containerColumns: TableColumn<Container>[] = [
   { accessorKey: 'service', header: 'Service' },
   { accessorKey: 'state', header: 'State' },
-  { accessorKey: 'image', header: 'Image' },
-  { id: 'ports', header: 'Ports' },
+  { accessorKey: 'image', header: 'Image', meta: wideOnly },
+  { id: 'ports', header: 'Ports', meta: wideOnly },
   { id: 'actions' }
 ]
 const runColumns: TableColumn<JobRun>[] = [
   { accessorKey: 'startedAt', header: 'Started' },
   { accessorKey: 'action', header: 'Action' },
   { accessorKey: 'status', header: 'Status' },
-  { accessorKey: 'actorName', header: 'By' },
+  { accessorKey: 'actorName', header: 'By', meta: wideOnly },
   { id: 'actions' }
 ]
 const runTone = { running: 'text-info', success: 'text-muted', failed: 'text-error', skipped: 'text-warning' } as const

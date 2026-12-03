@@ -16,10 +16,10 @@ const { data: accounts, refresh } = await useFetch<ServiceAccount[]>('/api/v1/se
 
 const columns: TableColumn<ServiceAccount>[] = [
   { accessorKey: 'name', header: 'Name' },
-  { accessorKey: 'description', header: 'Description' },
-  { accessorKey: 'activeTokens', header: 'Active tokens' },
+  { accessorKey: 'description', header: 'Description', meta: wideOnly },
+  { accessorKey: 'activeTokens', header: 'Active tokens', meta: wideOnly },
   { id: 'status', header: 'Status' },
-  { accessorKey: 'createdBy', header: 'Created by' },
+  { accessorKey: 'createdBy', header: 'Created by', meta: wideOnly },
   { id: 'actions' }
 ]
 

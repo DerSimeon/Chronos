@@ -90,7 +90,7 @@ function formatSize(n: number) {
 const columns: TableColumn<Entry>[] = [
   { accessorKey: 'name', header: 'Name' },
   { accessorKey: 'size', header: 'Size' },
-  { accessorKey: 'modifiedAt', header: 'Modified' },
+  { accessorKey: 'modifiedAt', header: 'Modified', meta: wideOnly },
   { id: 'actions' }
 ]
 </script>

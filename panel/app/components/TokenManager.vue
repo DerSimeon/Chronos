@@ -24,10 +24,10 @@ const { data: tokens, refresh } = await useFetch<Token[]>(() => props.endpoint, 
 
 const columns: TableColumn<Token>[] = [
   { accessorKey: 'name', header: 'Name' },
-  { accessorKey: 'prefix', header: 'Token' },
-  { accessorKey: 'scopes', header: 'Scopes' },
-  { accessorKey: 'lastUsedAt', header: 'Last used' },
-  { accessorKey: 'expiresAt', header: 'Expires' },
+  { accessorKey: 'prefix', header: 'Token', meta: wideOnly },
+  { accessorKey: 'scopes', header: 'Scopes', meta: wideOnly },
+  { accessorKey: 'lastUsedAt', header: 'Last used', meta: wideOnly },
+  { accessorKey: 'expiresAt', header: 'Expires', meta: wideOnly },
   { id: 'status', header: 'Status' },
   { id: 'actions' }
 ]

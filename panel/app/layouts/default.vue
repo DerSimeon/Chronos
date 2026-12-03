@@ -79,12 +79,6 @@ async function logout() {
                 {{ user?.role }}
               </p>
             </div>
-            <UColorModeButton
-              v-if="!collapsed"
-              size="xs"
-              color="neutral"
-              variant="ghost"
-            />
             <UButton
               icon="i-lucide-log-out"
               color="neutral"

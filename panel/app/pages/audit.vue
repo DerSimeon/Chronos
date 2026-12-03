@@ -50,11 +50,11 @@ watch(filters, () => {
 const columns: TableColumn<AuditRow>[] = [
   { accessorKey: 'at', header: 'Time' },
   { accessorKey: 'actorName', header: 'Actor' },
-  { accessorKey: 'action', header: 'Action' },
+  { accessorKey: 'action', header: 'Action', meta: wideOnly },
   { accessorKey: 'result', header: 'Result' },
-  { id: 'resource', header: 'Resource' },
-  { accessorKey: 'ip', header: 'IP' },
-  { id: 'detail', header: 'Detail' }
+  { id: 'resource', header: 'Resource', meta: wideOnly },
+  { accessorKey: 'ip', header: 'IP', meta: wideOnly },
+  { id: 'detail', header: 'Detail', meta: wideOnly }
 ]
 const resultTone = { ok: '', denied: 'text-warning', error: 'text-error' } as const
 const expanded = ref(new Set<string>())
@@ -109,11 +109,15 @@ function toggle(id: string) {
         :loading="loading"
       >
         <template #at-cell="{ row }">
-          <span class="whitespace-nowrap font-mono text-xs text-muted">{{ formatDate(row.original.at) }}</span>
+          <span
+            class="whitespace-nowrap font-mono text-xs text-muted"
+            :title="formatDate(row.original.at)"
+          ><span class="max-sm:hidden">{{ formatDate(row.original.at).slice(0, 11) }}</span>{{ formatDate(row.original.at).slice(11) }}</span>
         </template>
         <template #actorName-cell="{ row }">
           <span class="font-mono text-highlighted">{{ row.original.actorName ?? '—' }}</span>
-          <span class="ms-1.5 label-caps text-dimmed">{{ row.original.actorType }}</span>
+          <span class="ms-1.5 label-caps text-dimmed max-sm:hidden">{{ row.original.actorType }}</span>
+          <span class="block font-mono text-xs text-muted sm:hidden">{{ row.original.action }}</span>
         </template>
         <template #action-cell="{ row }">
           <span class="font-mono">{{ row.original.action }}</span>

@@ -167,3 +167,6 @@ export function toLogLine(line: string): LogLine {
   const tone = /\b(ERROR|SEVERE|FATAL)\b|Exception\b/.test(probe) ? 'error' : /\bWARN(ING)?\b/.test(probe) ? 'warn' : null
   return { time, level, text, tone }
 }
+
+/** Table column meta: hidden below `sm`, so phone tables keep name, state and actions without sideways scrolling. */
+export const wideOnly = { class: { th: 'max-sm:hidden', td: 'max-sm:hidden' } }
