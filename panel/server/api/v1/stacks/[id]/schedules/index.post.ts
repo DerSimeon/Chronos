@@ -1,0 +1,10 @@
+export default defineEventHandler(async (event) => {
+  const stack = await loadStack(event, 'schedule:write')
+  const body = await readValidatedBody(event, scheduleBody.parse)
+  await requireScope(event, ACTION_SCOPE[body.action], stack.id)
+  const s = await usePrisma().schedule.create({ data: { ...body, stackId: stack.id } })
+  await syncSchedule(s.id)
+  await audit(event, { action: 'schedule.create', resourceType: 'stack', resourceId: stack.id, detail: { scheduleId: s.id, ...body } })
+  setResponseStatus(event, 201)
+  return usePrisma().schedule.findUniqueOrThrow({ where: { id: s.id } })
+})

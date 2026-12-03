@@ -66,7 +66,9 @@ export function shortStatus(c: Pick<Container, 'status' | 'state'>) {
 export interface JobRun {
   id: string
   action: string
-  status: 'running' | 'success' | 'failed'
+  status: 'running' | 'success' | 'failed' | 'skipped'
+  trigger: 'manual' | 'schedule'
+  scheduleId: string | null
   actorName: string | null
   exitCode: number | null
   output?: string

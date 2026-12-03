@@ -134,6 +134,7 @@ const tabs = computed<TabsItem[]>(() => [
     : { label: 'Variables', icon: 'i-lucide-braces', slot: 'variables' as const },
   ...(can('server:files:read') ? [{ label: 'Files', icon: 'i-lucide-folder', slot: 'files' as const }] : []),
   { label: 'Compose', icon: 'i-lucide-file-code', slot: 'compose' as const },
+  ...(can('schedule:read') ? [{ label: 'Schedules', icon: 'i-lucide-calendar-clock', slot: 'schedules' as const }] : []),
   { label: 'Runs', icon: 'i-lucide-history', slot: 'runs' as const }
 ])
 
@@ -151,7 +152,12 @@ const runColumns: TableColumn<JobRun>[] = [
   { accessorKey: 'actorName', header: 'By' },
   { id: 'actions' }
 ]
-const runTone = { running: 'text-info', success: 'text-muted', failed: 'text-error' } as const
+const runTone = { running: 'text-info', success: 'text-muted', failed: 'text-error', skipped: 'text-warning' } as const
+const serviceNames = computed(() => [...new Set(containers.value.map(c => c.service))].sort())
+async function onScheduleRan(run: JobRun) {
+  activeRun.value = run.id
+  await refreshRuns()
+}
 const lamp = computed(() => stackLamp(containers.value))
 const running = computed(() => lamp.value !== 'off')
 const moreActions = computed(() => [
@@ -441,6 +447,15 @@ const composeLines = computed(() => composeText.value.split('\n').length)
           </div>
         </template>
 
+        <template #schedules>
+          <ScheduleManager
+            :stack-id="id"
+            :services="serviceNames"
+            :primary-service="stack?.primaryService ?? null"
+            @ran="onScheduleRan"
+          />
+        </template>
+
         <template #runs>
           <UTable
             :data="runs"
@@ -461,6 +476,14 @@ const composeLines = computed(() => composeText.value.split('\n').length)
                 class="label-caps"
                 :class="runTone[row.original.status]"
               >{{ row.original.status }}<template v-if="row.original.exitCode"> · {{ row.original.exitCode }}</template></span>
+            </template>
+            <template #actorName-cell="{ row }">
+              <span class="font-mono text-xs">
+                <span
+                  v-if="row.original.trigger === 'schedule'"
+                  class="label-caps me-1.5 text-dimmed"
+                >SCHED</span>{{ row.original.actorName }}
+              </span>
             </template>
             <template #actions-cell="{ row }">
               <UButton

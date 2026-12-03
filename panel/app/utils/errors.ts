@@ -11,11 +11,14 @@ export function formatDate(d: string | Date | null | undefined) {
   return `${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())} ${z(t.getHours())}:${z(t.getMinutes())}:${z(t.getSeconds())}`
 }
 
-/** "3m ago", "2h ago", "4d ago" (for titles and compact columns). */
+/** "3m ago", "2h ago", "4d ago"; future times as "in 3m" (for titles and compact columns). */
 export function timeAgo(d: string | Date | null | undefined) {
   if (!d) return '—'
-  const s = Math.max(0, (Date.now() - new Date(d).getTime()) / 1000)
-  if (s < 60) return 'just now'
-  for (const [unit, n] of [['d', 86400], ['h', 3600], ['m', 60]] as const) if (s >= n) return `${Math.floor(s / n)}${unit} ago`
+  const diff = (Date.now() - new Date(d).getTime()) / 1000
+  const s = Math.abs(diff)
+  if (s < 60) return diff < 0 ? 'in <1m' : 'just now'
+  for (const [unit, n] of [['d', 86400], ['h', 3600], ['m', 60]] as const) {
+    if (s >= n) return diff < 0 ? `in ${Math.floor(s / n)}${unit}` : `${Math.floor(s / n)}${unit} ago`
+  }
   return 'just now'
 }

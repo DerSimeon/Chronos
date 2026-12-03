@@ -1,0 +1,29 @@
+export const DEPLOY_STEPS: Record<string, string[][]> = {
+  up: [['up', '--detach', '--remove-orphans']],
+  down: [['down', '--remove-orphans']],
+  pull: [['pull']],
+  redeploy: [['pull'], ['up', '--detach', '--remove-orphans', '--force-recreate']]
+}
+
+type DeployStack = Parameters<typeof composeProject>[0] & { compose: string, nodeId: string }
+
+/** Prepares the stack on disk and returns the job work for a compose action (up | down | pull | redeploy). */
+export async function deployWork(stack: DeployStack, action: string): Promise<JobWork> {
+  const steps = DEPLOY_STEPS[action]!
+  const project = composeProject(stack)
+  const node = useNode(stack.nodeId)
+  // The file on disk could be stale or missing (e.g. restored DB); always deploy what the DB says.
+  await node.writeCompose(stack.slug, stack.compose)
+  if (action === 'up' || action === 'redeploy') {
+    const cfg = await node.composeConfig(project, stack.compose)
+    if (cfg.ok) await node.ensureBindDirs(stack.slug, bindSources(cfg.config))
+  }
+  return async (log) => {
+    for (const args of steps) {
+      log(`$ docker compose ${args.join(' ')}\n`)
+      const r = await node.compose(project, args, log)
+      if (r.exitCode !== 0) return r.exitCode
+    }
+    return 0
+  }
+}
