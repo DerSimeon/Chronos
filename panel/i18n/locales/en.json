@@ -466,6 +466,7 @@
     "hintJava": "Keep the Java heap (Memory setting) about 1 GiB below the limit."
   },
   "boot": {
+    "welcome": "Welcome",
     "label": "Starting Chronos",
     "systemCheck": "System check",
     "lampTest": "Lamp test",

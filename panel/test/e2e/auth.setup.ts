@@ -25,7 +25,7 @@ setup('sign in through the UI, first-sign-in profile', async ({ page, baseURL })
 
   // Boot screen plays after sign-in, greets by name, then gets out of the way (its cookie lands in STATE).
   const boot = page.locator('[data-boot]')
-  await expect(boot.getByText('Welcome back')).toBeVisible()
+  await expect(boot.getByText('Welcome', { exact: true })).toBeVisible() // first sign-in: not "Welcome back"
   await expect(boot.getByText(username)).toBeVisible()
   await expect(boot).toBeHidden()
 

@@ -6,6 +6,8 @@
 const emit = defineEmits<{ done: [] }>()
 const { t } = useI18n()
 const { user } = useUserSession()
+// No language yet = the welcome step is still ahead: first sign-in.
+const firstTime = computed(() => !user.value?.locale)
 const name = computed(() => user.value?.displayName || user.value?.username || '')
 
 type State = 'wait' | 'ok' | 'caution' | 'off'
@@ -147,7 +149,7 @@ const stateClass: Record<State, string> = { wait: 'text-dimmed', ok: 'text-succe
         :class="step > checks.length && checks.length ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0'"
       >
         <p class="label-caps text-dimmed">
-          {{ t('boot.welcomeBack') }}
+          {{ t(firstTime ? 'boot.welcome' : 'boot.welcomeBack') }}
         </p>
         <p class="mt-1 truncate font-sans text-3xl font-semibold tracking-tight text-highlighted">
           {{ name }}<span class="text-primary">.</span>
