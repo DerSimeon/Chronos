@@ -18,7 +18,9 @@ export const scheduleBody = z.object({
     // Typed into the console, same rule as POST .../console.
     command: z.string().min(1).max(1000).regex(/^[^\p{Cc}]+$/u, 'Single line, no control characters').optional(),
     /** Backup actions: prune this schedule's older backups after each run. */
-    retention: retentionSchema.optional()
+    retention: retentionSchema.optional(),
+    /** Backup actions: also send each backup to the off-site repository. */
+    offsite: z.boolean().optional()
   }).default({}),
   enabled: z.boolean().default(true)
 }).superRefine((s, ctx) => {
@@ -114,7 +116,7 @@ async function scheduleWork(stack: Stack, action: ScheduleAction, params: Schedu
         return 1
       }
     }
-    return backupWork(stack, kind, { scheduleId, retention: params.retention })
+    return backupWork(stack, kind, { scheduleId, retention: params.retention, offsite: params.offsite })
   }
   if (action === 'restart') {
     return async (log) => {

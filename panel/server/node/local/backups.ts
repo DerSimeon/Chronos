@@ -15,7 +15,7 @@ export function backupRoot() {
 }
 
 /** <root>/<rel>, refusing anything that resolves outside the backup root. rel is panel-made (<slug>/<id>.ext). */
-function abs(rel: string) {
+export function abs(rel: string) {
   const root = backupRoot()
   const p = path.resolve(root, rel)
   if (!p.startsWith(root + path.sep)) throw new Error('Backup path outside the backup root')
@@ -26,7 +26,7 @@ function abs(rel: string) {
 const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar'
 
 /** Streams `source` into <root>/<rel> via a temp file, hashing on the way. The file appears only when complete. */
-async function writeHashed(rel: string, source: Readable): Promise<BackupResult> {
+export async function writeHashed(rel: string, source: Readable): Promise<BackupResult> {
   const dest = abs(rel)
   await mkdir(path.dirname(dest), { recursive: true })
   const tmp = `${dest}.part`

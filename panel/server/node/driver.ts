@@ -41,7 +41,17 @@ export interface NodeDriver {
     /** `pg_restore --clean --if-exists` inside the running service, dump on stdin. */
     pgRestore(slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void): Promise<void>
     read(rel: string): Promise<{ size: number, stream: NodeJS.ReadableStream }>
+    exists(rel: string): Promise<boolean>
     remove(rel: string): Promise<void>
+  }
+  /** Off-site copies in a restic repository (S3). Credentials reach restic only through its environment. */
+  offsite: {
+    init(repo: ResticRepo, log: (s: string) => void): Promise<'exists' | 'created'>
+    /** Uploads <backup root>/<rel>; returns the snapshot id. */
+    push(repo: ResticRepo, rel: string, tags: string[], log: (s: string) => void): Promise<string>
+    /** Downloads a snapshot back to <backup root>/<rel>. */
+    pull(repo: ResticRepo, snapshot: string, rel: string, log: (s: string) => void): Promise<BackupResult>
+    forget(repo: ResticRepo, snapshots: string[], log: (s: string) => void): Promise<void>
   }
   /** File manager, rooted at the stack's volumes/ dir. Paths are relative; escapes throw PathDenied. */
   files: {
@@ -130,3 +140,6 @@ export interface NodePing {
 
 /** Thrown by drivers when a user path escapes the stack's files (traversal, absolute, symlink out). */
 export class PathDenied extends Error {}
+
+/** restic repository settings, unsealed. */
+export interface ResticRepo { repository: string, accessKeyId: string, secretAccessKey: string, password: string, region?: string | null }

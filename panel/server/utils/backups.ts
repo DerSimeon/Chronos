@@ -71,7 +71,7 @@ async function consoleHooks(stack: BackupStack, commands: string[], waitFor: str
 }
 
 /** Job work that writes one backup and its row; with a retention, prunes that schedule's older backups after. */
-export function backupWork(stack: BackupStack, kind: BackupKind, o: { scheduleId?: string, retention?: Retention } = {}): JobWork {
+export function backupWork(stack: BackupStack, kind: BackupKind, o: { scheduleId?: string, retention?: Retention, offsite?: boolean } = {}): JobWork {
   return async (log, runId) => {
     const db = usePrisma()
     const node = useNode(stack.nodeId)
@@ -103,8 +103,16 @@ export function backupWork(stack: BackupStack, kind: BackupKind, o: { scheduleId
       await node.backups.remove(row.path).catch(() => {})
       throw e
     }
+    // The local backup stands even if the upload fails; the run is marked failed so it shows.
+    let code = 0
+    if (o.offsite) {
+      await pushOffsite(stack.nodeId, row, stack.slug, log).catch((e) => {
+        log(`off-site: ${(e as Error).message}\n`)
+        code = 1
+      })
+    }
     if (o.scheduleId && o.retention && (o.retention.keepLast || o.retention.keepDays)) await prune(stack, o.scheduleId, o.retention, log)
-    return 0
+    return code
   }
 }
 
@@ -116,15 +124,22 @@ async function prune(stack: BackupStack, scheduleId: string, r: Retention, log: 
     await db.backup.delete({ where: { id: b.id } })
     log(`retention: removed ${b.path}\n`)
   }
+  await forgetOffsite(stack.nodeId, gone.map(b => b.offsiteSnapshot), log)
   if (gone.length) {
     await audit(null, { action: 'backup.prune', actor: { type: 'scheduler', id: scheduleId }, resourceType: 'stack', resourceId: stack.id, detail: { removed: gone.map(b => b.id) } })
   }
 }
 
 /** Job work for a restore. Files: stop, swap volumes/, start again if it was running. pg: pg_restore into the running db. */
-export function restoreWork(stack: BackupStack, backup: { path: string, kind: string }): JobWork {
+export function restoreWork(stack: BackupStack, backup: { path: string, kind: string, offsiteSnapshot: string | null }): JobWork {
   return async (log) => {
     const node = useNode(stack.nodeId)
+    if (!(await node.backups.exists(backup.path))) {
+      const repo = backup.offsiteSnapshot ? await offsiteRepo() : null
+      if (!repo) throw new Error('The backup file is gone and there is no off-site copy')
+      log(`local file missing, downloading snapshot ${backup.offsiteSnapshot!.slice(0, 8)} from off-site\n`)
+      await node.offsite.pull(repo, backup.offsiteSnapshot!, backup.path, log)
+    }
     if (backup.kind === 'pg') {
       const pg = await pgTarget(stack)
       if (!pg) throw new Error('This stack has no database to restore into')

@@ -5,7 +5,7 @@ export const SCOPES = [
   'backup:read', 'backup:create', 'backup:restore', 'backup:delete',
   'template:read', 'template:write',
   'node:read',
-  'admin:users', 'admin:tokens', 'admin:audit'
+  'admin:users', 'admin:tokens', 'admin:audit', 'admin:offsite'
 ] as const
 
 export type Scope = (typeof SCOPES)[number]

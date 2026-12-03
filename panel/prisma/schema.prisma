@@ -192,6 +192,9 @@ model Backup {
   pinned     Boolean   @default(false)
   /// running | ok | failed
   status     String    @default("running")
+  /// restic snapshot id in the off-site repository, when a copy was sent there
+  offsiteSnapshot String?
+  offsiteAt       DateTime?
   createdAt  DateTime  @default(now())
 
   @@index([stackId, createdAt])
@@ -251,4 +254,16 @@ model LoginFailure {
 
   @@index([key, at])
   @@index([at])
+}
+
+/// The off-site restic repository (one per panel, id "default"). Secrets sealed with the master key.
+model OffsiteRepo {
+  id              String   @id @default("default")
+  /// restic repository string, e.g. s3:https://s3.example.com/bucket/chronos
+  repository      String
+  accessKeyId     String
+  secretAccessKey String
+  password        String
+  region          String?
+  updatedAt       DateTime @updatedAt
 }

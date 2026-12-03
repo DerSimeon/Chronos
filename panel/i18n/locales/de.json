@@ -192,7 +192,8 @@
     "command": "Befehl",
     "backup_files": "Dateien sichern",
     "backup_pg": "pg_dump",
-    "restore": "Wiederherstellen"
+    "restore": "Wiederherstellen",
+    "backup_offsite": "Off-site senden"
   },
   "run": {
     "running": "läuft",

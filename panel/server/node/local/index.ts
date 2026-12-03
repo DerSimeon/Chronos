@@ -1,9 +1,11 @@
+import { stat } from 'node:fs/promises'
 import Docker from 'dockerode'
 import type { NodeDriver } from '../driver'
 import { listProjectContainers, publishedPorts, sendInput, streamStats } from './containers'
 import { listDir, makeDir, move, openFile, readFile, remove, statPath, writeFile } from './files'
 import { hostStats } from './host'
-import { backupFiles, pgDump, pgRestore, readBackup, removeBackup, restoreFiles } from './backups'
+import { abs as backupAbs, backupFiles, pgDump, pgRestore, readBackup, removeBackup, restoreFiles } from './backups'
+import { offsiteForget, offsiteInit, offsitePull, offsitePush } from './offsite'
 import { checkStorage, compose, composeConfig, composeLogs, ensureBindDirs, removeStackDir, stackDir, writeCompose } from './compose'
 
 const HELPER_IMAGE = 'alpine:3.22'
@@ -39,8 +41,10 @@ export function createLocalDriver(): NodeDriver {
       pgDump: (slug, service, user, db, rel, log) => pgDump(docker, slug, service, user, db, rel, log),
       pgRestore: (slug, service, user, db, rel, log) => pgRestore(docker, slug, service, user, db, rel, log),
       read: readBackup,
+      exists: rel => stat(backupAbs(rel)).then(() => true, () => false),
       remove: removeBackup
     },
+    offsite: { init: offsiteInit, push: offsitePush, pull: offsitePull, forget: offsiteForget },
     files: { list: listDir, read: readFile, write: writeFile, mkdir: makeDir, move, remove, stat: statPath, open: openFile }
   }
 }
