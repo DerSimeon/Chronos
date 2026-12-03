@@ -56,7 +56,13 @@ const columns: TableColumn<AuditRow>[] = [
   { accessorKey: 'ip', header: 'IP' },
   { id: 'detail', header: 'Detail' }
 ]
-const resultColor = { ok: 'success', denied: 'warning', error: 'error' } as const
+const resultTone = { ok: '', denied: 'text-warning', error: 'text-error' } as const
+const expanded = ref(new Set<string>())
+function toggle(id: string) {
+  const s = new Set(expanded.value)
+  if (!s.delete(id)) s.add(id)
+  expanded.value = s
+}
 </script>
 
 <template>
@@ -71,17 +77,22 @@ const resultColor = { ok: 'success', denied: 'warning', error: 'error' } as cons
           v-model="filters.actor"
           icon="i-lucide-user"
           placeholder="Actor"
+          size="sm"
+          :ui="{ base: 'font-mono' }"
         />
         <UInput
           v-model="filters.action"
           icon="i-lucide-search"
           placeholder="Action prefix, e.g. token."
+          size="sm"
+          :ui="{ base: 'font-mono' }"
         />
         <USelect
           v-model="filters.result"
           :items="['ok', 'denied', 'error']"
           placeholder="Any result"
-          class="w-36"
+          size="sm"
+          class="w-32"
         />
         <UButton
           v-if="filters.result"
@@ -98,29 +109,49 @@ const resultColor = { ok: 'success', denied: 'warning', error: 'error' } as cons
         :loading="loading"
       >
         <template #at-cell="{ row }">
-          <span class="whitespace-nowrap">{{ formatDate(row.original.at) }}</span>
+          <span class="whitespace-nowrap font-mono text-xs text-muted">{{ formatDate(row.original.at) }}</span>
         </template>
         <template #actorName-cell="{ row }">
-          {{ row.original.actorName ?? '—' }} <span class="text-xs text-muted">{{ row.original.actorType }}</span>
+          <span class="font-mono text-highlighted">{{ row.original.actorName ?? '—' }}</span>
+          <span class="ms-1.5 label-caps text-dimmed">{{ row.original.actorType }}</span>
+        </template>
+        <template #action-cell="{ row }">
+          <span class="font-mono">{{ row.original.action }}</span>
         </template>
         <template #result-cell="{ row }">
-          <UBadge
-            :label="row.original.result"
-            :color="resultColor[row.original.result]"
-            variant="subtle"
-          />
+          <span
+            v-if="row.original.result !== 'ok'"
+            class="flex items-center gap-1.5 label-caps"
+            :class="resultTone[row.original.result]"
+          ><span
+            class="size-1.5 rounded-full"
+            :class="row.original.result === 'error' ? 'bg-error' : 'bg-warning'"
+          />{{ row.original.result }}</span>
+          <span
+            v-else
+            class="text-dimmed"
+            aria-label="ok"
+          >·</span>
+        </template>
+        <template #ip-cell="{ row }">
+          <span class="font-mono text-xs text-muted">{{ row.original.ip ?? '' }}</span>
         </template>
         <template #resource-cell="{ row }">
           <span
             v-if="row.original.resourceType"
-            class="text-xs"
+            class="font-mono text-xs text-muted"
           >{{ row.original.resourceType }}:{{ row.original.resourceId?.slice(0, 8) }}</span>
         </template>
         <template #detail-cell="{ row }">
-          <code
+          <button
             v-if="row.original.detail"
-            class="text-xs text-muted"
-          >{{ JSON.stringify(row.original.detail) }}</code>
+            type="button"
+            class="block max-w-[18rem] text-left font-mono text-xs text-muted hover:text-toned"
+            :class="expanded.has(row.original.id) ? 'whitespace-pre-wrap break-all' : 'truncate'"
+            :aria-expanded="expanded.has(row.original.id)"
+            @click="toggle(row.original.id)"
+            v-text="expanded.has(row.original.id) ? JSON.stringify(row.original.detail, null, 2) : JSON.stringify(row.original.detail)"
+          />
         </template>
       </UTable>
 

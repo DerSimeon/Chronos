@@ -14,12 +14,13 @@ async function toggleDisabled() {
     toast.add({ title: 'Failed', description: errorMessage(e), color: 'error' })
   }
 }
+const manager = useTemplateRef('manager')
 </script>
 
 <template>
   <UDashboardPanel id="service-account">
     <template #header>
-      <UDashboardNavbar :title="sa ? `Service account: ${sa.name}` : 'Service account'">
+      <UDashboardNavbar :title="sa ? `Service account / ${sa.name}` : 'Service account'">
         <template #leading>
           <UButton
             icon="i-lucide-arrow-left"
@@ -35,20 +36,28 @@ async function toggleDisabled() {
             :label="sa.disabledAt ? 'Enable' : 'Disable'"
             color="neutral"
             variant="outline"
+            size="sm"
             @click="toggleDisabled"
+          />
+          <UButton
+            icon="i-lucide-plus"
+            label="New token"
+            size="sm"
+            @click="manager?.openCreate()"
           />
         </template>
       </UDashboardNavbar>
     </template>
 
     <template #body>
-      <UAlert
+      <div
         v-if="sa?.disabledAt"
-        color="warning"
-        icon="i-lucide-ban"
-        title="Disabled"
-        description="All tokens of this account are rejected while it is disabled."
-      />
+        class="flex items-center gap-3 rounded-sm border border-dashed border-default px-3 py-2"
+      >
+        <span class="size-2 rounded-full bg-(--ui-text-dimmed)" />
+        <span class="label-caps text-muted">Disabled</span>
+        <span class="text-xs text-muted">All tokens of this account are rejected while it is disabled.</span>
+      </div>
       <p
         v-if="sa?.description"
         class="text-sm text-muted"
@@ -56,6 +65,7 @@ async function toggleDisabled() {
         {{ sa.description }}
       </p>
       <TokenManager
+        ref="manager"
         :endpoint="`/api/v1/service-accounts/${id}/tokens`"
         :allowed-scopes="SCOPES"
       />

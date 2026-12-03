@@ -28,13 +28,12 @@ onBeforeUnmount(() => clearTimeout(timer))
       v-if="run"
       class="flex items-center gap-2 text-sm"
     >
-      <UBadge
-        :label="run.status"
-        :color="runColor[run.status]"
-        variant="subtle"
-      />
-      <span class="font-medium">{{ run.action }}</span>
-      <span class="text-muted">by {{ run.actorName }} · {{ formatDate(run.startedAt) }}</span>
+      <span
+        class="label-caps"
+        :class="run.status === 'failed' ? 'text-error' : run.status === 'running' ? 'text-info' : 'text-success'"
+      >{{ run.status }}</span>
+      <span class="font-mono text-highlighted">{{ run.action }}</span>
+      <span class="font-mono text-xs text-muted">{{ run.actorName }} · {{ formatDate(run.startedAt) }}</span>
       <span
         v-if="run.exitCode !== null"
         class="text-muted"
@@ -42,7 +41,7 @@ onBeforeUnmount(() => clearTimeout(timer))
     </div>
     <pre
       ref="pre"
-      class="max-h-[60vh] overflow-auto rounded bg-elevated p-3 font-mono text-xs whitespace-pre-wrap"
+      class="max-h-[60vh] overflow-auto rounded-sm border border-default bg-muted p-3 font-mono text-xs whitespace-pre-wrap"
     >{{ run?.output || '…' }}</pre>
   </div>
 </template>

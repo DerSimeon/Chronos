@@ -1,6 +1,6 @@
 import type Docker from 'dockerode'
 import type { Duplex } from 'node:stream'
-import type { ContainerStats, PublishedPort } from '../driver'
+import type { ContainerInfo, ContainerStats, PublishedPort } from '../driver'
 
 async function findContainer(docker: Docker, slug: string, service: string) {
   const [info] = await docker.listContainers({
@@ -15,6 +15,21 @@ export async function publishedPorts(docker: Docker): Promise<PublishedPort[]> {
   return containers.flatMap(c => (c.Ports ?? [])
     .filter(p => p.PublicPort)
     .map(p => ({ port: p.PublicPort, protocol: p.Type, project: c.Labels['com.docker.compose.project'] ?? null })))
+}
+
+/** Every compose-managed container (all states), with its project name. One Docker call for all stacks. */
+export async function listProjectContainers(docker: Docker): Promise<ContainerInfo[]> {
+  const cs = await docker.listContainers({ all: true, filters: { label: ['com.docker.compose.project'] } })
+  return cs.map(c => ({
+    project: c.Labels['com.docker.compose.project']!,
+    name: (c.Names[0] ?? '').replace(/^\//, ''),
+    service: c.Labels['com.docker.compose.service'] ?? '',
+    state: c.State,
+    status: c.Status,
+    health: /\((healthy|unhealthy)\)/.exec(c.Status)?.[1] ?? (/health: starting/.test(c.Status) ? 'starting' : null),
+    image: c.Image,
+    ports: (c.Ports ?? []).filter(p => p.PublicPort).map(p => ({ host: p.IP ?? '', published: p.PublicPort, target: p.PrivatePort, protocol: p.Type }))
+  }))
 }
 
 /** Writes one line to the service's stdin through a short attach. stdin stays open (StdinOnce=false). */

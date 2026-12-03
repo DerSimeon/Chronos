@@ -111,6 +111,7 @@ A token's effective scopes = token scopes ∩ owner role (service accounts: the 
 | `/stacks/:id/eject` | POST: detaches from the template. Compose keeps its `${VAR}` references and values become plain stack variables (secrets stay sealed rather than being written into compose text) | stack:edit |
 | `/stacks/:id/{up,down,pull,redeploy}` | POST | stack:deploy |
 | `/stacks/:id/ps` | GET (services, state, ports, health) | stack:read |
+| `/status` | GET (containers of every visible stack, keyed by stack id; one Docker call, drives the strip board and system bar) | stack:read |
 | `/stacks/:id/services/:svc/{start,stop,restart,kill}` | POST | server:power |
 | `/stacks/:id/services/:svc/logs` | GET, SSE (`?tail=&follow=`) | stack:read |
 | `/stacks/:id/services/:svc/console` | POST `{command}` (output via logs SSE) | server:console |

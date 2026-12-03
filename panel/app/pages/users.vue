@@ -72,6 +72,13 @@ async function saveDiscord() {
 }
 
 const roleItems = [...ROLES]
+const rowActions = (u: User) => [[
+  { label: 'Set password…', icon: 'i-lucide-key', onSelect: () => (pwUser.value = u) },
+  { label: 'Discord link…', icon: 'i-simple-icons-discord', onSelect: () => editDiscord(u) },
+  { label: u.disabledAt ? 'Enable' : 'Disable', icon: u.disabledAt ? 'i-lucide-circle-play' : 'i-lucide-circle-pause', onSelect: () => patch(u, { disabled: !u.disabledAt }, 'Updated') }
+], [
+  { label: 'Delete user', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => remove(u) }
+]]
 </script>
 
 <template>
@@ -82,6 +89,7 @@ const roleItems = [...ROLES]
           <UButton
             icon="i-lucide-plus"
             label="New user"
+            size="sm"
             @click="createOpen = true"
           />
         </template>
@@ -93,85 +101,64 @@ const roleItems = [...ROLES]
         :data="users"
         :columns="columns"
       >
+        <template #username-cell="{ row }">
+          <span class="font-mono text-highlighted">{{ row.original.username }}</span>
+          <span
+            v-if="row.original.id === me?.id"
+            class="ms-2 label-caps text-dimmed"
+          >you</span>
+        </template>
         <template #role-cell="{ row }">
           <USelect
             :model-value="row.original.role"
             :items="roleItems"
-            size="sm"
-            class="w-32"
+            size="xs"
+            class="w-28"
             :disabled="row.original.id === me?.id"
             @update:model-value="(role) => patch(row.original, { role }, `Role updated`)"
           />
         </template>
         <template #login-cell="{ row }">
-          <div class="flex gap-1">
-            <UBadge
+          <div class="flex gap-1 font-mono text-[11px]">
+            <span
               v-if="row.original.hasPassword"
-              label="password"
-              color="neutral"
-              variant="subtle"
-              size="sm"
-            />
-            <UBadge
+              class="border border-default px-1 text-toned"
+            >password</span>
+            <span
               v-if="discordOf(row.original)"
-              :label="discordOf(row.original)!.displayName ?? 'discord'"
-              icon="i-simple-icons-discord"
-              color="neutral"
-              variant="subtle"
-              size="sm"
-            />
+              class="border border-default px-1 text-toned"
+            >discord:{{ discordOf(row.original)!.displayName ?? discordOf(row.original)!.subject }}</span>
           </div>
         </template>
         <template #status-cell="{ row }">
-          <UBadge
-            v-if="row.original.disabledAt"
-            label="disabled"
-            color="error"
-            variant="subtle"
-          />
-          <UBadge
-            v-else
-            label="active"
-            color="success"
-            variant="subtle"
-          />
+          <span class="flex items-center gap-2">
+            <span
+              class="size-2 rounded-full"
+              :class="row.original.disabledAt ? 'bg-(--ui-text-dimmed)' : 'bg-success'"
+            />
+            <span class="label-caps text-muted">{{ row.original.disabledAt ? 'Disabled' : 'Active' }}</span>
+          </span>
         </template>
         <template #createdAt-cell="{ row }">
-          {{ formatDate(row.original.createdAt) }}
+          <span class="font-mono text-xs text-muted">{{ formatDate(row.original.createdAt) }}</span>
         </template>
         <template #actions-cell="{ row }">
           <div
             v-if="row.original.id !== me?.id"
-            class="flex justify-end gap-1"
+            class="flex justify-end"
           >
-            <UButton
-              label="Password"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              @click="pwUser = row.original"
-            />
-            <UButton
-              label="Discord"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              @click="editDiscord(row.original)"
-            />
-            <UButton
-              :label="row.original.disabledAt ? 'Enable' : 'Disable'"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              @click="patch(row.original, { disabled: !row.original.disabledAt }, 'Updated')"
-            />
-            <UButton
-              label="Delete"
-              color="error"
-              variant="ghost"
-              size="sm"
-              @click="remove(row.original)"
-            />
+            <UDropdownMenu
+              :items="rowActions(row.original)"
+              :content="{ align: 'end' }"
+            >
+              <UButton
+                icon="i-lucide-ellipsis"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                :aria-label="`Actions for ${row.original.username}`"
+              />
+            </UDropdownMenu>
           </div>
         </template>
       </UTable>

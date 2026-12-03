@@ -49,19 +49,36 @@ async function unlinkDiscord() {
         v-if="account"
         class="grid max-w-3xl gap-4"
       >
-        <UCard>
-          <template #header>
-            <span class="font-medium">Password</span>
-          </template>
-          <UAlert
+        <DeckPanel title="Identity">
+          <dl class="grid grid-cols-[8rem_1fr] gap-y-1.5 text-sm">
+            <dt class="label-caps text-muted">
+              Username
+            </dt>
+            <dd class="font-mono text-highlighted">
+              {{ account.username }}
+            </dd>
+            <dt class="label-caps text-muted">
+              Role
+            </dt>
+            <dd class="font-mono">
+              {{ account.role }}
+            </dd>
+            <dt class="label-caps text-muted">
+              SFTP login
+            </dt>
+            <dd class="font-mono text-toned">
+              {{ account.username }}.&lt;stack-slug&gt; <span class="text-xs text-dimmed">(password or an API token)</span>
+            </dd>
+          </dl>
+        </DeckPanel>
+
+        <DeckPanel title="Password">
+          <p
             v-if="!account.methods.password"
-            class="mb-4"
-            color="neutral"
-            variant="subtle"
-            icon="i-lucide-info"
-            title="Password login is currently disabled on this panel."
-            description="A password still helps if the login methods change later."
-          />
+            class="mb-3 text-xs text-muted"
+          >
+            Password login is disabled on this panel. A password still helps if the login methods change, and it works for SFTP.
+          </p>
           <form
             class="space-y-4"
             @submit.prevent="changePassword"
@@ -91,31 +108,31 @@ async function unlinkDiscord() {
             <UButton
               type="submit"
               label="Save password"
+              :color="pw.password.length < 8 ? 'neutral' : 'primary'"
+              :variant="pw.password.length < 8 ? 'outline' : 'solid'"
               :disabled="pw.password.length < 8"
             />
           </form>
-        </UCard>
+        </DeckPanel>
 
-        <UCard>
-          <template #header>
-            <span class="font-medium">Discord</span>
-          </template>
+        <DeckPanel title="Discord">
           <div
             v-if="discord"
             class="flex items-center justify-between gap-4"
           >
             <div>
-              <p class="font-medium">
+              <p class="font-mono text-highlighted">
                 {{ discord.displayName ?? 'Linked' }}
               </p>
-              <p class="text-sm text-muted">
+              <p class="font-mono text-xs text-muted">
                 ID {{ discord.subject }} · last login {{ formatDate(discord.lastLoginAt) }}
               </p>
             </div>
             <UButton
               label="Unlink"
-              color="error"
+              color="neutral"
               variant="outline"
+              class="hover:text-error"
               @click="unlinkDiscord"
             />
           </div>
@@ -128,6 +145,8 @@ async function unlinkDiscord() {
             </p>
             <UButton
               label="Link Discord"
+              color="neutral"
+              variant="outline"
               icon="i-simple-icons-discord"
               to="/auth/discord"
               external
@@ -139,7 +158,7 @@ async function unlinkDiscord() {
           >
             Discord login is not enabled on this panel.
           </p>
-        </UCard>
+        </DeckPanel>
       </div>
     </template>
   </UDashboardPanel>

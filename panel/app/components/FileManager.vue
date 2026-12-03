@@ -176,7 +176,7 @@ const columns: TableColumn<Entry>[] = [
       <template #name-cell="{ row }">
         <button
           type="button"
-          class="flex items-center gap-2 hover:underline"
+          class="flex items-center gap-2 font-mono text-highlighted hover:text-primary"
           @click="open(row.original)"
         >
           <UIcon
@@ -187,10 +187,13 @@ const columns: TableColumn<Entry>[] = [
         </button>
       </template>
       <template #size-cell="{ row }">
-        <span v-if="row.original.type === 'file'">{{ formatSize(row.original.size) }}</span>
+        <span class="font-mono text-xs text-muted">{{ row.original.type === 'file' ? formatSize(row.original.size) : '—' }}</span>
       </template>
       <template #modifiedAt-cell="{ row }">
-        {{ formatDate(row.original.modifiedAt) }}
+        <span
+          class="font-mono text-xs text-muted"
+          :title="timeAgo(row.original.modifiedAt)"
+        >{{ formatDate(row.original.modifiedAt) }}</span>
       </template>
       <template #actions-cell="{ row }">
         <div class="flex justify-end gap-1">
@@ -216,9 +219,10 @@ const columns: TableColumn<Entry>[] = [
             />
             <UButton
               icon="i-lucide-trash-2"
-              color="error"
+              color="neutral"
               variant="ghost"
               size="xs"
+              class="hover:text-error"
               aria-label="Delete"
               @click="deleting = row.original"
             />

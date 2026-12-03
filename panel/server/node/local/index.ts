@@ -1,6 +1,6 @@
 import Docker from 'dockerode'
 import type { NodeDriver } from '../driver'
-import { publishedPorts, sendInput, streamStats } from './containers'
+import { listProjectContainers, publishedPorts, sendInput, streamStats } from './containers'
 import { listDir, makeDir, move, openFile, readFile, remove, statPath, writeFile } from './files'
 import { checkStorage, compose, composeConfig, composeLogs, ensureBindDirs, removeStackDir, stackDir, writeCompose } from './compose'
 
@@ -26,6 +26,7 @@ export function createLocalDriver(): NodeDriver {
     composeLogs,
     ensureBindDirs,
     removeStackDir: slug => removeStackDir(slug, dir => rmAsRoot(docker, dir)),
+    projectContainers: () => listProjectContainers(docker),
     publishedPorts: () => publishedPorts(docker),
     sendInput: (slug, service, text) => sendInput(docker, slug, service, text),
     streamStats: (slug, service, onSample, onEnd) => streamStats(docker, slug, service, onSample, onEnd),

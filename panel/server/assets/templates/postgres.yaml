@@ -1,6 +1,6 @@
 slug: postgres
 name: PostgreSQL
-description: PostgreSQL 18. Back it up with pg_dump schedules (M5), not by copying files.
+description: PostgreSQL 18. Back it up with pg_dump, not by copying files.
 kind: service
 version: 1
 icon: i-lucide-database

@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import type { TableColumn } from '@nuxt/ui'
-
-const { data: stacks } = await useFetch<Stack[]>('/api/v1/stacks', { default: () => [] })
-const columns: TableColumn<Stack>[] = [
-  { accessorKey: 'name', header: 'Name' },
-  { accessorKey: 'slug', header: 'Project' },
-  { accessorKey: 'updatedAt', header: 'Updated' }
-]
+const { rows, counts, refresh } = useFleet()
+const { can } = useScopes()
+const filter = ref('')
+const shown = computed(() => {
+  const q = filter.value.trim().toLowerCase()
+  return q ? rows.value.filter(r => `${r.stack.name} ${r.stack.slug} ${r.stack.templateSlug ?? ''}`.toLowerCase().includes(q)) : rows.value
+})
 </script>
 
 <template>
@@ -14,9 +13,20 @@ const columns: TableColumn<Stack>[] = [
     <template #header>
       <UDashboardNavbar title="Stacks">
         <template #right>
+          <span class="hidden font-mono text-xs text-muted sm:inline">{{ counts.up }}/{{ counts.total }} up</span>
+          <UInput
+            v-model="filter"
+            icon="i-lucide-search"
+            placeholder="Filter"
+            size="sm"
+            class="w-40"
+            aria-label="Filter stacks"
+          />
           <UButton
+            v-if="can('stack:create')"
             icon="i-lucide-plus"
             label="New stack"
+            size="sm"
             to="/stacks/new"
           />
         </template>
@@ -24,38 +34,22 @@ const columns: TableColumn<Stack>[] = [
     </template>
 
     <template #body>
-      <UTable
-        :data="stacks"
-        :columns="columns"
+      <StackBoard
+        :rows="shown"
+        @changed="refresh"
       >
-        <template #name-cell="{ row }">
-          <ULink
-            :to="`/stacks/${row.original.id}`"
-            class="font-medium"
-          >
-            {{ row.original.name }}
-          </ULink>
-          <UBadge
-            v-if="row.original.unsafe"
-            label="unsafe"
-            color="warning"
-            variant="subtle"
-            size="sm"
-            class="ms-2"
-          />
-        </template>
-        <template #slug-cell="{ row }">
-          <code class="text-xs">chr-{{ row.original.slug }}</code>
-        </template>
-        <template #updatedAt-cell="{ row }">
-          {{ formatDate(row.original.updatedAt) }}
-        </template>
         <template #empty>
-          <div class="py-8 text-center text-muted">
-            No stacks yet. Create one from a compose file.
+          <div class="flex h-11 items-center gap-3 border border-dashed border-default px-3">
+            <span class="size-2 rounded-full bg-(--ui-text-dimmed)" />
+            <span class="label-caps text-muted">{{ filter ? 'No match' : 'No stacks' }}</span>
+            <ULink
+              v-if="!filter && can('stack:create')"
+              to="/stacks/new"
+              class="label-caps text-primary"
+            >+ New stack</ULink>
           </div>
         </template>
-      </UTable>
+      </StackBoard>
     </template>
   </UDashboardPanel>
 </template>

@@ -37,6 +37,32 @@ export function lampState(c?: Pick<Container, 'state' | 'health'>): 'ok' | 'caut
   return 'caution'
 }
 
+export type Lamp = ReturnType<typeof lampState>
+
+/** Classes per annunciator state: outlined when nominal, filled on caution/fault, dashed when off. */
+export const lampTone = {
+  ok: { lamp: 'bg-success', tile: 'border-default', text: 'text-highlighted' },
+  caution: { lamp: 'bg-warning', tile: 'border-warning bg-warning/10', text: 'text-warning' },
+  fault: { lamp: 'bg-error lamp-fault', tile: 'border-error bg-error/12', text: 'text-error' },
+  off: { lamp: 'bg-(--ui-text-dimmed)', tile: 'border-default border-dashed', text: 'text-muted' }
+} as const
+
+/** Worst state of a stack's containers; 'off' when none exist. */
+export function stackLamp(cs: Container[]): Lamp {
+  if (!cs.length) return 'off'
+  const order: Lamp[] = ['fault', 'caution', 'ok', 'off']
+  return order.find(l => cs.some(c => lampState(c) === l)) ?? 'off'
+}
+
+/** "Up 3 hours (healthy)" -> "UP 3H"; "Exited (137) 2 minutes ago" -> "EXIT 137". */
+export function shortStatus(c: Pick<Container, 'status' | 'state'>) {
+  const up = /^Up (?:About )?(?:an? )?(\d+)?\s*(second|minute|hour|day|week|month)/i.exec(c.status)
+  if (up) return `UP ${up[1] ?? 1}${up[2]![0]!.toUpperCase()}`
+  const exited = /^Exited \((\d+)\)/.exec(c.status)
+  if (exited) return `EXIT ${exited[1]}`
+  return c.state.toUpperCase()
+}
+
 export interface JobRun {
   id: string
   action: string

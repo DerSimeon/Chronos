@@ -56,6 +56,7 @@ async function remove(sa: ServiceAccount) {
           <UButton
             icon="i-lucide-plus"
             label="New service account"
+            size="sm"
             @click="createOpen = true"
           />
         </template>
@@ -63,7 +64,7 @@ async function remove(sa: ServiceAccount) {
     </template>
 
     <template #body>
-      <p class="text-sm text-muted">
+      <p class="text-xs text-muted">
         Non-login identities for CI/CD and agents. They authenticate only with API tokens.
       </p>
       <UTable
@@ -73,24 +74,19 @@ async function remove(sa: ServiceAccount) {
         <template #name-cell="{ row }">
           <ULink
             :to="`/service-accounts/${row.original.id}`"
-            class="font-medium"
+            class="font-mono text-highlighted hover:text-primary"
           >
             {{ row.original.name }}
           </ULink>
         </template>
         <template #status-cell="{ row }">
-          <UBadge
-            v-if="row.original.disabledAt"
-            label="disabled"
-            color="error"
-            variant="subtle"
-          />
-          <UBadge
-            v-else
-            label="active"
-            color="success"
-            variant="subtle"
-          />
+          <span class="flex items-center gap-2">
+            <span
+              class="size-2 rounded-full"
+              :class="row.original.disabledAt ? 'bg-(--ui-text-dimmed)' : 'bg-success'"
+            />
+            <span class="label-caps text-muted">{{ row.original.disabledAt ? 'Disabled' : 'Active' }}</span>
+          </span>
         </template>
         <template #actions-cell="{ row }">
           <div class="flex justify-end gap-1">
@@ -98,14 +94,15 @@ async function remove(sa: ServiceAccount) {
               label="Tokens"
               color="neutral"
               variant="ghost"
-              size="sm"
+              size="xs"
               :to="`/service-accounts/${row.original.id}`"
             />
             <UButton
               label="Delete"
-              color="error"
+              color="neutral"
               variant="ghost"
-              size="sm"
+              size="xs"
+              class="hover:text-error"
               @click="remove(row.original)"
             />
           </div>

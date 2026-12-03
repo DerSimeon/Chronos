@@ -14,6 +14,8 @@ const rx = ref<number[]>([])
 const tx = ref<number[]>([])
 let prev: { s: Sample, t: number } | null = null
 let source: EventSource | undefined
+let retries = 0
+let retryTimer: ReturnType<typeof setTimeout> | undefined
 
 const push = (arr: Ref<number[]>, v: number) => {
   arr.value = [...arr.value.slice(-(WINDOW - 1)), v]
@@ -21,6 +23,7 @@ const push = (arr: Ref<number[]>, v: number) => {
 
 function connect() {
   if (import.meta.server) return
+  clearTimeout(retryTimer)
   source?.close()
   last.value = null
   prev = null
@@ -38,11 +41,18 @@ function connect() {
     }
     prev = { s, t }
     last.value = s
+    retries = 0
   }
-  source.onerror = () => source?.close()
+  source.onerror = () => {
+    source?.close()
+    retryTimer = setTimeout(connect, Math.min(30_000, 2000 * 2 ** retries++))
+  }
 }
 watch(() => [props.stackId, props.service], connect, { immediate: true })
-onBeforeUnmount(() => source?.close())
+onBeforeUnmount(() => {
+  clearTimeout(retryTimer)
+  source?.close()
+})
 
 const SEGMENTS = 20
 /** Filled segment count and colour band: amber from 75%, red from 90%. */
@@ -92,11 +102,21 @@ const gauges = computed(() => {
           />
         </div>
         <svg
+          v-if="cpu.length > 1"
           viewBox="0 0 100 24"
           preserveAspectRatio="none"
           class="h-6 w-full text-muted"
           aria-hidden="true"
         >
+          <line
+            x1="0"
+            y1="23.5"
+            x2="100"
+            y2="23.5"
+            stroke="var(--ui-border-accented)"
+            stroke-width="1"
+            vector-effect="non-scaling-stroke"
+          />
           <polyline
             :points="g.series"
             fill="none"
@@ -112,11 +132,21 @@ const gauges = computed(() => {
           <span class="font-mono text-xs text-highlighted">↓{{ bytes(rx.at(-1) ?? 0) }}/s ↑{{ bytes(tx.at(-1) ?? 0) }}/s</span>
         </div>
         <svg
+          v-if="rx.length > 1"
           viewBox="0 0 100 24"
           preserveAspectRatio="none"
           class="h-6 w-full"
           aria-hidden="true"
         >
+          <line
+            x1="0"
+            y1="23.5"
+            x2="100"
+            y2="23.5"
+            stroke="var(--ui-border-accented)"
+            stroke-width="1"
+            vector-effect="non-scaling-stroke"
+          />
           <polyline
             :points="spark(rx, Math.max(1, ...rx, ...tx))"
             fill="none"
@@ -132,7 +162,10 @@ const gauges = computed(() => {
             vector-effect="non-scaling-stroke"
           />
         </svg>
-        <div class="flex gap-3 font-mono text-[10px] text-muted">
+        <div
+          v-if="rx.length > 1"
+          class="flex gap-3 font-mono text-[10px] text-muted"
+        >
           <span class="text-info">— rx</span><span class="text-primary">— tx</span>
         </div>
       </div>

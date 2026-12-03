@@ -20,6 +20,8 @@ export interface NodeDriver {
   ensureBindDirs(slug: string, sources: string[]): Promise<void>
   /** Deletes DATA_ROOT/stacks/<slug> (purge), including files owned by container uids. */
   removeStackDir(slug: string): Promise<void>
+  /** All compose-managed containers on the node (any state). */
+  projectContainers(): Promise<ContainerInfo[]>
   /** Host ports currently published by running containers. */
   publishedPorts(): Promise<PublishedPort[]>
   /** Sends a line to a service's stdin (console command). */
@@ -53,6 +55,18 @@ export interface FileEntry {
   type: 'file' | 'dir' | 'symlink'
   size: number
   modifiedAt: string
+}
+
+export interface ContainerInfo {
+  /** compose project, e.g. chr-<slug> */
+  project: string
+  name: string
+  service: string
+  state: string
+  status: string
+  health: string | null
+  image: string
+  ports: { host: string, published: number, target: number, protocol: string }[]
 }
 
 export interface PublishedPort {

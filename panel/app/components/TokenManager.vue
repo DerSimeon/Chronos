@@ -16,6 +16,9 @@ interface Token {
 /** List + create + revoke tokens at `endpoint` (GET list, POST create). Revoke is always /api/v1/tokens/:id. */
 const props = defineProps<{ endpoint: string, allowedScopes: readonly string[] }>()
 
+const createOpen = ref(false)
+defineExpose({ openCreate: () => (createOpen.value = true) })
+
 const toast = useToast()
 const { data: tokens, refresh } = await useFetch<Token[]>(() => props.endpoint, { default: () => [] })
 
@@ -29,7 +32,6 @@ const columns: TableColumn<Token>[] = [
   { id: 'actions' }
 ]
 
-const createOpen = ref(false)
 const created = ref<string | null>(null)
 const form = reactive({ name: '', scopes: [] as string[], expiresInDays: undefined as number | undefined })
 const saving = ref(false)
@@ -70,72 +72,83 @@ async function copy() {
 function isExpired(t: Token) {
   return !!t.expiresAt && new Date(t.expiresAt) < new Date()
 }
+
+/** Allowed scopes grouped by resource ("server:files:read" -> "server"), for the checkbox grid. */
+const scopeGroups = computed(() => {
+  const g: Record<string, string[]> = {}
+  for (const s of props.allowedScopes) (g[s.split(':')[0]!] ??= []).push(s)
+  return Object.entries(g)
+})
+function toggleScope(s: string, on: boolean | 'indeterminate') {
+  form.scopes = on === true ? [...new Set([...form.scopes, s])] : form.scopes.filter(x => x !== s)
+}
+const allScopes = (t: Token) => props.allowedScopes.length > 0 && props.allowedScopes.every(s => t.scopes.includes(s))
 </script>
 
 <template>
   <div class="space-y-4">
-    <div class="flex justify-end">
-      <UButton
-        icon="i-lucide-plus"
-        label="New token"
-        @click="createOpen = true"
-      />
-    </div>
-
     <UTable
       :data="tokens"
       :columns="columns"
     >
+      <template #name-cell="{ row }">
+        <span class="font-mono text-highlighted">{{ row.original.name }}</span>
+      </template>
       <template #prefix-cell="{ row }">
-        <code class="text-xs">{{ row.original.prefix }}…</code>
+        <span class="font-mono text-xs text-muted">{{ row.original.prefix }}…</span>
       </template>
       <template #scopes-cell="{ row }">
-        <div class="flex max-w-md flex-wrap gap-1">
-          <UBadge
-            v-for="s in row.original.scopes"
-            :key="s"
-            :label="s"
-            color="neutral"
-            variant="subtle"
-            size="sm"
-          />
+        <div class="flex max-w-md flex-wrap gap-1 font-mono text-[11px]">
+          <span
+            v-if="allScopes(row.original)"
+            class="border border-default px-1 text-toned"
+          >all ({{ row.original.scopes.length }})</span>
+          <template v-else>
+            <span
+              v-for="s in row.original.scopes"
+              :key="s"
+              class="border border-default px-1 text-toned"
+            >{{ s }}</span>
+          </template>
+          <span
+            v-if="row.original.resourceIds.length"
+            class="border border-info/50 px-1 text-info"
+          >{{ row.original.resourceIds.length }} stack(s) only</span>
         </div>
       </template>
       <template #lastUsedAt-cell="{ row }">
-        {{ formatDate(row.original.lastUsedAt) }}
+        <span
+          class="font-mono text-xs text-muted"
+          :title="formatDate(row.original.lastUsedAt)"
+        >{{ row.original.lastUsedAt ? timeAgo(row.original.lastUsedAt) : 'never' }}</span>
       </template>
       <template #expiresAt-cell="{ row }">
-        {{ row.original.expiresAt ? formatDate(row.original.expiresAt) : 'never' }}
+        <span class="font-mono text-xs text-muted">{{ row.original.expiresAt ? formatDate(row.original.expiresAt).slice(0, 10) : 'never' }}</span>
       </template>
       <template #status-cell="{ row }">
-        <UBadge
-          v-if="row.original.revokedAt"
-          label="revoked"
-          color="error"
-          variant="subtle"
-        />
-        <UBadge
-          v-else-if="isExpired(row.original)"
-          label="expired"
-          color="warning"
-          variant="subtle"
-        />
-        <UBadge
-          v-else
-          label="active"
-          color="success"
-          variant="subtle"
-        />
+        <span class="flex items-center gap-2">
+          <span
+            class="size-2 rounded-full"
+            :class="row.original.revokedAt || isExpired(row.original) ? 'bg-(--ui-text-dimmed)' : 'bg-success'"
+          />
+          <span class="label-caps text-muted">{{ row.original.revokedAt ? 'Revoked' : isExpired(row.original) ? 'Expired' : 'Active' }}</span>
+        </span>
       </template>
       <template #actions-cell="{ row }">
-        <UButton
-          v-if="!row.original.revokedAt"
-          label="Revoke"
-          color="error"
-          variant="ghost"
-          size="sm"
-          @click="revoke(row.original)"
-        />
+        <div class="flex justify-end">
+          <UButton
+            v-if="!row.original.revokedAt"
+            label="Revoke"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            class="hover:text-error"
+            @click="revoke(row.original)"
+          />
+        </div>
+      </template>
+      <template #empty>
+        <span class="label-caps text-dimmed">No tokens</span>
       </template>
     </UTable>
 
@@ -163,13 +176,25 @@ function isExpired(t: Token) {
             label="Scopes"
             required
           >
-            <USelectMenu
-              v-model="form.scopes"
-              :items="[...allowedScopes]"
-              multiple
-              class="w-full"
-              placeholder="Select scopes"
-            />
+            <div class="grid gap-x-4 gap-y-3 rounded-sm border border-default p-3 sm:grid-cols-2">
+              <fieldset
+                v-for="[group, scopes] in scopeGroups"
+                :key="group"
+                class="space-y-1"
+              >
+                <legend class="mb-1 label-caps text-dimmed">
+                  {{ group }}
+                </legend>
+                <UCheckbox
+                  v-for="s in scopes"
+                  :key="s"
+                  :model-value="form.scopes.includes(s)"
+                  :label="s.slice(group.length + 1)"
+                  :ui="{ label: 'font-mono text-xs' }"
+                  @update:model-value="(v) => toggleScope(s, v)"
+                />
+              </fieldset>
+            </div>
           </UFormField>
           <UFormField
             label="Expires in (days)"
@@ -185,6 +210,12 @@ function isExpired(t: Token) {
         </form>
       </template>
       <template #footer>
+        <UButton
+          label="Cancel"
+          color="neutral"
+          variant="ghost"
+          @click="createOpen = false"
+        />
         <UButton
           type="submit"
           form="create-token"
@@ -204,7 +235,7 @@ function isExpired(t: Token) {
     >
       <template #body>
         <div class="flex items-center gap-2">
-          <code class="flex-1 break-all rounded bg-elevated p-2 text-sm">{{ created }}</code>
+          <code class="flex-1 break-all rounded-sm border border-default bg-elevated p-2 font-mono text-sm text-highlighted">{{ created }}</code>
           <UButton
             icon="i-lucide-copy"
             color="neutral"

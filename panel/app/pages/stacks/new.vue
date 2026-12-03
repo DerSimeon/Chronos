@@ -65,17 +65,22 @@ async function create() {
               v-for="t in [...templates, null]"
               :key="t?.slug ?? 'raw'"
               type="button"
-              class="flex items-start gap-3 rounded-md border p-3 text-start transition-colors"
-              :class="template?.slug === t?.slug ? 'border-primary bg-primary/5' : 'border-default hover:bg-elevated'"
+              class="relative flex items-start gap-3 rounded-sm border p-3 text-start outline-none focus-visible:ring-1 focus-visible:ring-primary"
+              :class="template?.slug === t?.slug ? 'border-primary bg-elevated before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-primary' : 'border-default hover:bg-elevated'"
+              :aria-pressed="template?.slug === t?.slug"
               @click="pick(t)"
             >
               <UIcon
                 :name="t?.icon ?? 'i-lucide-file-code'"
                 class="mt-0.5 size-5 shrink-0"
+                :class="template?.slug === t?.slug ? 'text-primary' : 'text-muted'"
               />
-              <span>
-                <span class="block font-medium">{{ t?.name ?? 'Raw compose' }}</span>
-                <span class="block text-xs text-muted">{{ t?.description ?? 'Paste your own compose.yml.' }}</span>
+              <span class="min-w-0">
+                <span class="flex items-baseline gap-2">
+                  <span class="font-medium text-highlighted">{{ t?.name ?? 'Raw compose' }}</span>
+                  <span class="label-caps text-dimmed">{{ t?.kind ?? 'compose' }}</span>
+                </span>
+                <span class="mt-0.5 block text-xs text-muted">{{ t?.description ?? 'Paste your own compose.yml.' }}</span>
               </span>
             </button>
           </div>
@@ -108,7 +113,8 @@ async function create() {
               v-model="form.compose"
               :rows="18"
               autoresize
-              class="w-full font-mono"
+              class="w-full"
+              :ui="{ base: 'font-mono text-[13px]' }"
               spellcheck="false"
             />
           </UFormField>

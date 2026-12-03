@@ -4,8 +4,7 @@ import type { TableColumn, TabsItem } from '@nuxt/ui'
 const route = useRoute()
 const toast = useToast()
 const id = route.params.id as string
-const { user } = useUserSession()
-const can = (scope: Scope) => !!user.value && ROLE_SCOPES[user.value.role].includes(scope)
+const { can } = useScopes()
 
 const { data: stack, refresh: refreshStack } = await useFetch<Stack>(`/api/v1/stacks/${id}`)
 const { data: containers, refresh: refreshPs, status: psStatus } = await useFetch<Container[]>(`/api/v1/stacks/${id}/ps`, { default: () => [] })
@@ -152,7 +151,20 @@ const runColumns: TableColumn<JobRun>[] = [
   { accessorKey: 'actorName', header: 'By' },
   { id: 'actions' }
 ]
-const stateColor = (s: string) => (s === 'running' ? 'success' : s === 'exited' || s === 'dead' ? 'error' : 'warning')
+const runTone = { running: 'text-info', success: 'text-muted', failed: 'text-error' } as const
+const lamp = computed(() => stackLamp(containers.value))
+const running = computed(() => lamp.value !== 'off')
+const moreActions = computed(() => [
+  ...(can('stack:deploy')
+    ? [[
+        { label: running.value ? 'Up (apply changes)' : 'Up', icon: 'i-lucide-play', onSelect: () => stackAction('up') },
+        { label: 'Pull images', icon: 'i-lucide-download', onSelect: () => stackAction('pull') },
+        { label: 'Redeploy', icon: 'i-lucide-rotate-cw', onSelect: () => stackAction('redeploy') }
+      ]]
+    : []),
+  ...(can('stack:delete') ? [[{ label: 'Delete stack…', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => (deleteOpen.value = true) }]] : [])
+])
+const composeLines = computed(() => composeText.value.split('\n').length)
 </script>
 
 <template>
@@ -169,71 +181,85 @@ const stateColor = (s: string) => (s === 'running' ? 'success' : s === 'exited' 
           />
         </template>
         <template #right>
-          <template v-if="can('stack:deploy')">
-            <UButton
-              label="Up"
-              icon="i-lucide-play"
-              @click="stackAction('up')"
-            />
-            <UButton
-              label="Pull"
-              icon="i-lucide-download"
-              color="neutral"
-              variant="outline"
-              @click="stackAction('pull')"
-            />
-            <UButton
-              label="Redeploy"
-              icon="i-lucide-rotate-cw"
-              color="neutral"
-              variant="outline"
-              @click="stackAction('redeploy')"
-            />
-            <UButton
-              label="Down"
-              icon="i-lucide-square"
-              color="neutral"
-              variant="outline"
-              @click="stackAction('down')"
-            />
-          </template>
-          <UButton
-            v-if="can('stack:delete')"
-            icon="i-lucide-trash-2"
-            color="error"
-            variant="ghost"
-            aria-label="Delete stack"
-            @click="deleteOpen = true"
-          />
+          <span class="hidden font-mono text-xs text-muted md:inline">chr-{{ stack?.slug }}</span>
         </template>
       </UDashboardNavbar>
     </template>
 
     <template #body>
-      <div class="space-y-2">
+      <div class="flex flex-wrap items-start gap-x-4 gap-y-2">
         <StatusStrip
+          class="min-w-0 flex-1"
           :containers="containers"
           :ports="stack?.ports"
         />
-        <p class="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-muted">
-          <span>chr-{{ stack?.slug }}</span>
-          <span v-if="template">template:{{ template.slug }}</span>
-          <span
-            v-if="stack?.unsafe"
-            class="text-warning"
-          >UNSAFE: compose checks off</span>
-        </p>
+        <div
+          v-if="can('stack:deploy') || can('stack:delete')"
+          class="flex items-center gap-1.5"
+        >
+          <template v-if="can('stack:deploy')">
+            <UButton
+              v-if="!running"
+              size="sm"
+              label="Up"
+              icon="i-lucide-play"
+              @click="stackAction('up')"
+            />
+            <template v-else>
+              <UButton
+                size="sm"
+                label="Redeploy"
+                icon="i-lucide-rotate-cw"
+                color="neutral"
+                variant="outline"
+                class="hidden sm:inline-flex"
+                @click="stackAction('redeploy')"
+              />
+              <UButton
+                size="sm"
+                label="Down"
+                icon="i-lucide-square"
+                color="neutral"
+                variant="outline"
+                @click="stackAction('down')"
+              />
+            </template>
+          </template>
+          <UDropdownMenu
+            :items="moreActions"
+            :content="{ align: 'end' }"
+          >
+            <UButton
+              size="sm"
+              icon="i-lucide-ellipsis"
+              color="neutral"
+              variant="outline"
+              aria-label="More actions"
+            />
+          </UDropdownMenu>
+        </div>
       </div>
+      <p
+        v-if="template || stack?.unsafe"
+        class="-mt-1 flex flex-wrap items-center gap-x-4 font-mono text-xs text-muted"
+      >
+        <span v-if="template">template:{{ template.slug }}</span>
+        <span
+          v-if="stack?.unsafe"
+          class="text-warning"
+        >UNSAFE: compose checks off</span>
+      </p>
 
       <UTabs
         :items="tabs"
         variant="link"
         class="w-full"
+        :ui="{ list: 'overflow-x-auto overflow-y-hidden flex-nowrap border-default [scrollbar-width:none]', trigger: 'shrink-0 px-3' }"
       >
         <template #console>
           <div
             :key="consoleKey"
-            class="grid h-[calc(100dvh-16rem)] gap-3 pt-2 lg:grid-cols-[minmax(0,1fr)_14rem]"
+            class="grid gap-3 pt-2 lg:h-[calc(100dvh-17rem)] lg:grid-cols-[minmax(0,1fr)_14rem]"
           >
             <ServiceLogs
               :stack-id="id"
@@ -241,7 +267,7 @@ const stateColor = (s: string) => (s === 'running' ? 'success' : s === 'exited' 
               :console="can('server:console')"
             />
             <ServiceStats
-              class="rounded-sm border border-default p-3"
+              class="self-start rounded-sm border border-default p-3"
               :stack-id="id"
               :service="stack!.primaryService!"
             />
@@ -295,21 +321,31 @@ const stateColor = (s: string) => (s === 'running' ? 'success' : s === 'exited' 
               :columns="containerColumns"
             >
               <template #state-cell="{ row }">
-                <UBadge
-                  :label="row.original.state"
-                  :color="stateColor(row.original.state)"
-                  variant="subtle"
-                />
-                <span class="ms-2 text-xs text-muted">{{ row.original.status }}</span>
+                <span
+                  class="flex items-center gap-2"
+                  :title="row.original.status"
+                >
+                  <span
+                    class="size-2 rounded-full"
+                    :class="lampTone[lampState(row.original)].lamp"
+                  />
+                  <span
+                    class="font-mono text-xs"
+                    :class="lampTone[lampState(row.original)].text"
+                  >{{ shortStatus(row.original) }}</span>
+                </span>
+              </template>
+              <template #service-cell="{ row }">
+                <span class="font-mono text-highlighted">{{ row.original.service }}</span>
               </template>
               <template #image-cell="{ row }">
-                <code class="text-xs">{{ row.original.image }}</code>
+                <span class="font-mono text-xs text-muted">{{ row.original.image }}</span>
               </template>
               <template #ports-cell="{ row }">
                 <span
                   v-for="p in row.original.ports"
                   :key="`${p.host}:${p.published}`"
-                  class="me-2 text-xs"
+                  class="me-2 font-mono text-xs"
                 >{{ p.host }}:{{ p.published }}→{{ p.target }}/{{ p.protocol }}</span>
               </template>
               <template #actions-cell="{ row }">
@@ -348,23 +384,41 @@ const stateColor = (s: string) => (s === 'running' ? 'success' : s === 'exited' 
 
         <template #compose>
           <div class="space-y-3 pt-2">
-            <UAlert
+            <div
               v-if="template"
-              color="neutral"
-              variant="subtle"
-              icon="i-lucide-lock"
-              title="Managed by the template"
-              description="Change settings in the Settings tab. Ejecting detaches the stack from the template for good: compose and variables become editable."
-              :actions="can('stack:edit') ? [{ label: 'Eject', color: 'neutral', variant: 'outline', onClick: eject }] : []"
-            />
-            <UTextarea
-              v-model="composeText"
-              :rows="24"
-              autoresize
-              class="w-full font-mono"
-              spellcheck="false"
-              :disabled="!can('stack:edit') || !!template"
-            />
+              class="flex flex-wrap items-center gap-3 rounded-sm border border-warning bg-warning/10 px-3 py-2"
+            >
+              <UIcon
+                name="i-lucide-lock"
+                class="size-4 text-warning"
+              />
+              <span class="label-caps text-warning">Managed by template</span>
+              <span class="text-xs text-toned">Change it in Settings. Eject detaches the stack for good and makes compose and variables editable.</span>
+              <UButton
+                v-if="can('stack:edit')"
+                label="Eject"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                class="ms-auto"
+                @click="eject"
+              />
+            </div>
+            <div class="flex max-h-[calc(100dvh-20rem)] overflow-auto rounded-sm border border-default bg-muted font-mono text-[13px] leading-5">
+              <pre
+                class="sticky left-0 shrink-0 select-none border-e border-default bg-muted px-2 py-2 text-right text-dimmed"
+                aria-hidden="true"
+              >{{ Array.from({ length: composeLines }, (_, i) => i + 1).join('\n') }}</pre>
+              <textarea
+                v-model="composeText"
+                :rows="composeLines"
+                wrap="off"
+                spellcheck="false"
+                aria-label="compose.yml"
+                class="min-w-0 flex-1 resize-none overflow-hidden bg-transparent px-3 py-2 text-highlighted outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary disabled:text-toned"
+                :disabled="!can('stack:edit') || !!template"
+              />
+            </div>
             <LintIssues :issues="composeIssues" />
             <UButton
               v-if="can('stack:edit') && !template"
@@ -394,14 +448,19 @@ const stateColor = (s: string) => (s === 'running' ? 'success' : s === 'exited' 
             class="pt-2"
           >
             <template #startedAt-cell="{ row }">
-              {{ formatDate(row.original.startedAt) }}
+              <span
+                class="font-mono text-xs"
+                :title="timeAgo(row.original.startedAt)"
+              >{{ formatDate(row.original.startedAt) }}</span>
+            </template>
+            <template #action-cell="{ row }">
+              <span class="font-mono">{{ row.original.action }}</span>
             </template>
             <template #status-cell="{ row }">
-              <UBadge
-                :label="row.original.status"
-                :color="runColor[row.original.status]"
-                variant="subtle"
-              />
+              <span
+                class="label-caps"
+                :class="runTone[row.original.status]"
+              >{{ row.original.status }}<template v-if="row.original.exitCode"> · {{ row.original.exitCode }}</template></span>
             </template>
             <template #actions-cell="{ row }">
               <UButton
@@ -458,12 +517,20 @@ const stateColor = (s: string) => (s === 'running' ? 'success' : s === 'exited' 
           />
         </template>
         <template #footer>
-          <UButton
-            label="Delete"
-            color="error"
-            :loading="deleting"
-            @click="remove"
-          />
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              label="Cancel"
+              color="neutral"
+              variant="ghost"
+              @click="deleteOpen = false"
+            />
+            <UButton
+              label="Delete stack"
+              color="error"
+              :loading="deleting"
+              @click="remove"
+            />
+          </div>
         </template>
       </UModal>
     </template>
