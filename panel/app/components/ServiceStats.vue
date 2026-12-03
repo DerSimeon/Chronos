@@ -54,12 +54,6 @@ onBeforeUnmount(() => {
   source?.close()
 })
 
-const SEGMENTS = 20
-/** Filled segment count and colour band: amber from 75%, red from 90%. */
-function bar(fraction: number) {
-  const f = Math.min(1, Math.max(0, fraction))
-  return { lit: Math.round(f * SEGMENTS), color: f >= 0.9 ? 'bg-error' : f >= 0.75 ? 'bg-warning' : 'bg-success' }
-}
 /** SVG polyline points for a 0..max series in a 100x24 box. */
 function spark(values: number[], max?: number) {
   const top = max ?? Math.max(1, ...values)
@@ -67,16 +61,13 @@ function spark(values: number[], max?: number) {
   const offset = WINDOW - values.length
   return values.map((v, i) => `${((offset + i) / (WINDOW - 1)) * 100},${24 - (Math.min(v, top) / top) * 22 - 1}`).join(' ')
 }
-function bytes(n: number) {
-  return n < 1024 ** 2 ? `${(n / 1024).toFixed(0)}K` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(0)}M` : `${(n / 1024 ** 3).toFixed(1)}G`
-}
 
 const gauges = computed(() => {
   const s = last.value
   if (!s) return []
   return [
-    { label: 'CPU', value: `${s.cpuPercent.toFixed(0)}%`, bar: bar(s.cpuPercent / 100), series: spark(cpu.value, 100) },
-    { label: 'MEM', value: `${bytes(s.memoryBytes)} / ${bytes(s.memoryLimitBytes)}`, bar: bar(s.memoryLimitBytes ? s.memoryBytes / s.memoryLimitBytes : 0), series: spark(mem.value, s.memoryLimitBytes || undefined) }
+    { label: 'CPU', value: `${s.cpuPercent.toFixed(0)}%`, fraction: s.cpuPercent / 100, series: spark(cpu.value, 100) },
+    { label: 'MEM', value: `${shortBytes(s.memoryBytes)} / ${shortBytes(s.memoryLimitBytes)}`, fraction: s.memoryLimitBytes ? s.memoryBytes / s.memoryLimitBytes : 0, series: spark(mem.value, s.memoryLimitBytes || undefined) }
   ]
 })
 </script>
@@ -93,14 +84,7 @@ const gauges = computed(() => {
           <span class="label-caps text-muted">{{ g.label }}</span>
           <span class="font-mono text-xs text-highlighted">{{ g.value }}</span>
         </div>
-        <div class="flex gap-px">
-          <span
-            v-for="i in SEGMENTS"
-            :key="i"
-            class="h-2.5 flex-1"
-            :class="i <= g.bar.lit ? g.bar.color : 'bg-accented'"
-          />
-        </div>
+        <GaugeBar :fraction="g.fraction" />
         <svg
           v-if="cpu.length > 1"
           viewBox="0 0 100 24"
@@ -129,7 +113,7 @@ const gauges = computed(() => {
       <div class="space-y-1.5">
         <div class="flex items-baseline justify-between">
           <span class="label-caps text-muted">NET</span>
-          <span class="font-mono text-xs text-highlighted">↓{{ bytes(rx.at(-1) ?? 0) }}/s ↑{{ bytes(tx.at(-1) ?? 0) }}/s</span>
+          <span class="font-mono text-xs text-highlighted">↓{{ shortBytes(rx.at(-1) ?? 0) }}/s ↑{{ shortBytes(tx.at(-1) ?? 0) }}/s</span>
         </div>
         <svg
           v-if="rx.length > 1"

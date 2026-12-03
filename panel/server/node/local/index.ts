@@ -2,6 +2,7 @@ import Docker from 'dockerode'
 import type { NodeDriver } from '../driver'
 import { listProjectContainers, publishedPorts, sendInput, streamStats } from './containers'
 import { listDir, makeDir, move, openFile, readFile, remove, statPath, writeFile } from './files'
+import { hostStats } from './host'
 import { checkStorage, compose, composeConfig, composeLogs, ensureBindDirs, removeStackDir, stackDir, writeCompose } from './compose'
 
 const HELPER_IMAGE = 'alpine:3.22'
@@ -18,6 +19,7 @@ export function createLocalDriver(): NodeDriver {
         return { ok: false, error: (e as Error).message }
       }
     },
+    stats: hostStats,
     checkStorage,
     stackDir,
     composeConfig,

@@ -22,3 +22,11 @@ export function timeAgo(d: string | Date | null | undefined) {
   }
   return 'just now'
 }
+
+/** Compact binary size for gauges: 512K, 300M, 1.5G, 2.0T. */
+export function shortBytes(n: number) {
+  if (n < 1024 ** 2) return `${(n / 1024).toFixed(0)}K`
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(0)}M`
+  if (n < 1024 ** 4) return `${(n / 1024 ** 3).toFixed(1)}G`
+  return `${(n / 1024 ** 4).toFixed(1)}T`
+}

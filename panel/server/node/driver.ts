@@ -4,6 +4,8 @@
  */
 export interface NodeDriver {
   ping(): Promise<NodePing>
+  /** Host CPU, memory and the disk holding the data root. */
+  stats(): Promise<NodeStats>
   /** Fails if the stacks directory can't be created or written (wrong owner, missing mount). */
   checkStorage(): Promise<void>
   /** Absolute stack directory on the node (bind mounts must stay inside it). */
@@ -89,6 +91,16 @@ export interface ComposeProject {
   slug: string
   /** Interpolation variables (decrypted). Passed as env; never written to disk. */
   vars: Record<string, string>
+}
+
+export interface NodeStats {
+  cpuPercent: number
+  cores: number
+  memoryBytes: number
+  memoryTotalBytes: number
+  /** null when the data root can't be read. */
+  diskBytes: number | null
+  diskTotalBytes: number | null
 }
 
 export interface NodePing {

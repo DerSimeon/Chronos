@@ -44,6 +44,16 @@ const tiles = computed(() => [
       </div>
 
       <section
+        v-if="can('node:read')"
+        class="space-y-1.5"
+      >
+        <h2 class="label-caps text-muted">
+          Host
+        </h2>
+        <HostGauges />
+      </section>
+
+      <section
         v-if="can('stack:read')"
         class="space-y-1.5"
       >
