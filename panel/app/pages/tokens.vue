@@ -8,7 +8,7 @@ const manager = useTemplateRef('manager')
 <template>
   <UDashboardPanel id="tokens">
     <template #header>
-      <UDashboardNavbar :title="t('tokens.title')">
+      <UDashboardNavbar :title="t('nav.access')">
         <template #right>
           <UButton
             icon="i-lucide-plus"
@@ -20,6 +20,7 @@ const manager = useTemplateRef('manager')
       </UDashboardNavbar>
     </template>
     <template #body>
+      <AccessTabs />
       <p class="max-w-3xl text-xs text-muted">
         {{ t('tokens.intro') }}
       </p>

@@ -54,10 +54,10 @@ test('linter refuses a privileged service', async () => {
   await p.close()
 })
 
-test('Up deploys and the service runs', async () => {
-  await page.getByRole('button', { name: 'Up', exact: true }).click()
+test('Start deploys and the service runs', async () => {
+  await page.getByRole('button', { name: 'Start', exact: true }).click()
   await finishRun()
-  await expect(page.getByRole('button', { name: 'Down', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled()
   await page.getByRole('tab', { name: 'Services' }).click()
   await expect(page.getByRole('cell', { name: 'app', exact: true })).toBeVisible()
 })
@@ -91,11 +91,11 @@ test('create a schedule with the daily preset', async () => {
   await expect(page.getByText('restart all', { exact: true })).toBeVisible()
 })
 
-test('Down stops the stack; run history has the runs', async () => {
-  await page.getByRole('button', { name: 'Down', exact: true }).click()
+test('Stop stops the stack; run history has the runs', async () => {
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await finishRun()
-  await expect(page.getByRole('button', { name: 'Up', exact: true })).toBeVisible()
-  await page.getByRole('tab', { name: 'Runs' }).click()
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeEnabled()
+  await page.getByRole('tab', { name: 'Schedules' }).click()
   for (const a of ['Up', 'Down', 'Backup files']) await expect(page.getByRole('cell', { name: a, exact: true }).first()).toBeVisible()
   expect(errors).toEqual([])
 })

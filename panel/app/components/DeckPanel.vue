@@ -1,19 +1,19 @@
 <script setup lang="ts">
-/** Bordered instrument panel with a caps title bar; replaces UCard for page sections. */
+/** A page section: rounded card with a title row and optional actions. Use instead of UCard. */
 defineProps<{ title: string }>()
 </script>
 
 <template>
-  <section class="rounded-sm border border-default">
-    <header class="flex h-8 items-center gap-2 border-b border-default bg-muted px-3">
-      <h2 class="label-caps text-muted">
+  <section class="card overflow-hidden">
+    <header class="flex min-h-12 items-center gap-2 px-4 pt-3.5 pb-1">
+      <h2 class="text-[15px] font-semibold text-highlighted">
         {{ title }}
       </h2>
       <div class="ms-auto flex items-center gap-2">
         <slot name="actions" />
       </div>
     </header>
-    <div class="p-3 sm:p-4">
+    <div class="px-4 pt-2 pb-4">
       <slot />
     </div>
   </section>

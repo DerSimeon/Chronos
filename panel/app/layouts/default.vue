@@ -1,101 +1,196 @@
 <script setup lang="ts">
-const { user, clear } = useUserSession()
-const { t } = useI18n()
+/**
+ * App shell: icon rail on the left (sections, account menu), top bar with breadcrumbs and
+ * caution/fault pills, page content on the right. Pages render their own title row (UDashboardNavbar).
+ */
+const { user, clear, fetch: refreshSession } = useUserSession()
+const { t, locale, locales } = useI18n()
 const { can } = useScopes()
 const route = useRoute()
+const { rows, counts } = useFleet()
+// Stack name for the breadcrumb, from the fleet list the layout already loads.
+const stackCrumb = computed(() => rows.value.find(r => r.stack.id === route.params.id)?.stack.name ?? null)
 
-interface NavItem { label: string, icon: string, to: string }
-const groups = computed(() => {
-  const g: { title: string, items: NavItem[] }[] = [
-    { title: t('nav.ops'), items: [
-      { label: t('nav.overview'), icon: 'i-lucide-gauge', to: '/' },
-      { label: t('nav.stacks'), icon: 'i-lucide-layers', to: '/stacks' }
-    ] },
-    { title: t('nav.access'), items: [
-      ...(can('admin:users') ? [{ label: t('nav.users'), icon: 'i-lucide-users', to: '/users' }, { label: t('nav.serviceAccounts'), icon: 'i-lucide-bot', to: '/service-accounts' }] : []),
-      { label: t('nav.tokens'), icon: 'i-lucide-key-round', to: '/tokens' },
-      { label: t('nav.account'), icon: 'i-lucide-user-cog', to: '/account' }
-    ] }
-  ]
-  if (can('admin:audit')) g.push({ title: t('nav.record'), items: [{ label: t('nav.audit'), icon: 'i-lucide-scroll-text', to: '/audit' }] })
-  return g
+interface RailItem { label: string, icon: string, to: string, match: string[] }
+const rail = computed<RailItem[]>(() => [
+  { label: t('nav.overview'), icon: 'i-lucide-layout-dashboard', to: '/', match: [] },
+  { label: t('nav.stacks'), icon: 'i-lucide-layers', to: '/stacks', match: ['/stacks'] },
+  ...(can('schedule:read') ? [{ label: t('nav.schedules'), icon: 'i-lucide-calendar-clock', to: '/schedules', match: ['/schedules'] }] : []),
+  ...(can('backup:read') ? [{ label: t('nav.backups'), icon: 'i-lucide-archive', to: '/backups', match: ['/backups'] }] : []),
+  { label: t('nav.access'), icon: 'i-lucide-shield', to: can('admin:users') ? '/users' : '/tokens', match: ['/users', '/tokens', '/service-accounts', '/access'] },
+  ...(can('admin:audit') ? [{ label: t('nav.audit'), icon: 'i-lucide-scroll-text', to: '/audit', match: ['/audit'] }] : [])
+])
+const current = computed(() => rail.value.find(r => (r.match.length ? r.match.some(m => route.path.startsWith(m)) : route.path === '/')))
+
+const crumbs = computed(() => {
+  const c: { label: string, to?: string, mono?: boolean }[] = [{ label: t('nav.node'), to: '/', mono: true }]
+  if (route.path === '/account') c.push({ label: t('nav.account') })
+  else if (current.value && current.value.to !== '/') c.push({ label: current.value.label, to: current.value.to })
+  if (route.path === '/stacks/new') c.push({ label: t('nav.newStack') })
+  else if (route.path.startsWith('/stacks/') && stackCrumb.value) c.push({ label: stackCrumb.value, mono: true })
+  return c
 })
-const active = (to: string) => (to === '/' ? route.path === '/' : route.path.startsWith(to))
 
+const initials = computed(() => (user.value?.displayName || user.value?.username || '?').split(/[\s._-]+/).map(p => p[0]).join('').slice(0, 2).toUpperCase())
+const menuOpen = ref(false)
+const otherLocale = computed(() => locales.value.find(l => l.code !== locale.value))
+
+async function switchLanguage() {
+  if (!otherLocale.value) return
+  await $fetch('/api/v1/account/profile', { method: 'PUT', body: { displayName: user.value?.displayName ?? '', locale: otherLocale.value.code } })
+  await refreshSession()
+  menuOpen.value = false
+}
 async function logout() {
   await $fetch('/api/v1/auth/logout', { method: 'POST' })
   await clear()
   await navigateTo('/login')
 }
+const railItem = 'grid size-11 place-items-center rounded-[10px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary'
 </script>
 
 <template>
-  <div class="flex h-dvh flex-col">
-    <SystemBar />
-    <UDashboardGroup class="relative inset-auto min-h-0 flex-1">
-      <UDashboardSidebar
-        collapsible
-        :ui="{ root: 'bg-muted min-h-0', body: 'px-0 py-3 gap-4', footer: 'border-t border-default px-3 py-2' }"
+  <div class="flex h-dvh">
+    <nav
+      :aria-label="t('nav.main')"
+      class="flex w-16 shrink-0 flex-col items-center gap-1.5 border-e border-default bg-muted py-3.5"
+    >
+      <NuxtLink
+        to="/"
+        :aria-label="t('nav.home')"
+        class="mb-2.5 grid size-11 place-items-center"
       >
-        <template #default="{ collapsed }">
-          <nav
-            v-for="g in groups"
-            :key="g.title"
-            :aria-label="g.title"
-          >
-            <p
-              v-if="!collapsed"
-              class="mb-1 px-4 label-caps text-dimmed"
-            >
-              {{ g.title }}
-            </p>
-            <NuxtLink
-              v-for="i in g.items"
-              :key="i.to"
-              :to="i.to"
-              :title="collapsed ? i.label : undefined"
-              class="relative flex h-8 items-center gap-2.5 px-4 text-[13px] outline-none hover:bg-elevated hover:text-highlighted focus-visible:bg-elevated focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary"
-              :class="active(i.to) ? 'bg-elevated text-highlighted before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:bg-primary' : 'text-toned'"
-            >
-              <UIcon
-                :name="i.icon"
-                class="size-4 shrink-0"
-                :class="active(i.to) ? 'text-primary' : 'text-muted'"
-              />
-              <span v-if="!collapsed">{{ i.label }}</span>
-            </NuxtLink>
-          </nav>
-        </template>
+        <svg
+          width="26"
+          height="26"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          class="text-primary"
+          aria-hidden="true"
+        ><circle
+          cx="12"
+          cy="12"
+          r="9"
+        /><path d="M12 7v5l3 2" /></svg>
+      </NuxtLink>
+      <NuxtLink
+        v-for="r in rail"
+        :key="r.to"
+        :to="r.to"
+        :aria-label="r.label"
+        :title="r.label"
+        :aria-current="current === r ? 'page' : undefined"
+        :class="[railItem, current === r ? 'bg-sky-900 text-primary' : 'text-muted hover:bg-elevated hover:text-highlighted']"
+      >
+        <UIcon
+          :name="r.icon"
+          class="size-5"
+        />
+      </NuxtLink>
 
-        <template #footer="{ collapsed }">
-          <div class="flex w-full items-center gap-1">
-            <div
-              v-if="!collapsed"
-              class="min-w-0 flex-1 leading-tight"
-            >
-              <p
-                class="truncate text-xs text-highlighted"
-                :title="user?.username"
-              >
+      <UPopover
+        v-model:open="menuOpen"
+        :content="{ side: 'right', align: 'end', sideOffset: 8 }"
+        class="mt-auto"
+      >
+        <button
+          type="button"
+          :aria-label="t('nav.accountMenu')"
+          class="grid size-10 place-items-center rounded-full border border-[#26394D] bg-[#1C2A3A] text-xs font-semibold text-primary outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          {{ initials }}
+        </button>
+        <template #content>
+          <div class="flex min-w-62 flex-col gap-0.5 p-2">
+            <div class="mb-1 border-b border-default px-2.5 pt-2 pb-2.5">
+              <p class="font-semibold text-highlighted">
                 {{ user?.displayName || user?.username }}
               </p>
-              <p class="label-caps text-dimmed">
-                {{ user?.role ? t(`role.${user.role}`) : '' }}
+              <p class="text-xs text-muted">
+                <span class="font-mono">{{ user?.username }}</span> · {{ user?.role ? t(`role.${user.role}`) : '' }}
               </p>
             </div>
-            <UButton
-              icon="i-lucide-log-out"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              :aria-label="t('nav.logout')"
+            <button
+              v-if="otherLocale"
+              type="button"
+              class="h-10 rounded-lg px-2.5 text-left hover:bg-elevated"
+              @click="switchLanguage"
+            >
+              {{ t('nav.language', { lang: locales.find(l => l.code === locale)?.name ?? locale }) }}
+            </button>
+            <NuxtLink
+              to="/account"
+              class="flex h-10 items-center rounded-lg px-2.5 hover:bg-elevated"
+              @click="menuOpen = false"
+            >
+              {{ t('nav.accountSettings') }}
+            </NuxtLink>
+            <button
+              type="button"
+              class="h-10 rounded-lg px-2.5 text-left text-error hover:bg-elevated"
               @click="logout"
-            />
+            >
+              {{ t('nav.signOut') }}
+            </button>
           </div>
         </template>
-      </UDashboardSidebar>
+      </UPopover>
+    </nav>
 
-      <slot />
-    </UDashboardGroup>
+    <div class="flex min-w-0 flex-1 flex-col">
+      <header class="flex shrink-0 flex-wrap items-center gap-x-3.5 gap-y-2.5 border-b border-default bg-[#0D1117] px-4 py-3 sm:px-7">
+        <nav
+          aria-label="Breadcrumb"
+          class="flex min-w-0 items-center gap-1.5 text-[13px] text-muted"
+        >
+          <template
+            v-for="(c, i) in crumbs"
+            :key="i"
+          >
+            <span
+              v-if="i"
+              aria-hidden="true"
+            >/</span>
+            <NuxtLink
+              v-if="c.to && i < crumbs.length - 1"
+              :to="c.to"
+              class="hover:text-highlighted"
+              :class="c.mono && 'font-mono'"
+            >{{ c.label }}</NuxtLink>
+            <span
+              v-else
+              class="truncate"
+              :class="[c.mono && 'font-mono', i === crumbs.length - 1 && i > 0 && 'text-highlighted']"
+            >{{ c.label }}</span>
+          </template>
+        </nav>
+        <div
+          v-if="can('stack:read')"
+          class="ms-auto flex items-center gap-1.5"
+        >
+          <NuxtLink
+            to="/stacks?filter=attention"
+            class="flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs"
+            :class="counts.caution ? 'border-[#5C4716] bg-[#2A2110] text-warning' : 'border-default text-muted'"
+          >
+            <span class="size-1.5 rounded-full bg-current" />{{ t('nav.caution', { n: counts.caution }) }}
+          </NuxtLink>
+          <NuxtLink
+            to="/stacks?filter=attention"
+            class="flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs"
+            :class="counts.fault ? 'border-[#5A2522] bg-[#2A1514] text-error' : 'border-default text-muted'"
+          >
+            <span class="size-1.5 rounded-full bg-current" />{{ t('nav.faults', { n: counts.fault }) }}
+          </NuxtLink>
+        </div>
+      </header>
+
+      <UDashboardGroup class="relative inset-auto min-h-0 flex-1">
+        <slot />
+      </UDashboardGroup>
+    </div>
   </div>
 </template>

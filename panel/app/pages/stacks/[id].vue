@@ -9,7 +9,7 @@ const { t } = useI18n()
 
 const { data: stack, refresh: refreshStack } = await useFetch<Stack>(`/api/v1/stacks/${id}`)
 const { data: containers, refresh: refreshPs, status: psStatus } = await useFetch<Container[]>(`/api/v1/stacks/${id}/ps`, { default: () => [] })
-// Keeps the annunciator strip live.
+// Keeps the status pill and services table live.
 onMounted(() => {
   const timer = setInterval(() => void refreshPs(), 5000)
   onBeforeUnmount(() => clearInterval(timer))
@@ -128,17 +128,23 @@ async function remove() {
 }
 
 const tabs = computed<TabsItem[]>(() => [
-  ...(stack.value?.primaryService ? [{ label: t('tab.console'), icon: 'i-lucide-terminal', slot: 'console' as const }] : []),
-  { label: t('tab.services'), icon: 'i-lucide-boxes', slot: 'services' as const },
-  template.value
-    ? { label: t('tab.settings'), icon: 'i-lucide-sliders-horizontal', slot: 'settings' as const }
-    : { label: t('tab.variables'), icon: 'i-lucide-braces', slot: 'variables' as const },
-  ...(can('server:files:read') ? [{ label: t('tab.files'), icon: 'i-lucide-folder', slot: 'files' as const }] : []),
-  { label: t('tab.compose'), icon: 'i-lucide-file-code', slot: 'compose' as const },
-  ...(can('backup:read') ? [{ label: t('tab.backups'), icon: 'i-lucide-archive', slot: 'backups' as const }] : []),
-  ...(can('schedule:read') ? [{ label: t('tab.schedules'), icon: 'i-lucide-calendar-clock', slot: 'schedules' as const }] : []),
-  { label: t('tab.runs'), icon: 'i-lucide-history', slot: 'runs' as const }
+  ...(stack.value?.primaryService ? [{ label: t('tab.console'), slot: 'console' as const, value: 'console' }] : []),
+  ...(can('server:files:read') ? [{ label: t('tab.files'), slot: 'files' as const, value: 'files' }] : []),
+  { label: t('tab.services'), slot: 'services' as const, value: 'services' },
+  { label: t('tab.configuration'), slot: 'configuration' as const, value: 'configuration' },
+  ...(can('schedule:read') ? [{ label: t('tab.schedules'), slot: 'schedules' as const, value: 'schedules' }] : [{ label: t('tab.runs'), slot: 'schedules' as const, value: 'schedules' }]),
+  ...(can('backup:read') ? [{ label: t('tab.backups'), slot: 'backups' as const, value: 'backups' }] : [])
 ])
+const tab = ref(String(route.query.tab ?? tabs.value[0]!.value))
+
+const primary = computed(() => containers.value.find(c => c.service === stack.value?.primaryService) ?? containers.value[0])
+const uptime = computed(() => /^Up (?:About )?(.+?)(?: \(|$)/.exec(primary.value?.status ?? '')?.[1] ?? '—')
+const ports = computed(() => stackPorts(containers.value))
+
+const { data: schedules } = await useFetch<{ id: string, name: string, enabled: boolean, nextRunAt: string | null }[]>(`/api/v1/stacks/${id}/schedules`, {
+  default: () => [], immediate: can('schedule:read')
+})
+const nextUp = computed(() => schedules.value.filter(s => s.enabled && s.nextRunAt).sort((a, b) => a.nextRunAt!.localeCompare(b.nextRunAt!)).slice(0, 3))
 
 const containerColumns = computed<TableColumn<Container>[]>(() => [
   { accessorKey: 'service', header: t('stack.col.service') },
@@ -154,7 +160,7 @@ const runColumns = computed<TableColumn<JobRun>[]>(() => [
   { accessorKey: 'actorName', header: t('stack.col.by'), meta: wideOnly },
   { id: 'actions' }
 ])
-const runTone = { running: 'text-info', success: 'text-muted', failed: 'text-error', skipped: 'text-warning' } as const
+const runTone = { running: 'text-info', success: 'text-success', failed: 'text-error', skipped: 'text-warning' } as const
 const serviceNames = computed(() => [...new Set(containers.value.map(c => c.service))].sort())
 async function onScheduleRan(run: JobRun) {
   activeRun.value = run.id
@@ -178,67 +184,70 @@ const composeLines = computed(() => composeText.value.split('\n').length)
 <template>
   <UDashboardPanel id="stack">
     <template #header>
-      <UDashboardNavbar :title="stack?.name ?? 'Stack'">
-        <template #leading>
-          <UButton
-            icon="i-lucide-arrow-left"
-            color="neutral"
-            variant="ghost"
-            to="/stacks"
-            :aria-label="t('common.back')"
-          />
-        </template>
-        <template #right>
-          <span class="hidden font-mono text-xs text-muted md:inline">chr-{{ stack?.slug }}</span>
-        </template>
-      </UDashboardNavbar>
-    </template>
-
-    <template #body>
-      <div class="flex flex-wrap items-start gap-x-4 gap-y-2">
-        <StatusStrip
-          class="min-w-0 flex-1"
-          :containers="containers"
-          :ports="stack?.ports"
-        />
+      <div class="flex flex-wrap items-start gap-x-4 gap-y-3 px-4 pt-6 sm:px-7">
+        <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+          <div class="flex flex-wrap items-center gap-3">
+            <h1 class="truncate font-mono text-[22px] font-semibold text-highlighted">
+              {{ stack?.name }}
+            </h1>
+            <span
+              class="inline-flex h-6 items-center gap-1.5 rounded-full border border-default px-2.5 text-xs"
+              :class="lampText[lamp]"
+            >
+              <span
+                class="size-1.5 rounded-full"
+                :class="lampTone[lamp].lamp"
+              />{{ t(`lamp.${lamp}`) }}
+            </span>
+            <span
+              v-if="stack?.unsafe"
+              class="text-xs text-warning"
+            >{{ t('stack.unsafe') }}</span>
+          </div>
+          <p class="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-muted">
+            <span>{{ t('stack.metaTemplate') }} <span class="text-toned">{{ template?.slug ?? t('stacks.raw') }}</span></span>
+            <span v-if="ports.length">{{ t('stack.metaPorts') }} <span class="font-mono text-toned">{{ ports.join(' ') }}</span></span>
+            <span v-if="running">{{ t('stack.metaUptime') }} <span class="font-mono text-toned">{{ uptime }}</span></span>
+            <span>{{ t('stack.metaProject') }} <span class="font-mono text-toned">chr-{{ stack?.slug }}</span></span>
+          </p>
+        </div>
         <div
           v-if="can('stack:deploy') || can('stack:delete')"
+          role="group"
+          :aria-label="t('stack.power')"
           class="flex items-center gap-1.5"
         >
           <template v-if="can('stack:deploy')">
             <UButton
-              v-if="!running"
-              size="sm"
-              :label="t('action.up')"
+              :label="t('stack.start')"
               icon="i-lucide-play"
+              :color="running ? 'neutral' : 'primary'"
+              :variant="running ? 'outline' : 'solid'"
+              :disabled="running"
               @click="stackAction('up')"
             />
-            <template v-else>
-              <UButton
-                size="sm"
-                :label="t('action.redeploy')"
-                icon="i-lucide-rotate-cw"
-                color="neutral"
-                variant="outline"
-                class="hidden sm:inline-flex"
-                @click="stackAction('redeploy')"
-              />
-              <UButton
-                size="sm"
-                :label="t('action.down')"
-                icon="i-lucide-square"
-                color="neutral"
-                variant="outline"
-                @click="stackAction('down')"
-              />
-            </template>
+            <UButton
+              :label="t('action.redeploy')"
+              icon="i-lucide-rotate-cw"
+              color="neutral"
+              variant="outline"
+              :disabled="!running"
+              @click="stackAction('redeploy')"
+            />
+            <UButton
+              :label="t('stack.stop')"
+              icon="i-lucide-square"
+              color="neutral"
+              variant="outline"
+              :disabled="!running"
+              @click="stackAction('down')"
+            />
           </template>
           <UDropdownMenu
             :items="moreActions"
             :content="{ align: 'end' }"
           >
             <UButton
-              size="sm"
               icon="i-lucide-ellipsis"
               color="neutral"
               variant="outline"
@@ -247,18 +256,11 @@ const composeLines = computed(() => composeText.value.split('\n').length)
           </UDropdownMenu>
         </div>
       </div>
-      <p
-        v-if="template || stack?.unsafe"
-        class="-mt-1 flex flex-wrap items-center gap-x-4 font-mono text-xs text-muted"
-      >
-        <span v-if="template">template:{{ template.slug }}</span>
-        <span
-          v-if="stack?.unsafe"
-          class="text-warning"
-        >{{ t('stack.unsafe') }}</span>
-      </p>
+    </template>
 
+    <template #body>
       <UTabs
+        v-model="tab"
         :items="tabs"
         variant="link"
         class="w-full"
@@ -267,44 +269,60 @@ const composeLines = computed(() => composeText.value.split('\n').length)
         <template #console>
           <div
             :key="consoleKey"
-            class="grid gap-3 pt-2 lg:h-[calc(100dvh-17rem)] lg:grid-cols-[minmax(0,1fr)_14rem]"
+            class="grid gap-4 pt-3 lg:h-[calc(100dvh-19rem)] lg:grid-cols-[minmax(0,1fr)_16rem]"
           >
             <ServiceLogs
               :stack-id="id"
               :service="stack!.primaryService!"
               :console="can('server:console')"
             />
-            <ServiceStats
-              class="self-start rounded-sm border border-default p-3"
-              :stack-id="id"
-              :service="stack!.primaryService!"
-            />
-          </div>
-        </template>
-
-        <template #settings>
-          <div
-            v-if="template"
-            class="max-w-3xl space-y-4 pt-2"
-          >
-            <TemplateForm
-              v-model="values"
-              :template="template"
-              :issues="valueIssues"
-              editing
-            />
-            <LintIssues :issues="valueIssues.filter(i => !template!.variables.some(v => v.key === i.path))" />
-            <UButton
-              v-if="can('stack:edit')"
-              :label="t('stack.saveSettings')"
-              @click="saveValues"
-            />
+            <div class="flex flex-col gap-4 self-start">
+              <ServiceStats
+                class="card p-4"
+                :stack-id="id"
+                :service="stack!.primaryService!"
+              />
+              <div
+                v-if="can('schedule:read')"
+                class="card p-4"
+              >
+                <div class="mb-2 flex items-center justify-between">
+                  <h2 class="text-sm font-semibold text-highlighted">
+                    {{ t('stack.nextUp') }}
+                  </h2>
+                  <button
+                    type="button"
+                    class="text-xs text-primary"
+                    @click="tab = 'schedules'"
+                  >
+                    {{ t('stack.schedulesLink') }}
+                  </button>
+                </div>
+                <p
+                  v-for="s in nextUp"
+                  :key="s.id"
+                  class="flex justify-between gap-2 py-1 text-[13px]"
+                >
+                  <span class="truncate">{{ s.name }}</span>
+                  <span
+                    class="font-mono text-xs text-muted"
+                    :title="formatDate(s.nextRunAt!)"
+                  >{{ timeAgo(s.nextRunAt!) }}</span>
+                </p>
+                <p
+                  v-if="!nextUp.length"
+                  class="text-[13px] text-muted"
+                >
+                  {{ t('stack.noNext') }}
+                </p>
+              </div>
+            </div>
           </div>
         </template>
 
         <template #files>
           <FileManager
-            class="pt-2"
+            class="pt-3"
             :stack-id="id"
             :can-write="can('server:files:write')"
             :config-files="template?.configFiles"
@@ -312,8 +330,26 @@ const composeLines = computed(() => composeText.value.split('\n').length)
         </template>
 
         <template #services>
-          <div class="space-y-3 pt-2">
-            <div class="flex justify-end">
+          <div class="flex flex-col gap-3 pt-3">
+            <div class="flex flex-wrap justify-end gap-1.5">
+              <template v-if="can('stack:deploy')">
+                <UButton
+                  icon="i-lucide-download"
+                  :label="t('stack.pull')"
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  @click="stackAction('pull')"
+                />
+                <UButton
+                  icon="i-lucide-rotate-cw"
+                  :label="t('action.redeploy')"
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  @click="stackAction('redeploy')"
+                />
+              </template>
               <UButton
                 icon="i-lucide-refresh-cw"
                 :label="t('stack.refresh')"
@@ -339,7 +375,7 @@ const composeLines = computed(() => composeText.value.split('\n').length)
                   />
                   <span
                     class="font-mono text-xs"
-                    :class="lampTone[lampState(row.original)].text"
+                    :class="lampText[lampState(row.original)]"
                   >{{ shortStatus(row.original) }}</span>
                 </span>
               </template>
@@ -360,19 +396,18 @@ const composeLines = computed(() => composeText.value.split('\n').length)
                 <div class="flex justify-end gap-1">
                   <UButton
                     :label="t('stack.logs')"
-                    icon="i-lucide-scroll-text"
                     color="neutral"
-                    variant="ghost"
+                    variant="outline"
                     size="xs"
                     @click="logsFor = row.original.service"
                   />
                   <template v-if="can('server:power')">
                     <UButton
-                      v-for="a in (['start', 'stop', 'restart', 'kill'] as const)"
+                      v-for="a in (['start', 'restart', 'stop', 'kill'] as const)"
                       :key="a"
                       :label="t(`action.${a}`)"
                       color="neutral"
-                      variant="ghost"
+                      variant="outline"
                       size="xs"
                       :loading="pending === `${row.original.service}:${a}`"
                       :disabled="!!pending"
@@ -387,11 +422,148 @@ const composeLines = computed(() => composeText.value.split('\n').length)
                 </div>
               </template>
             </UTable>
+          </div>
+        </template>
+
+        <template #configuration>
+          <div class="flex max-w-4xl flex-col gap-4 pt-3">
+            <DeckPanel
+              v-if="template"
+              :title="t('stack.templateSettings')"
+            >
+              <div class="flex flex-col gap-4">
+                <TemplateForm
+                  v-model="values"
+                  :template="template"
+                  :issues="valueIssues"
+                  editing
+                />
+                <LintIssues :issues="valueIssues.filter(i => !template!.variables.some(v => v.key === i.path))" />
+                <UButton
+                  v-if="can('stack:edit')"
+                  :label="t('stack.saveSettings')"
+                  class="self-start"
+                  @click="saveValues"
+                />
+              </div>
+            </DeckPanel>
+            <DeckPanel
+              v-else
+              :title="t('stack.variablesSection')"
+            >
+              <div class="flex flex-col gap-3">
+                <VarsEditor v-model="vars" />
+                <LintIssues :issues="varIssues" />
+                <UButton
+                  v-if="can('stack:edit')"
+                  :label="t('stack.saveVars')"
+                  class="self-start"
+                  @click="saveVars"
+                />
+              </div>
+            </DeckPanel>
+
             <ResourcesPanel
               v-if="stack"
               :stack="stack"
               @saved="(s) => (stack = s)"
             />
+
+            <DeckPanel :title="t('stack.composeSection')">
+              <div class="flex flex-col gap-3">
+                <div
+                  v-if="template"
+                  class="flex flex-wrap items-center gap-3 rounded-[10px] border border-[#5C4716] bg-[#2A2110] px-3.5 py-2.5 text-[13px] text-[#F0CF7A]"
+                >
+                  <UIcon
+                    name="i-lucide-lock"
+                    class="size-4"
+                  />
+                  <span class="font-semibold">{{ t('stack.managed') }}</span>
+                  <span>{{ t('stack.managedHint') }}</span>
+                  <UButton
+                    v-if="can('stack:edit')"
+                    :label="t('stack.eject')"
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    class="ms-auto"
+                    @click="eject"
+                  />
+                </div>
+                <div class="flex max-h-[60dvh] overflow-auto rounded-lg border border-default bg-[#080A0E] font-mono text-[13px] leading-5">
+                  <pre
+                    class="sticky left-0 shrink-0 select-none border-e border-default bg-[#080A0E] px-2 py-2 text-right text-dimmed"
+                    aria-hidden="true"
+                  >{{ Array.from({ length: composeLines }, (_, i) => i + 1).join('\n') }}</pre>
+                  <textarea
+                    v-model="composeText"
+                    :rows="composeLines"
+                    wrap="off"
+                    spellcheck="false"
+                    aria-label="compose.yml"
+                    class="min-w-0 flex-1 resize-none overflow-hidden bg-transparent px-3 py-2 text-highlighted outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary disabled:text-toned"
+                    :disabled="!can('stack:edit') || !!template"
+                  />
+                </div>
+                <LintIssues :issues="composeIssues" />
+                <UButton
+                  v-if="can('stack:edit') && !template"
+                  :label="t('stack.saveCompose')"
+                  class="self-start"
+                  :disabled="composeText === stack?.compose"
+                  @click="saveCompose"
+                />
+              </div>
+            </DeckPanel>
+          </div>
+        </template>
+
+        <template #schedules>
+          <div class="flex flex-col gap-4 pt-3">
+            <ScheduleManager
+              v-if="can('schedule:read')"
+              :stack-id="id"
+              :services="serviceNames"
+              :primary-service="stack?.primaryService ?? null"
+              @ran="onScheduleRan"
+            />
+            <DeckPanel :title="t('stack.runHistory')">
+              <UTable
+                :data="runs"
+                :columns="runColumns"
+              >
+                <template #startedAt-cell="{ row }">
+                  <span
+                    class="font-mono text-xs"
+                    :title="timeAgo(row.original.startedAt)"
+                  >{{ formatDate(row.original.startedAt) }}</span>
+                </template>
+                <template #action-cell="{ row }">
+                  <span class="font-mono">{{ t(`action.${row.original.action}`) }}</span>
+                </template>
+                <template #status-cell="{ row }">
+                  <span :class="runTone[row.original.status]">{{ t(`run.${row.original.status}`) }}<template v-if="row.original.exitCode"> · {{ row.original.exitCode }}</template></span>
+                </template>
+                <template #actorName-cell="{ row }">
+                  <span class="font-mono text-xs">
+                    <span
+                      v-if="row.original.trigger === 'schedule'"
+                      class="me-1.5 text-dimmed"
+                    >{{ t('stack.sched') }}</span>{{ row.original.actorName }}
+                  </span>
+                </template>
+                <template #actions-cell="{ row }">
+                  <UButton
+                    :label="t('stack.output')"
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    @click="activeRun = row.original.id"
+                  />
+                </template>
+              </UTable>
+            </DeckPanel>
           </div>
         </template>
 
@@ -400,115 +572,6 @@ const composeLines = computed(() => composeText.value.split('\n').length)
             :stack-id="id"
             @ran="onScheduleRan"
           />
-        </template>
-
-        <template #compose>
-          <div class="space-y-3 pt-2">
-            <div
-              v-if="template"
-              class="flex flex-wrap items-center gap-3 rounded-sm border border-warning bg-warning/10 px-3 py-2"
-            >
-              <UIcon
-                name="i-lucide-lock"
-                class="size-4 text-warning"
-              />
-              <span class="label-caps text-warning">{{ t('stack.managed') }}</span>
-              <span class="text-xs text-toned">{{ t('stack.managedHint') }}</span>
-              <UButton
-                v-if="can('stack:edit')"
-                :label="t('stack.eject')"
-                size="xs"
-                color="neutral"
-                variant="outline"
-                class="ms-auto"
-                @click="eject"
-              />
-            </div>
-            <div class="flex max-h-[calc(100dvh-20rem)] overflow-auto rounded-sm border border-default bg-muted font-mono text-[13px] leading-5">
-              <pre
-                class="sticky left-0 shrink-0 select-none border-e border-default bg-muted px-2 py-2 text-right text-dimmed"
-                aria-hidden="true"
-              >{{ Array.from({ length: composeLines }, (_, i) => i + 1).join('\n') }}</pre>
-              <textarea
-                v-model="composeText"
-                :rows="composeLines"
-                wrap="off"
-                spellcheck="false"
-                aria-label="compose.yml"
-                class="min-w-0 flex-1 resize-none overflow-hidden bg-transparent px-3 py-2 text-highlighted outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary disabled:text-toned"
-                :disabled="!can('stack:edit') || !!template"
-              />
-            </div>
-            <LintIssues :issues="composeIssues" />
-            <UButton
-              v-if="can('stack:edit') && !template"
-              :label="t('stack.saveCompose')"
-              :disabled="composeText === stack?.compose"
-              @click="saveCompose"
-            />
-          </div>
-        </template>
-
-        <template #variables>
-          <div class="space-y-3 pt-2">
-            <VarsEditor v-model="vars" />
-            <LintIssues :issues="varIssues" />
-            <UButton
-              v-if="can('stack:edit')"
-              :label="t('stack.saveVars')"
-              @click="saveVars"
-            />
-          </div>
-        </template>
-
-        <template #schedules>
-          <ScheduleManager
-            :stack-id="id"
-            :services="serviceNames"
-            :primary-service="stack?.primaryService ?? null"
-            @ran="onScheduleRan"
-          />
-        </template>
-
-        <template #runs>
-          <UTable
-            :data="runs"
-            :columns="runColumns"
-            class="pt-2"
-          >
-            <template #startedAt-cell="{ row }">
-              <span
-                class="font-mono text-xs"
-                :title="timeAgo(row.original.startedAt)"
-              >{{ formatDate(row.original.startedAt) }}</span>
-            </template>
-            <template #action-cell="{ row }">
-              <span class="font-mono">{{ t(`action.${row.original.action}`) }}</span>
-            </template>
-            <template #status-cell="{ row }">
-              <span
-                class="label-caps"
-                :class="runTone[row.original.status]"
-              >{{ t(`run.${row.original.status}`) }}<template v-if="row.original.exitCode"> · {{ row.original.exitCode }}</template></span>
-            </template>
-            <template #actorName-cell="{ row }">
-              <span class="font-mono text-xs">
-                <span
-                  v-if="row.original.trigger === 'schedule'"
-                  class="label-caps me-1.5 text-dimmed"
-                >{{ t('stack.sched') }}</span>{{ row.original.actorName }}
-              </span>
-            </template>
-            <template #actions-cell="{ row }">
-              <UButton
-                :label="t('stack.output')"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                @click="activeRun = row.original.id"
-              />
-            </template>
-          </UTable>
         </template>
       </UTabs>
 

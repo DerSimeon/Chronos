@@ -52,7 +52,7 @@ async function remove(sa: ServiceAccount) {
 <template>
   <UDashboardPanel id="service-accounts">
     <template #header>
-      <UDashboardNavbar :title="t('sa.title')">
+      <UDashboardNavbar :title="t('nav.access')">
         <template #right>
           <UButton
             icon="i-lucide-plus"
@@ -65,6 +65,7 @@ async function remove(sa: ServiceAccount) {
     </template>
 
     <template #body>
+      <AccessTabs />
       <p class="text-xs text-muted">
         {{ t('sa.intro') }}
       </p>

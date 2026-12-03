@@ -3,7 +3,7 @@ import { open } from './helpers'
 
 test.use({ viewport: { width: 390, height: 844 } })
 
-for (const path of ['/', '/stacks', '/audit', '/users', '/tokens', '/service-accounts']) {
+for (const path of ['/', '/stacks', '/audit', '/users', '/tokens', '/service-accounts', '/schedules', '/backups', '/access/roles']) {
   test(`no horizontal overflow at phone width: ${path}`, async ({ page }) => {
     await open(page, path)
     await page.waitForLoadState('networkidle')

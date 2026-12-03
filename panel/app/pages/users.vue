@@ -85,7 +85,7 @@ const rowActions = (u: User) => [[
 <template>
   <UDashboardPanel id="users">
     <template #header>
-      <UDashboardNavbar :title="t('users.title')">
+      <UDashboardNavbar :title="t('nav.access')">
         <template #right>
           <UButton
             icon="i-lucide-plus"
@@ -98,6 +98,7 @@ const rowActions = (u: User) => [[
     </template>
 
     <template #body>
+      <AccessTabs />
       <UTable
         :data="users"
         :columns="columns"

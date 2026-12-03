@@ -10,7 +10,20 @@
     "tokens": "API-Tokens",
     "account": "Konto",
     "audit": "Audit-Log",
-    "logout": "Abmelden"
+    "logout": "Abmelden",
+    "schedules": "Zeitpläne",
+    "backups": "Backups",
+    "home": "Chronos Start",
+    "main": "Hauptmenü",
+    "accountMenu": "Kontomenü",
+    "language": "Sprache: {lang}",
+    "accountSettings": "Kontoeinstellungen",
+    "signOut": "Abmelden",
+    "caution": "{n} Warnung",
+    "faults": "{n} Störungen",
+    "newStack": "Neuer Stack",
+    "roles": "Rollen",
+    "node": "local"
   },
   "role": {
     "admin": "Admin",
@@ -25,7 +38,9 @@
   },
   "lamp": {
     "caution": "Warnung",
-    "fault": "Störung"
+    "fault": "Störung",
+    "ok": "Läuft",
+    "off": "Gestoppt"
   },
   "login": {
     "title": "Anmelden",
@@ -121,7 +136,17 @@
     "greetAfternoon": "Guten Tag, {name}",
     "greetEvening": "Guten Abend, {name}",
     "summary": "{up} von {total} Stacks laufen, alles im grünen Bereich.",
-    "summaryAttention": "{up} von {total} Stacks laufen, {n} brauchen Aufmerksamkeit."
+    "summaryAttention": "{up} von {total} Stacks laufen, {n} brauchen Aufmerksamkeit.",
+    "kpiStacks": "Laufende Stacks",
+    "kpiCpu": "Host-CPU",
+    "kpiMem": "Host-Speicher",
+    "kpiDisk": "Datenplatte",
+    "reserved": "{n} reserviert",
+    "allClear": "Alles ruhig, gerade braucht nichts deine Aufmerksamkeit.",
+    "open": "Öffnen",
+    "stacksHeading": "Stacks",
+    "spark": "{label} der letzten Minuten",
+    "needAttention": "{n} brauchen Aufmerksamkeit"
   },
   "host": {
     "cores": "{n} Kerne",
@@ -138,7 +163,20 @@
     "filter": "Filtern",
     "filterLabel": "Stacks filtern",
     "new": "Neuer Stack",
-    "noMatch": "Keine Treffer"
+    "noMatch": "Keine Treffer",
+    "colStack": "Stack",
+    "colTemplate": "Vorlage",
+    "colStatus": "Status",
+    "colPorts": "Ports",
+    "colActions": "Aktionen",
+    "open": "Öffnen →",
+    "raw": "Compose (roh)",
+    "start": "Starten",
+    "stop": "Stoppen",
+    "filterPlaceholder": "Nach Name oder Vorlage filtern",
+    "services": "{n} Dienste",
+    "started": "{action} für {name} gestartet",
+    "failed": "{action} fehlgeschlagen"
   },
   "board": {
     "stack": "Stack",
@@ -248,7 +286,21 @@
     "deleteTitle": "{name} löschen?",
     "deleteDescription": "Stoppt und entfernt alle Container dieses Stacks.",
     "purge": "Auch Volumes und das Stack-Verzeichnis löschen (Daten gehen verloren)",
-    "deleteConfirm": "Stack löschen"
+    "deleteConfirm": "Stack löschen",
+    "metaTemplate": "Vorlage",
+    "metaPorts": "Ports",
+    "metaUptime": "Laufzeit",
+    "metaProject": "Projekt",
+    "nextUp": "Als Nächstes",
+    "noNext": "Keine geplanten Aufgaben",
+    "schedulesLink": "Zeitpläne →",
+    "runHistory": "Verlauf",
+    "start": "Starten",
+    "stop": "Stoppen",
+    "power": "Steuerung",
+    "templateSettings": "Vorlagen-Einstellungen",
+    "variablesSection": "Variablen",
+    "composeSection": "compose.yml"
   },
   "tab": {
     "console": "Konsole",
@@ -259,7 +311,8 @@
     "compose": "Compose",
     "schedules": "Zeitpläne",
     "runs": "Läufe",
-    "backups": "Backups"
+    "backups": "Backups",
+    "configuration": "Konfiguration"
   },
   "logs": {
     "console": "Konsole",
@@ -455,7 +508,24 @@
       "ok": "OK",
       "running": "Läuft",
       "failed": "Fehlgeschlagen"
-    }
+    },
+    "colTaken": "Erstellt",
+    "colContents": "Inhalt",
+    "colSize": "Größe",
+    "colStatus": "Status",
+    "alsoOffsite": "Auch off-site senden",
+    "sendOffsite": "Off-site senden",
+    "offsiteAt": "Off-site seit {when}",
+    "offsiteShort": "off-site",
+    "contents": {
+      "files": "Dateien",
+      "pg": "Datenbank"
+    },
+    "trigger": {
+      "manual": "manuell",
+      "schedule": "geplant"
+    },
+    "stack": "Stack"
   },
   "resources": {
     "title": "Ressourcen",
@@ -473,5 +543,56 @@
     "lampTest": "Lampentest",
     "stacks": "{up} von {total} laufen",
     "welcomeBack": "Willkommen zurück"
+  },
+  "filter": {
+    "all": "Alle",
+    "running": "Laufen",
+    "attention": "Brauchen Aufmerksamkeit",
+    "stopped": "Gestoppt"
+  },
+  "offsite": {
+    "title": "Off-site-Repository",
+    "hint": "Ein S3-Bucket für alle Stacks, geschrieben mit restic. Als off-site markierte Backups landen dort und lassen sich wiederherstellen, auch wenn die lokale Datei weg ist.",
+    "repository": "Repository",
+    "repositoryHelp": "s3:https://host/bucket/pfad",
+    "accessKey": "Access-Key-ID",
+    "secretKey": "Secret Access Key",
+    "password": "Repository-Passwort",
+    "passwordHelp": "Mindestens 12 Zeichen. Ohne es sind die Backups nicht lesbar, bewahre eine Kopie sicher auf.",
+    "region": "Region",
+    "keep": "Leer lassen, um den gespeicherten Wert zu behalten",
+    "save": "Speichern",
+    "test": "Verbindung testen",
+    "remove": "Entfernen",
+    "saved": "Off-site-Repository gespeichert",
+    "tested": "Repository erreichbar ({state})",
+    "failed": "Off-site-Anfrage fehlgeschlagen",
+    "notSet": "Nicht eingerichtet",
+    "removeTitle": "Off-site-Repository entfernen?",
+    "removeHint": "Chronos vergisst die Einstellungen. Bucket und Snapshots bleiben unverändert."
+  },
+  "schedules": {
+    "title": "Zeitpläne",
+    "subtitle": "Alle geplanten Aufgaben auf diesem Knoten",
+    "colStack": "Stack",
+    "colName": "Name",
+    "colAction": "Aktion",
+    "colWhen": "Wann",
+    "colNext": "Nächster Lauf",
+    "paused": "pausiert",
+    "none": "Noch keine Zeitpläne",
+    "forStack": "Für welchen Stack ist dieser Zeitplan?",
+    "manage": "Verwalten"
+  },
+  "backups": {
+    "title": "Backups",
+    "subtitle": "Archive pro Stack, optional mit Off-site-Kopie",
+    "forStack": "Stack"
+  },
+  "roles": {
+    "intro": "Rollen sind fest eingebaut. Ein Benutzer erhält jede angehakte Berechtigung seiner Rolle; Tokens können sie weiter einschränken.",
+    "permission": "Berechtigung",
+    "granted": "erlaubt",
+    "denied": "nicht erlaubt"
   }
 }

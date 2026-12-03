@@ -1,12 +1,11 @@
 import { expect, test } from '@playwright/test'
 import { open, watchConsole } from './helpers'
 
-test('overview: Docker reachable, host gauges, no console errors', async ({ page }) => {
+test('overview: KPI cards with host stats, no console errors', async ({ page }) => {
   const errors = watchConsole(page)
   await open(page, '/')
-  // The node badge in the top strip carries the Docker version once /node/ping answers.
-  await expect(page.getByText(/docker \d+\.\d+/i).first()).toBeVisible()
-  for (const g of ['CPU', 'MEM', 'DISK']) await expect(page.getByText(g, { exact: true }).first()).toBeVisible()
+  for (const k of ['Stacks running', 'Host CPU', 'Host memory']) await expect(page.getByText(k, { exact: true })).toBeVisible()
+  await expect(page.getByRole('img', { name: /Host CPU over/ })).toBeVisible()
   await page.reload()
   await page.waitForLoadState('networkidle')
   expect(errors).toEqual([])

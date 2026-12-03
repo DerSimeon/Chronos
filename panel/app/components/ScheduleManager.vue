@@ -9,7 +9,7 @@ interface Schedule {
   cron: string
   tz: string
   action: 'restart' | 'command' | 'redeploy' | 'backup_files' | 'backup_pg'
-  params: { service?: string, command?: string, retention?: { keepLast?: number, keepDays?: number } }
+  params: { service?: string, command?: string, retention?: { keepLast?: number, keepDays?: number }, offsite?: boolean }
   enabled: boolean
   lastRunAt: string | null
   nextRunAt: string | null
@@ -41,7 +41,7 @@ const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone
 
 const open = ref(false)
 const editing = ref<string | null>(null)
-const blank = () => ({ name: '', cron: '0 4 * * *', tz: localTz, action: 'command' as Schedule['action'], service: DEFAULT, command: '', keepLast: 7 as number | undefined, enabled: true })
+const blank = () => ({ name: '', cron: '0 4 * * *', tz: localTz, action: 'command' as Schedule['action'], service: DEFAULT, command: '', keepLast: 7 as number | undefined, offsite: false, enabled: true })
 const form = reactive(blank())
 const saving = ref(false)
 
@@ -52,7 +52,7 @@ function openCreate() {
 }
 function openEdit(s: Schedule) {
   editing.value = s.id
-  Object.assign(form, { name: s.name, cron: s.cron, tz: s.tz, action: s.action, service: s.params.service ?? DEFAULT, command: s.params.command ?? '', keepLast: s.params.retention?.keepLast, enabled: s.enabled })
+  Object.assign(form, { name: s.name, cron: s.cron, tz: s.tz, action: s.action, service: s.params.service ?? DEFAULT, command: s.params.command ?? '', keepLast: s.params.retention?.keepLast, offsite: !!s.params.offsite, enabled: s.enabled })
   open.value = true
 }
 
@@ -67,7 +67,8 @@ async function save() {
     params: {
       ...(form.service !== DEFAULT && !isBackup.value ? { service: form.service } : {}),
       ...(form.action === 'command' ? { command: form.command } : {}),
-      ...(isBackup.value && form.keepLast ? { retention: { keepLast: form.keepLast } } : {})
+      ...(isBackup.value && form.keepLast ? { retention: { keepLast: form.keepLast } } : {}),
+      ...(isBackup.value && form.offsite ? { offsite: true } : {})
     }
   }
   try {
@@ -114,7 +115,8 @@ function describe(s: Schedule) {
   if (s.action === 'restart') return s.params.service ? `restart ${s.params.service}` : t('sched.restartAll')
   if (s.action.startsWith('backup_')) {
     const what = s.action === 'backup_files' ? 'volumes/ → tar.gz' : 'pg_dump'
-    return s.params.retention?.keepLast ? `${what} · ${t('sched.keepN', { n: s.params.retention.keepLast })}` : what
+    const keep = s.params.retention?.keepLast ? ` · ${t('sched.keepN', { n: s.params.retention.keepLast })}` : ''
+    return `${what}${keep}${s.params.offsite ? ` · ${t('backup.offsiteShort')}` : ''}`
   }
   return 'pull + up --force-recreate'
 }
@@ -291,6 +293,11 @@ const menu = (s: Schedule) => [[
               class="w-40"
             />
           </UFormField>
+          <UCheckbox
+            v-if="isBackup"
+            v-model="form.offsite"
+            :label="t('backup.alsoOffsite')"
+          />
           <div class="grid gap-4 sm:grid-cols-[1fr_12rem]">
             <UFormField
               :label="t('sched.cron')"

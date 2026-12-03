@@ -172,3 +172,17 @@ export function toLogLine(line: string): LogLine {
 
 /** Table column meta: hidden below `sm`, so phone tables keep name, state and actions without sideways scrolling. */
 export const wideOnly = { class: { th: 'max-sm:hidden', td: 'max-sm:hidden' } }
+
+/** Status text colour per state (dots use lampTone[l].lamp). */
+export const lampText = { ok: 'text-success', caution: 'text-warning', fault: 'text-error', off: 'text-muted' } as const
+
+/** Published host ports of a stack's containers, deduplicated: ["25565/tcp"]. */
+export function stackPorts(cs: Container[]) {
+  return [...new Set(cs.flatMap(c => c.ports.map(p => `${p.published}/${p.protocol}`)))]
+}
+
+export const FLEET_FILTERS = ['all', 'running', 'attention', 'stopped'] as const
+export type FleetFilter = typeof FLEET_FILTERS[number]
+export function matchesFilter(lamp: Lamp, f: FleetFilter) {
+  return f === 'all' || (f === 'running' && lamp === 'ok') || (f === 'attention' && (lamp === 'caution' || lamp === 'fault')) || (f === 'stopped' && lamp === 'off')
+}
