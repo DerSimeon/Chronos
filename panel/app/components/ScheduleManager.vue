@@ -8,8 +8,8 @@ interface Schedule {
   name: string
   cron: string
   tz: string
-  action: 'restart' | 'command' | 'redeploy'
-  params: { service?: string, command?: string }
+  action: 'restart' | 'command' | 'redeploy' | 'backup_files' | 'backup_pg'
+  params: { service?: string, command?: string, retention?: { keepLast?: number, keepDays?: number } }
   enabled: boolean
   lastRunAt: string | null
   nextRunAt: string | null
@@ -24,8 +24,11 @@ const { data: schedules, refresh } = await useFetch<Schedule[]>(base, { default:
 const ACTIONS = computed(() => [
   { label: t('sched.actionCommand'), value: 'command' },
   { label: t('sched.actionRestart'), value: 'restart' },
-  { label: t('sched.actionRedeploy'), value: 'redeploy' }
+  { label: t('sched.actionRedeploy'), value: 'redeploy' },
+  { label: t('sched.actionBackupFiles'), value: 'backup_files' },
+  { label: t('sched.actionBackupPg'), value: 'backup_pg' }
 ])
+const isBackup = computed(() => form.action.startsWith('backup_'))
 const PRESETS = computed(() => [
   { label: t('sched.everyMinute'), cron: '* * * * *' },
   { label: t('sched.hourly'), cron: '0 * * * *' },
@@ -38,7 +41,7 @@ const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone
 
 const open = ref(false)
 const editing = ref<string | null>(null)
-const blank = () => ({ name: '', cron: '0 4 * * *', tz: localTz, action: 'command' as Schedule['action'], service: DEFAULT, command: '', enabled: true })
+const blank = () => ({ name: '', cron: '0 4 * * *', tz: localTz, action: 'command' as Schedule['action'], service: DEFAULT, command: '', keepLast: 7 as number | undefined, enabled: true })
 const form = reactive(blank())
 const saving = ref(false)
 
@@ -49,7 +52,7 @@ function openCreate() {
 }
 function openEdit(s: Schedule) {
   editing.value = s.id
-  Object.assign(form, { name: s.name, cron: s.cron, tz: s.tz, action: s.action, service: s.params.service ?? DEFAULT, command: s.params.command ?? '', enabled: s.enabled })
+  Object.assign(form, { name: s.name, cron: s.cron, tz: s.tz, action: s.action, service: s.params.service ?? DEFAULT, command: s.params.command ?? '', keepLast: s.params.retention?.keepLast, enabled: s.enabled })
   open.value = true
 }
 
@@ -61,7 +64,11 @@ async function save() {
   saving.value = true
   const body = {
     name: form.name, cron: form.cron, tz: form.tz, action: form.action, enabled: form.enabled,
-    params: { ...(form.service !== DEFAULT ? { service: form.service } : {}), ...(form.action === 'command' ? { command: form.command } : {}) }
+    params: {
+      ...(form.service !== DEFAULT && !isBackup.value ? { service: form.service } : {}),
+      ...(form.action === 'command' ? { command: form.command } : {}),
+      ...(isBackup.value && form.keepLast ? { retention: { keepLast: form.keepLast } } : {})
+    }
   }
   try {
     await $fetch(editing.value ? `${base}/${editing.value}` : base, { method: editing.value ? 'PATCH' : 'POST', body })
@@ -105,6 +112,10 @@ async function remove() {
 function describe(s: Schedule) {
   if (s.action === 'command') return `${s.params.service ?? props.primaryService ?? '?'} > ${s.params.command}`
   if (s.action === 'restart') return s.params.service ? `restart ${s.params.service}` : t('sched.restartAll')
+  if (s.action.startsWith('backup_')) {
+    const what = s.action === 'backup_files' ? 'volumes/ → tar.gz' : 'pg_dump'
+    return s.params.retention?.keepLast ? `${what} · ${t('sched.keepN', { n: s.params.retention.keepLast })}` : what
+  }
   return 'pull + up --force-recreate'
 }
 const menu = (s: Schedule) => [[
@@ -246,7 +257,7 @@ const menu = (s: Schedule) => [[
             />
           </UFormField>
           <UFormField
-            v-if="form.action !== 'redeploy'"
+            v-if="form.action !== 'redeploy' && !isBackup"
             :label="t('sched.service')"
           >
             <USelect
@@ -266,6 +277,18 @@ const menu = (s: Schedule) => [[
               :placeholder="t('sched.commandPlaceholder')"
               class="w-full"
               :ui="{ base: 'font-mono' }"
+            />
+          </UFormField>
+          <UFormField
+            v-if="isBackup"
+            :label="t('sched.keepLast')"
+            :help="t('sched.keepLastHelp')"
+          >
+            <UInputNumber
+              v-model="form.keepLast"
+              :min="1"
+              :max="1000"
+              class="w-40"
             />
           </UFormField>
           <div class="grid gap-4 sm:grid-cols-[1fr_12rem]">

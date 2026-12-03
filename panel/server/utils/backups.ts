@@ -1,0 +1,156 @@
+import { randomUUID } from 'node:crypto'
+import type { H3Event } from 'h3'
+import type { BackupResult } from '../node/driver'
+import * as z from 'zod'
+
+export const BACKUP_KINDS = ['files', 'pg'] as const
+export type BackupKind = typeof BACKUP_KINDS[number]
+
+export const retentionSchema = z.object({
+  keepLast: z.number().int().min(1).max(1000).optional(),
+  keepDays: z.number().min(0.01).max(3650).optional()
+})
+
+type BackupStack = Parameters<typeof composeProject>[0] & { id: string, nodeId: string, templateSlug: string | null, primaryService: string | null }
+
+const EMPTY_SPEC = { files: { exclude: [] as string[], before: [] as string[], after: [] as string[], waitFor: undefined as string | undefined }, pg: undefined }
+
+/** The stack's template backup spec; raw and ejected stacks back up all of volumes/ and have no pg target. */
+export async function backupSpec(stack: { templateSlug: string | null }) {
+  return (stack.templateSlug ? (await getTemplate(stack.templateSlug))?.backup : undefined) ?? EMPTY_SPEC
+}
+
+/** pg target with user/db resolved from the stack's variables, or null when the stack has none. */
+async function pgTarget(stack: BackupStack) {
+  const pg = (await backupSpec(stack)).pg
+  if (!pg) return null
+  const vars = composeProject(stack).vars
+  const user = vars[pg.userVar]
+  const db = vars[pg.dbVar]
+  return user && db ? { service: pg.service, user, db } : null
+}
+
+export async function supportsKind(stack: BackupStack, kind: BackupKind) {
+  return kind === 'files' || !!(await pgTarget(stack))
+}
+
+const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
+
+/** Sends console commands, optionally waiting (max 60 s) for a log line that says they took effect. */
+async function consoleHooks(stack: BackupStack, commands: string[], waitFor: string | undefined, log: (s: string) => void) {
+  const service = stack.primaryService
+  if (!service || !commands.length) return
+  const node = useNode(stack.nodeId)
+  let stop = () => {}
+  const seen = waitFor
+    ? new Promise<boolean>((resolve) => {
+        const re = new RegExp(waitFor)
+        // --since: `logs --follow` takes a moment to attach; the save line can come before that.
+        const since = new Date()
+        const timer = setTimeout(() => resolve(false), 60_000)
+        stop = node.composeLogs(composeProject(stack), service, { tail: 0, follow: true, since }, (l) => {
+          if (re.test(l)) {
+            clearTimeout(timer)
+            resolve(true)
+          }
+        }, () => {})
+      })
+    : null
+  try {
+    for (const c of commands) {
+      log(`[${service}] > ${c}\n`)
+      await node.sendInput(stack.slug, service, c)
+    }
+    if (seen) log((await seen) ? `saw "${waitFor}"\n` : `did not see "${waitFor}" within 60 s, continuing\n`)
+  } catch (e) {
+    // Server not running (or no console): nothing to flush, the files are at rest.
+    log(`console hooks skipped: ${(e as Error).message}\n`)
+  } finally {
+    stop()
+  }
+}
+
+/** Job work that writes one backup and its row; with a retention, prunes that schedule's older backups after. */
+export function backupWork(stack: BackupStack, kind: BackupKind, o: { scheduleId?: string, retention?: Retention } = {}): JobWork {
+  return async (log, runId) => {
+    const db = usePrisma()
+    const node = useNode(stack.nodeId)
+    const spec = await backupSpec(stack)
+    const ext = kind === 'files' ? 'tar.gz' : 'dump'
+    const id = randomUUID()
+    // The id suffix keeps two backups in the same second apart.
+    const row = await db.backup.create({ data: { id, stackId: stack.id, scheduleId: o.scheduleId, jobRunId: runId, kind, path: `${stack.slug}/${stamp()}-${kind}-${id.slice(0, 8)}.${ext}` } })
+    try {
+      let r: BackupResult
+      if (kind === 'files') {
+        await consoleHooks(stack, spec.files.before, spec.files.waitFor, log)
+        try {
+          log(`archiving volumes/${spec.files.exclude.length ? ` (without ${spec.files.exclude.join(', ')})` : ''}\n`)
+          r = await node.backups.files(stack.slug, row.path, spec.files.exclude, log)
+        } finally {
+          await consoleHooks(stack, spec.files.after, undefined, log)
+        }
+      } else {
+        const pg = await pgTarget(stack)
+        if (!pg) throw new Error('This stack has no database to dump')
+        log(`pg_dump ${pg.db} on ${pg.service}\n`)
+        r = await node.backups.pgDump(stack.slug, pg.service, pg.user, pg.db, row.path, log)
+      }
+      await db.backup.update({ where: { id: row.id }, data: { status: 'ok', sizeBytes: r.sizeBytes, sha256: r.sha256 } })
+      log(`saved ${row.path} (${r.sizeBytes} bytes, sha256 ${r.sha256.slice(0, 16)}…)\n`)
+    } catch (e) {
+      await db.backup.update({ where: { id: row.id }, data: { status: 'failed' } })
+      await node.backups.remove(row.path).catch(() => {})
+      throw e
+    }
+    if (o.scheduleId && o.retention && (o.retention.keepLast || o.retention.keepDays)) await prune(stack, o.scheduleId, o.retention, log)
+    return 0
+  }
+}
+
+async function prune(stack: BackupStack, scheduleId: string, r: Retention, log: (s: string) => void) {
+  const db = usePrisma()
+  const gone = toPrune(await db.backup.findMany({ where: { scheduleId } }), r)
+  for (const b of gone) {
+    await useNode(stack.nodeId).backups.remove(b.path)
+    await db.backup.delete({ where: { id: b.id } })
+    log(`retention: removed ${b.path}\n`)
+  }
+  if (gone.length) {
+    await audit(null, { action: 'backup.prune', actor: { type: 'scheduler', id: scheduleId }, resourceType: 'stack', resourceId: stack.id, detail: { removed: gone.map(b => b.id) } })
+  }
+}
+
+/** Job work for a restore. Files: stop, swap volumes/, start again if it was running. pg: pg_restore into the running db. */
+export function restoreWork(stack: BackupStack, backup: { path: string, kind: string }): JobWork {
+  return async (log) => {
+    const node = useNode(stack.nodeId)
+    if (backup.kind === 'pg') {
+      const pg = await pgTarget(stack)
+      if (!pg) throw new Error('This stack has no database to restore into')
+      log(`pg_restore --clean into ${pg.db} on ${pg.service}\n`)
+      await node.backups.pgRestore(stack.slug, pg.service, pg.user, pg.db, backup.path, log)
+      return 0
+    }
+    const project = composeProject(stack)
+    const wasRunning = (await node.projectContainers()).some(c => c.project === `chr-${stack.slug}` && c.state === 'running')
+    if (wasRunning) {
+      log('$ docker compose stop\n')
+      const r = await node.compose(project, ['stop'], log)
+      if (r.exitCode !== 0) return r.exitCode
+    }
+    log(`restoring ${backup.path}\n`)
+    await node.backups.restoreFiles(stack.slug, backup.path, (await backupSpec(stack)).files.exclude, log)
+    if (!wasRunning) return 0
+    log('$ docker compose start\n')
+    return (await node.compose(project, ['start'], log)).exitCode
+  }
+}
+
+/** A backup of this stack from the :bid param, else 404. */
+export async function loadBackup(event: H3Event, stackId: string) {
+  const bid = getRouterParam(event, 'bid')!
+  const b = z.uuid().safeParse(bid).success ? await usePrisma().backup.findFirst({ where: { id: bid, stackId } }) : null
+  if (!b) throw createError({ statusCode: 404, statusMessage: 'Backup not found', data: { code: 'not_found' } })
+  return b
+}

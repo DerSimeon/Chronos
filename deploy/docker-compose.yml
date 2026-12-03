@@ -25,6 +25,8 @@ services:
       NUXT_OAUTH_DISCORD_CLIENT_SECRET: ${NUXT_OAUTH_DISCORD_CLIENT_SECRET:-}
       # SFTP inside the container; empty = off. Use 0.0.0.0:2022 here and pick the host side below.
       CHRONOS_SFTP_BIND: ${CHRONOS_SFTP_BIND:-}
+      CHRONOS_BUDGET_CPUS: ${CHRONOS_BUDGET_CPUS:-}
+      CHRONOS_BUDGET_MEMORY: ${CHRONOS_BUDGET_MEMORY:-}
     ports:
       - ${CHRONOS_BIND:-127.0.0.1:3000}:3000
       - ${CHRONOS_SFTP_PUBLISH:-127.0.0.1:2022}:2022

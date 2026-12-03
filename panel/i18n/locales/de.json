@@ -120,7 +120,11 @@
   "host": {
     "cores": "{n} Kerne",
     "dataRoot": "Datenverzeichnis",
-    "noTelemetry": "Keine Messwerte"
+    "noTelemetry": "Keine Messwerte",
+    "allocated": "Von laufenden Stacks reserviert",
+    "ofBudget": "vom Budget",
+    "ofHost": "vom Host",
+    "unlimited": "{n} ohne Limits"
   },
   "stacks": {
     "title": "Stacks",
@@ -179,7 +183,10 @@
     "stop": "stop",
     "restart": "neustart",
     "kill": "kill",
-    "command": "Befehl"
+    "command": "Befehl",
+    "backup_files": "Dateien sichern",
+    "backup_pg": "pg_dump",
+    "restore": "Wiederherstellen"
   },
   "run": {
     "running": "läuft",
@@ -244,7 +251,8 @@
     "files": "Dateien",
     "compose": "Compose",
     "schedules": "Zeitpläne",
-    "runs": "Läufe"
+    "runs": "Läufe",
+    "backups": "Backups"
   },
   "logs": {
     "console": "Konsole",
@@ -322,7 +330,12 @@
     "preview": "Nächste Läufe (deine Zeit)",
     "deleteTitle": "{name} löschen?",
     "deleteHint": "Bisherige Läufe bleiben im Verlauf.",
-    "restartAll": "alle neu starten"
+    "restartAll": "alle neu starten",
+    "actionBackupFiles": "Dateien sichern",
+    "actionBackupPg": "Datenbank sichern (pg_dump)",
+    "keepLast": "Behalten",
+    "keepLastHelp": "Ältere Backups dieses Zeitplans werden nach jedem Lauf gelöscht. Angepinnte bleiben.",
+    "keepN": "{n} behalten"
   },
   "users": {
     "title": "Benutzer",
@@ -411,5 +424,39 @@
     "ok": "ok",
     "denied": "abgelehnt",
     "error": "Fehler"
+  },
+  "backup": {
+    "create": {
+      "files": "Dateien sichern",
+      "pg": "Datenbank dumpen"
+    },
+    "none": "Keine Backups",
+    "noneHint": "Jetzt sichern oder unter Zeitpläne einen Backup-Zeitplan anlegen.",
+    "notStarted": "Nicht gestartet",
+    "updateFailed": "Aktualisierung fehlgeschlagen",
+    "restore": "Wiederherstellen",
+    "pin": "Anpinnen (immer behalten)",
+    "unpin": "Lösen",
+    "pinned": "Angepinnt",
+    "download": "Herunterladen",
+    "deleteMenu": "Löschen…",
+    "deleteTitle": "{name} löschen?",
+    "restoreTitle": "{name} wiederherstellen?",
+    "restoreFilesHint": "Der Stack wird gestoppt, volumes/ durch dieses Backup ersetzt und wieder gestartet. Änderungen seit dem Backup gehen verloren.",
+    "restorePgHint": "Die Datenbank wird durch diesen Dump ersetzt (pg_restore --clean). Der Datenbank-Dienst muss laufen.",
+    "status": {
+      "ok": "OK",
+      "running": "Läuft",
+      "failed": "Fehlgeschlagen"
+    }
+  },
+  "resources": {
+    "title": "Ressourcen",
+    "cpus": "CPU-Limit (Kerne)",
+    "memory": "Speicherlimit (MiB)",
+    "unlimited": "Unbegrenzt",
+    "hintPrimary": "Gilt für {service} beim nächsten Starten oder Neu-Deployen.",
+    "hintAll": "Gilt für jeden Dienst beim nächsten Starten oder Neu-Deployen.",
+    "hintJava": "Den Java-Heap (Einstellung Memory) etwa 1 GiB unter dem Limit halten."
   }
 }

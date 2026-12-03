@@ -50,7 +50,7 @@ export default defineEventHandler(async (event) => {
     },
     include: { vars: true, ports: true }
   })
-  await useNode(nodeId).writeCompose(slug, compose)
+  await useNode(nodeId).writeCompose(slug, compose, stackOverride(stack))
   await audit(event, {
     action: 'stack.create', resourceType: 'stack', resourceId: stack.id,
     detail: { slug, template: template?.slug, unsafe: input.unsafe, vars: vars.map(v => v.key), ports: allocations }

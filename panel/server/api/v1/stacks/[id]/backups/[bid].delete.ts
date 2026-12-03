@@ -1,0 +1,10 @@
+export default defineEventHandler(async (event) => {
+  const stack = await loadStack(event, 'backup:delete')
+  const b = await loadBackup(event, stack.id)
+  if (b.status === 'running') throw createError({ statusCode: 409, statusMessage: 'Backup is still running', data: { code: 'busy' } })
+  if (b.pinned) throw createError({ statusCode: 409, statusMessage: 'Backup is pinned; unpin it first', data: { code: 'pinned' } })
+  await useNode(stack.nodeId).backups.remove(b.path)
+  await usePrisma().backup.delete({ where: { id: b.id } })
+  await audit(event, { action: 'backup.delete', resourceType: 'stack', resourceId: stack.id, detail: { backupId: b.id, path: b.path } })
+  setResponseStatus(event, 204)
+})

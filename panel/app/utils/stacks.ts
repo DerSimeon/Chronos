@@ -13,6 +13,8 @@ export interface Stack {
   unsafe: boolean
   templateSlug: string | null
   primaryService: string | null
+  cpuLimit: number | null
+  memoryLimitMb: number | null
   ports?: { key: string, port: number, protocol: string }[]
   createdAt: string
   updatedAt: string

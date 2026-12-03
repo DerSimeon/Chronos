@@ -135,6 +135,7 @@ const tabs = computed<TabsItem[]>(() => [
     : { label: t('tab.variables'), icon: 'i-lucide-braces', slot: 'variables' as const },
   ...(can('server:files:read') ? [{ label: t('tab.files'), icon: 'i-lucide-folder', slot: 'files' as const }] : []),
   { label: t('tab.compose'), icon: 'i-lucide-file-code', slot: 'compose' as const },
+  ...(can('backup:read') ? [{ label: t('tab.backups'), icon: 'i-lucide-archive', slot: 'backups' as const }] : []),
   ...(can('schedule:read') ? [{ label: t('tab.schedules'), icon: 'i-lucide-calendar-clock', slot: 'schedules' as const }] : []),
   { label: t('tab.runs'), icon: 'i-lucide-history', slot: 'runs' as const }
 ])
@@ -386,7 +387,19 @@ const composeLines = computed(() => composeText.value.split('\n').length)
                 </div>
               </template>
             </UTable>
+            <ResourcesPanel
+              v-if="stack"
+              :stack="stack"
+              @saved="(s) => (stack = s)"
+            />
           </div>
+        </template>
+
+        <template #backups>
+          <BackupManager
+            :stack-id="id"
+            @ran="onScheduleRan"
+          />
         </template>
 
         <template #compose>

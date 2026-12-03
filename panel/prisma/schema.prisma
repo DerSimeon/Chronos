@@ -138,12 +138,16 @@ model Stack {
   templateSlug   String?
   /// Service that gets the console / is "the server".
   primaryService String?
+  /// Resource limits (null = unlimited), applied via chronos.override.yml; counted against the node budget.
+  cpuLimit       Float?
+  memoryLimitMb  Int?
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   vars      StackVar[]
   runs      JobRun[]
   ports     PortAllocation[]
   schedules Schedule[]
+  backups   Backup[]
 }
 
 /// Cron-driven action on a stack. Loaded into the in-process scheduler on boot.
@@ -164,8 +168,34 @@ model Schedule {
   nextRunAt DateTime?
   createdAt DateTime  @default(now())
   runs      JobRun[]
+  backups   Backup[]
 
   @@index([stackId])
+}
+
+/// A backup file under CHRONOS_BACKUP_ROOT. Rows go with the stack; the files stay in <root>/<slug>/ even after a purge (deliberately: last resort).
+model Backup {
+  id         String    @id @default(uuid()) @db.Uuid
+  stackId    String    @db.Uuid
+  stack      Stack     @relation(fields: [stackId], references: [id], onDelete: Cascade)
+  /// Set when a schedule made it; retention only prunes its own schedule's backups.
+  scheduleId String?   @db.Uuid
+  schedule   Schedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  jobRunId   String?   @db.Uuid
+  /// files | pg
+  kind       String
+  /// Relative to the backup root: <slug>/<id>.tar.gz | .dump
+  path       String
+  /// Float: exact to 2^53 bytes and serialises as a plain JSON number.
+  sizeBytes  Float     @default(0)
+  sha256     String?
+  pinned     Boolean   @default(false)
+  /// running | ok | failed
+  status     String    @default("running")
+  createdAt  DateTime  @default(now())
+
+  @@index([stackId, createdAt])
+  @@index([scheduleId])
 }
 
 /// Host ports handed out to template port variables. Unique per node and protocol.

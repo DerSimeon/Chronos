@@ -2,11 +2,11 @@ import type { H3Event } from 'h3'
 import { Cron } from 'croner'
 import * as z from 'zod'
 
-export const SCHEDULE_ACTIONS = ['restart', 'command', 'redeploy'] as const
+export const SCHEDULE_ACTIONS = ['restart', 'command', 'redeploy', 'backup_files', 'backup_pg'] as const
 type ScheduleAction = typeof SCHEDULE_ACTIONS[number]
 
 /** Saving a schedule must not grant more than its author has: each action needs the scope doing it by hand needs. */
-export const ACTION_SCOPE: Record<ScheduleAction, Scope> = { restart: 'server:power', command: 'server:console', redeploy: 'stack:deploy' }
+export const ACTION_SCOPE: Record<ScheduleAction, Scope> = { restart: 'server:power', command: 'server:console', redeploy: 'stack:deploy', backup_files: 'backup:create', backup_pg: 'backup:create' }
 
 export const scheduleBody = z.object({
   name: z.string().trim().min(1).max(80),
@@ -16,7 +16,9 @@ export const scheduleBody = z.object({
   params: z.object({
     service: z.string().min(1).max(100).optional(),
     // Typed into the console, same rule as POST .../console.
-    command: z.string().min(1).max(1000).regex(/^[^\p{Cc}]+$/u, 'Single line, no control characters').optional()
+    command: z.string().min(1).max(1000).regex(/^[^\p{Cc}]+$/u, 'Single line, no control characters').optional(),
+    /** Backup actions: prune this schedule's older backups after each run. */
+    retention: retentionSchema.optional()
   }).default({}),
   enabled: z.boolean().default(true)
 }).superRefine((s, ctx) => {
@@ -85,19 +87,35 @@ export async function fireSchedule(id: string, trigger: 'schedule' | 'manual', a
     stackId: s.stackId, action: s.action, trigger, scheduleId: s.id,
     actor: actor ?? { type: 'scheduler', id: s.id, name: s.name },
     onBusy: trigger === 'schedule' ? 'skip' : 'throw'
-  }, await scheduleWork(s.stack, s.action as ScheduleAction, params))
+  }, await scheduleWork(s.stack, s.action as ScheduleAction, params, s.id))
   if (trigger === 'schedule') {
     await audit(null, { action: 'schedule.fire', actor: { type: 'scheduler', id: s.id, name: s.name }, resourceType: 'stack', resourceId: s.stackId, detail: { scheduleId: s.id, runId: job.id, status: job.status } })
   }
   return job
 }
 
-type Stack = Parameters<typeof deployWork>[0] & { id: string, primaryService: string | null }
+type Stack = Parameters<typeof deployWork>[0] & { id: string, primaryService: string | null, templateSlug: string | null }
 
-async function scheduleWork(stack: Stack, action: ScheduleAction, params: ScheduleBody['params']): Promise<JobWork> {
+async function scheduleWork(stack: Stack, action: ScheduleAction, params: ScheduleBody['params'], scheduleId: string): Promise<JobWork> {
   const node = useNode(stack.nodeId)
   const service = params.service ?? stack.primaryService ?? undefined
-  if (action === 'redeploy') return deployWork(stack, 'redeploy')
+  if (action === 'redeploy') {
+    // A refused deploy (over budget) still shows up as a failed run, not just a server log line.
+    return deployWork(stack, 'redeploy').catch((e: Error) => async (log: (s: string) => void) => {
+      log(`${e.message}\n`)
+      return 1
+    })
+  }
+  if (action === 'backup_files' || action === 'backup_pg') {
+    const kind = action === 'backup_files' ? 'files' : 'pg'
+    if (!(await supportsKind(stack, kind))) {
+      return async (log) => {
+        log('This stack has no database to dump.\n')
+        return 1
+      }
+    }
+    return backupWork(stack, kind, { scheduleId, retention: params.retention })
+  }
   if (action === 'restart') {
     return async (log) => {
       const args = ['restart', ...(params.service ? [params.service] : [])]

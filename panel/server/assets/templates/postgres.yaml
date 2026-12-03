@@ -32,6 +32,11 @@ variables:
     label: Host port
     type: port
     default: 5432
+backup:
+  files:
+    # A copied live data dir is not a backup: the database goes through pg_dump.
+    exclude: [pg]
+  pg: { service: db, userVar: POSTGRES_USER, dbVar: POSTGRES_DB }
 compose: |
   services:
     db:

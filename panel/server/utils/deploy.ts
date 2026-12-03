@@ -5,15 +5,16 @@ export const DEPLOY_STEPS: Record<string, string[][]> = {
   redeploy: [['pull'], ['up', '--detach', '--remove-orphans', '--force-recreate']]
 }
 
-type DeployStack = Parameters<typeof composeProject>[0] & { compose: string, nodeId: string }
+type DeployStack = Parameters<typeof composeProject>[0] & Parameters<typeof assertBudget>[0]
 
 /** Prepares the stack on disk and returns the job work for a compose action (up | down | pull | redeploy). */
 export async function deployWork(stack: DeployStack, action: string): Promise<JobWork> {
   const steps = DEPLOY_STEPS[action]!
   const project = composeProject(stack)
   const node = useNode(stack.nodeId)
+  if (action === 'up' || action === 'redeploy') await assertBudget(stack)
   // The file on disk could be stale or missing (e.g. restored DB); always deploy what the DB says.
-  await node.writeCompose(stack.slug, stack.compose)
+  await node.writeCompose(stack.slug, stack.compose, stackOverride(stack))
   if (action === 'up' || action === 'redeploy') {
     const cfg = await node.composeConfig(project, stack.compose)
     if (cfg.ok) await node.ensureBindDirs(stack.slug, bindSources(cfg.config))

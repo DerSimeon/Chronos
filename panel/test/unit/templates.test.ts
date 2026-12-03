@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { templateSchema } from '../../server/utils/templates'
 import { lintRawCompose } from '../../server/utils/compose-lint'
 import { composeVarRefs, parseTemplate, resolveTemplateValues, type Template } from '../../server/utils/templates'
 import { toSample } from '../../server/node/local/containers'
@@ -88,5 +89,22 @@ describe('toSample', () => {
       networks: { eth0: { rx_bytes: 10, tx_bytes: 20 }, eth1: { rx_bytes: 1, tx_bytes: 2 } }
     })
     expect(s).toEqual({ at: 't', cpuPercent: 40, memoryBytes: 400, memoryLimitBytes: 1000, netRxBytes: 11, netTxBytes: 22 })
+  })
+})
+
+describe('backup.files.exclude', () => {
+  const spec = (exclude: string[]) => templateSchema.safeParse({ slug: 'x', name: 'x', kind: 'service', version: 1, variables: [], compose: 'services: {}', backup: { files: { exclude } } }).success
+  it.each([
+    [['pg'], true],
+    [['data/cache', 'logs'], true],
+    [['..'], false],
+    [['data/../..'], false],
+    [['.'], false],
+    [['/etc'], false],
+    [['a\b'], false],
+    [['a//b'], false]
+  ])('%j -> %s', (exclude, ok) => expect(spec(exclude)).toBe(ok))
+  it('defaults to an empty backup section', () => {
+    expect(templateSchema.parse({ slug: 'x', name: 'x', kind: 'service', version: 1, variables: [], compose: '' }).backup).toEqual({ files: { exclude: [], before: [], after: [] } })
   })
 })

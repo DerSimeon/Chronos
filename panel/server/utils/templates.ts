@@ -35,6 +35,19 @@ export const templateSchema = z.object({
   variables: z.array(variableSchema),
   /** Shortcuts in the file manager, relative to the stack's volumes/ dir. */
   configFiles: z.array(z.object({ path: z.string(), label: z.string() })).default([]),
+  backup: z.object({
+    files: z.object({
+      /** Paths under volumes/ left out of file backups (and kept as they are on restore), e.g. a database's data dir. */
+      exclude: z.array(z.string().regex(/^[\w.-]+(\/[\w.-]+)*$/).refine(p => !p.split('/').some(seg => /^\.+$/.test(seg)), 'No . or .. segments')).default([]),
+      /** Console commands on the primary service before/after the archive (save-off / save-all flush / save-on). */
+      before: z.array(z.string()).default([]),
+      after: z.array(z.string()).default([]),
+      /** Log line (regex) that says the `before` commands are done; waits up to 60 s. */
+      waitFor: z.string().optional()
+    }).prefault({}),
+    /** pg_dump/pg_restore target: the service and the variables holding user and database. */
+    pg: z.object({ service: z.string(), userVar: z.string(), dbVar: z.string() }).optional()
+  }).prefault({}),
   compose: z.string()
 })
 

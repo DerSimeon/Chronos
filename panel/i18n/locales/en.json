@@ -120,7 +120,11 @@
   "host": {
     "cores": "{n} cores",
     "dataRoot": "data root",
-    "noTelemetry": "No telemetry"
+    "noTelemetry": "No telemetry",
+    "allocated": "Allocated by running stacks",
+    "ofBudget": "of budget",
+    "ofHost": "of host",
+    "unlimited": "{n} without limits"
   },
   "stacks": {
     "title": "Stacks",
@@ -179,7 +183,10 @@
     "stop": "stop",
     "restart": "restart",
     "kill": "kill",
-    "command": "command"
+    "command": "command",
+    "backup_files": "Backup files",
+    "backup_pg": "pg_dump",
+    "restore": "Restore"
   },
   "run": {
     "running": "running",
@@ -244,7 +251,8 @@
     "files": "Files",
     "compose": "Compose",
     "schedules": "Schedules",
-    "runs": "Runs"
+    "runs": "Runs",
+    "backups": "Backups"
   },
   "logs": {
     "console": "Console",
@@ -322,7 +330,12 @@
     "preview": "Next runs (your time)",
     "deleteTitle": "Delete {name}?",
     "deleteHint": "Its past runs stay in the history.",
-    "restartAll": "restart all"
+    "restartAll": "restart all",
+    "actionBackupFiles": "Back up files",
+    "actionBackupPg": "Back up database (pg_dump)",
+    "keepLast": "Keep last",
+    "keepLastHelp": "Older backups from this schedule are deleted after each run. Pinned ones stay.",
+    "keepN": "keep {n}"
   },
   "users": {
     "title": "Users",
@@ -411,5 +424,39 @@
     "ok": "ok",
     "denied": "denied",
     "error": "error"
+  },
+  "backup": {
+    "create": {
+      "files": "Back up files",
+      "pg": "Dump database"
+    },
+    "none": "No backups",
+    "noneHint": "Back up now, or add a backup schedule under Schedules.",
+    "notStarted": "Not started",
+    "updateFailed": "Update failed",
+    "restore": "Restore",
+    "pin": "Pin (keep forever)",
+    "unpin": "Unpin",
+    "pinned": "Pinned",
+    "download": "Download",
+    "deleteMenu": "Delete…",
+    "deleteTitle": "Delete {name}?",
+    "restoreTitle": "Restore {name}?",
+    "restoreFilesHint": "The stack is stopped, its volumes/ replaced with this backup, then started again. Changes since the backup are lost.",
+    "restorePgHint": "The database is replaced with this dump (pg_restore --clean). The database service must be running.",
+    "status": {
+      "ok": "OK",
+      "running": "Running",
+      "failed": "Failed"
+    }
+  },
+  "resources": {
+    "title": "Resources",
+    "cpus": "CPU limit (cores)",
+    "memory": "Memory limit (MiB)",
+    "unlimited": "Unlimited",
+    "hintPrimary": "Applies to {service} on the next Up or Redeploy.",
+    "hintAll": "Applies to every service on the next Up or Redeploy.",
+    "hintJava": "Keep the Java heap (Memory setting) about 1 GiB below the limit."
   }
 }

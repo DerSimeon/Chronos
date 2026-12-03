@@ -12,12 +12,12 @@ export interface NodeDriver {
   stackDir(slug: string): string
   /** `docker compose config --format json` on unsaved YAML (stdin). Nothing is written. */
   composeConfig(project: ComposeProject, yaml: string): Promise<{ ok: true, config: unknown } | { ok: false, error: string }>
-  /** Writes DATA_ROOT/stacks/<slug>/compose.yml. */
-  writeCompose(slug: string, yaml: string): Promise<void>
+  /** Writes DATA_ROOT/stacks/<slug>/compose.yml and the panel's chronos.override.yml (resource limits). */
+  writeCompose(slug: string, yaml: string, override: string): Promise<void>
   /** Runs `docker compose <args>` for the project; output streams to onOutput. */
   compose(project: ComposeProject, args: string[], onOutput?: (chunk: string) => void): Promise<{ exitCode: number, output: string }>
   /** Follows service logs line by line until the returned stop() is called or the process exits. */
-  composeLogs(project: ComposeProject, service: string, opts: { tail: number, follow: boolean }, onLine: (line: string) => void, onEnd: () => void): () => void
+  composeLogs(project: ComposeProject, service: string, opts: { tail: number, follow: boolean, since?: Date }, onLine: (line: string) => void, onEnd: () => void): () => void
   /** Creates missing bind-mount source dirs (inside the stack dir) as the panel user before `up`. */
   ensureBindDirs(slug: string, sources: string[]): Promise<void>
   /** Deletes DATA_ROOT/stacks/<slug> (purge), including files owned by container uids. */
@@ -30,6 +30,19 @@ export interface NodeDriver {
   sendInput(slug: string, service: string, text: string): Promise<void>
   /** Streams resource samples for a service until stop() is called. */
   streamStats(slug: string, service: string, onSample: (s: ContainerStats) => void, onEnd: () => void): () => void
+  /** Backup files under CHRONOS_BACKUP_ROOT (default DATA_ROOT/backups); `rel` is <slug>/<file>. */
+  backups: {
+    /** tar.gz of volumes/ without `exclude` (relative paths). */
+    files(slug: string, rel: string, exclude: string[], log: (s: string) => void): Promise<BackupResult>
+    /** Swaps volumes/ for the archive's content; `keep` paths are carried over from the current data. */
+    restoreFiles(slug: string, rel: string, keep: string[], log: (s: string) => void): Promise<void>
+    /** `pg_dump -Fc` inside the running service. */
+    pgDump(slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void): Promise<BackupResult>
+    /** `pg_restore --clean --if-exists` inside the running service, dump on stdin. */
+    pgRestore(slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void): Promise<void>
+    read(rel: string): Promise<{ size: number, stream: NodeJS.ReadableStream }>
+    remove(rel: string): Promise<void>
+  }
   /** File manager, rooted at the stack's volumes/ dir. Paths are relative; escapes throw PathDenied. */
   files: {
     list(slug: string, rel: string): Promise<FileEntry[]>
@@ -43,6 +56,11 @@ export interface NodeDriver {
     /** Random-access handle for SFTP. Writes land on close (temp file + rename). */
     open(slug: string, rel: string, mode: 'r' | 'w', maxBytes: number): Promise<FileHandle>
   }
+}
+
+export interface BackupResult {
+  sizeBytes: number
+  sha256: string
 }
 
 export interface FileHandle {

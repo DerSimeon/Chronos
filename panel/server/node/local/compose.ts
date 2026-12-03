@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ComposeProject } from '../driver'
@@ -30,6 +31,13 @@ function composeEnv(vars: Record<string, string>) {
 function baseArgs(slug: string, file: string) {
   return ['compose', '-p', `chr-${slug}`, '--project-directory', stackDir(slug), '-f', file]
 }
+
+/** compose.yml plus the panel's resource override when it exists. */
+function stackArgs(slug: string) {
+  const override = path.join(stackDir(slug), OVERRIDE)
+  return [...baseArgs(slug, path.join(stackDir(slug), 'compose.yml')), ...(existsSync(override) ? ['-f', override] : [])]
+}
+const OVERRIDE = 'chronos.override.yml'
 
 function run(args: string[], env: Record<string, string>, opts: { stdin?: string, onOutput?: (s: string) => void, timeoutMs?: number } = {}) {
   return new Promise<{ exitCode: number, output: string, stdout: string }>((resolve) => {
@@ -67,18 +75,20 @@ export async function composeConfig(p: ComposeProject, yaml: string) {
   }
 }
 
-export async function writeCompose(slug: string, yaml: string) {
+export async function writeCompose(slug: string, yaml: string, override: string) {
   await mkdir(stackDir(slug), { recursive: true })
   await writeFile(path.join(stackDir(slug), 'compose.yml'), yaml, 'utf8')
+  await writeFile(path.join(stackDir(slug), OVERRIDE), override, 'utf8')
 }
 
 export function compose(p: ComposeProject, args: string[], onOutput?: (s: string) => void) {
-  return run([...baseArgs(p.slug, path.join(stackDir(p.slug), 'compose.yml')), ...args], composeEnv(p.vars), { onOutput })
+  return run([...stackArgs(p.slug), ...args], composeEnv(p.vars), { onOutput })
 }
 
-export function composeLogs(p: ComposeProject, service: string, opts: { tail: number, follow: boolean }, onLine: (l: string) => void, onEnd: () => void) {
-  const args = [...baseArgs(p.slug, path.join(stackDir(p.slug), 'compose.yml')), 'logs', '--no-color', '--no-log-prefix', '--timestamps', '--tail', String(opts.tail)]
+export function composeLogs(p: ComposeProject, service: string, opts: { tail: number, follow: boolean, since?: Date }, onLine: (l: string) => void, onEnd: () => void) {
+  const args = [...stackArgs(p.slug), 'logs', '--no-color', '--no-log-prefix', '--timestamps', '--tail', String(opts.tail)]
   if (opts.follow) args.push('--follow')
+  if (opts.since) args.push('--since', opts.since.toISOString())
   const child = spawn('docker', [...args, service], { env: composeEnv(p.vars), windowsHide: true })
   let rest = ''
   const onData = (b: Buffer) => {

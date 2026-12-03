@@ -20,7 +20,7 @@ export default defineEventHandler(async (event) => {
   if (input.compose !== undefined || (stack.unsafe && !unsafe)) await validateCompose(composeProject(stack), compose, unsafe)
 
   const updated = await usePrisma().stack.update({ where: { id: stack.id }, data: { name: input.name, compose, unsafe }, include: { vars: true } })
-  if (input.compose !== undefined) await useNode(stack.nodeId).writeCompose(stack.slug, compose)
+  if (input.compose !== undefined) await useNode(stack.nodeId).writeCompose(stack.slug, compose, stackOverride({ ...stack, compose }))
   await audit(event, {
     action: 'stack.update', resourceType: 'stack', resourceId: stack.id,
     detail: { name: input.name, composeChanged: input.compose !== undefined, unsafe: input.unsafe }

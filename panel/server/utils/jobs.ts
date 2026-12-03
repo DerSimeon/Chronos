@@ -4,7 +4,8 @@ const OUTPUT_LIMIT = 64 * 1024
 // ponytail: in-process lock, one panel process; move to a DB advisory lock if the panel ever runs replicated.
 const busy = new Set<string>()
 
-export type JobWork = (log: (s: string) => void) => Promise<number>
+/** Returns the exit code. runId is the JobRun's id (for rows that point back to their run). */
+export type JobWork = (log: (s: string) => void, runId: string) => Promise<number>
 export interface JobOptions {
   stackId: string
   action: string
@@ -48,7 +49,7 @@ export async function runJob(o: JobOptions, work: JobWork) {
   void (async () => {
     let exitCode = 1
     try {
-      exitCode = await work(log)
+      exitCode = await work(log, job.id)
     } catch (e) {
       log(`\n${(e as Error).message}\n`)
     } finally {

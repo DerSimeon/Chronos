@@ -4,7 +4,7 @@ export default defineEventHandler(async (event) => {
   const purge = getQuery(event).purge === 'true'
   const node = useNode(stack.nodeId)
   // compose needs the file; it may be missing if the stack directory was lost.
-  await node.writeCompose(stack.slug, stack.compose)
+  await node.writeCompose(stack.slug, stack.compose, stackOverride(stack))
   const down = await node.compose(composeProject(stack), ['down', '--remove-orphans', ...(purge ? ['--volumes'] : [])])
   if (down.exitCode !== 0) {
     throw createError({ statusCode: 502, statusMessage: 'docker compose down failed', data: { code: 'compose_failed', output: down.output } })

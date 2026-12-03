@@ -2,7 +2,7 @@ import type Docker from 'dockerode'
 import type { Duplex } from 'node:stream'
 import type { ContainerInfo, ContainerStats, PublishedPort } from '../driver'
 
-async function findContainer(docker: Docker, slug: string, service: string) {
+export async function findContainer(docker: Docker, slug: string, service: string) {
   const [info] = await docker.listContainers({
     all: true,
     filters: { label: [`com.docker.compose.project=chr-${slug}`, `com.docker.compose.service=${service}`] }

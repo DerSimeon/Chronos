@@ -3,6 +3,7 @@ import type { NodeDriver } from '../driver'
 import { listProjectContainers, publishedPorts, sendInput, streamStats } from './containers'
 import { listDir, makeDir, move, openFile, readFile, remove, statPath, writeFile } from './files'
 import { hostStats } from './host'
+import { backupFiles, pgDump, pgRestore, readBackup, removeBackup, restoreFiles } from './backups'
 import { checkStorage, compose, composeConfig, composeLogs, ensureBindDirs, removeStackDir, stackDir, writeCompose } from './compose'
 
 const HELPER_IMAGE = 'alpine:3.22'
@@ -32,6 +33,14 @@ export function createLocalDriver(): NodeDriver {
     publishedPorts: () => publishedPorts(docker),
     sendInput: (slug, service, text) => sendInput(docker, slug, service, text),
     streamStats: (slug, service, onSample, onEnd) => streamStats(docker, slug, service, onSample, onEnd),
+    backups: {
+      files: backupFiles,
+      restoreFiles: (slug, rel, keep, log) => restoreFiles(slug, rel, keep, log, dir => rmAsRoot(docker, dir)),
+      pgDump: (slug, service, user, db, rel, log) => pgDump(docker, slug, service, user, db, rel, log),
+      pgRestore: (slug, service, user, db, rel, log) => pgRestore(docker, slug, service, user, db, rel, log),
+      read: readBackup,
+      remove: removeBackup
+    },
     files: { list: listDir, read: readFile, write: writeFile, mkdir: makeDir, move, remove, stat: statPath, open: openFile }
   }
 }

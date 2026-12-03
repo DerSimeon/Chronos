@@ -49,6 +49,12 @@ configFiles:
   - { path: data/ops.json, label: Operators }
   - { path: data/whitelist.json, label: Whitelist }
   - { path: data/config/paper-global.yml, label: Paper global config }
+backup:
+  files:
+    # Flush the world to disk and pause autosave while the archive is written.
+    before: [save-off, save-all flush]
+    waitFor: Saved the game
+    after: [save-on]
 compose: |
   services:
     server:
