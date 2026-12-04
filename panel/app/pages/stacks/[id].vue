@@ -79,6 +79,18 @@ async function serviceAction(service: string, action: 'start' | 'stop' | 'restar
   }
 }
 
+async function killStack() {
+  const names = { service: t('stack.allServices'), action: t('action.kill') }
+  try {
+    await $fetch(`/api/v1/stacks/${id}/kill`, { method: 'POST' })
+    toast.add({ title: t('stack.serviceDone', names), color: 'success' })
+  } catch (e) {
+    toast.add({ title: t('stack.serviceFailed', names), description: errorMessage(e), color: 'error' })
+  } finally {
+    await refreshPs()
+  }
+}
+
 const logsFor = ref<string | null>(null)
 
 // Compose editor
@@ -176,6 +188,7 @@ const moreActions = computed(() => [
         { label: t('action.redeploy'), icon: 'i-lucide-rotate-cw', onSelect: () => stackAction('redeploy') }
       ]]
     : []),
+  ...(can('server:power') ? [[{ label: t('stack.killAll'), icon: 'i-lucide-zap-off', disabled: !running.value, onSelect: killStack }]] : []),
   ...(can('stack:delete') ? [[{ label: t('stack.deleteMenu'), icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => (deleteOpen.value = true) }]] : [])
 ])
 const composeLines = computed(() => composeText.value.split('\n').length)
@@ -212,7 +225,7 @@ const composeLines = computed(() => composeText.value.split('\n').length)
           </p>
         </div>
         <div
-          v-if="can('stack:deploy') || can('stack:delete')"
+          v-if="can('stack:deploy') || can('stack:delete') || can('server:power')"
           role="group"
           :aria-label="t('stack.power')"
           class="flex items-center gap-1.5"

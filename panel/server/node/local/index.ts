@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises'
 import Docker from 'dockerode'
 import type { NodeDriver } from '../driver'
-import { listProjectContainers, publishedPorts, sendInput, streamStats } from './containers'
+import { containerUsage, listProjectContainers, publishedPorts, sendInput, streamStats } from './containers'
 import { listDir, makeDir, move, openFile, readFile, remove, statPath, writeFile } from './files'
 import { hostStats } from './host'
 import { abs as backupAbs, backupFiles, pgDump, pgRestore, readBackup, removeBackup, restoreFiles } from './backups'
@@ -36,6 +36,7 @@ export function createLocalDriver(): NodeDriver {
     publishedPorts: () => publishedPorts(docker),
     sendInput: (slug, service, text) => sendInput(docker, slug, service, text),
     streamStats: (slug, service, onSample, onEnd) => streamStats(docker, slug, service, onSample, onEnd),
+    containerUsage: () => containerUsage(docker),
     backups: {
       files: backupFiles,
       restoreFiles: (slug, rel, keep, log) => restoreFiles(slug, rel, keep, log, dir => rmAsRoot(docker, dir)),

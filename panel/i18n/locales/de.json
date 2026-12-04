@@ -146,6 +146,10 @@
     "open": "Öffnen",
     "stacksHeading": "Stacks",
     "spark": "{label} der letzten Minuten",
+    "card": {
+      "cpu": "CPU",
+      "mem": "Speicher"
+    },
     "needAttention": "{n} brauchen Aufmerksamkeit"
   },
   "host": {
@@ -251,6 +255,8 @@
     "startFailed": "{action} konnte nicht gestartet werden",
     "serviceDone": "{service}: {action} erledigt",
     "serviceFailed": "{service}: {action} fehlgeschlagen",
+    "killAll": "Alle Dienste hart beenden",
+    "allServices": "Alle Dienste",
     "composeSaved": "Compose gespeichert",
     "varsSaved": "Variablen gespeichert",
     "deleted": "{name} gelöscht",
@@ -436,6 +442,9 @@
     "colExpires": "Läuft ab",
     "revoked": "{name} widerrufen",
     "revokeFailed": "Token konnte nicht widerrufen werden",
+    "renew": "90 Tage verlängern",
+    "renewed": "{name} um 90 Tage verlängert",
+    "renewFailed": "Token konnte nicht verlängert werden",
     "createFailed": "Token konnte nicht erstellt werden",
     "copied": "Kopiert",
     "all": "alle ({n})",

@@ -1,6 +1,6 @@
 import type Docker from 'dockerode'
 import type { Duplex } from 'node:stream'
-import type { ContainerInfo, ContainerStats, PublishedPort } from '../driver'
+import type { ContainerInfo, ContainerStats, ContainerUsage, PublishedPort } from '../driver'
 
 export async function findContainer(docker: Docker, slug: string, service: string) {
   const [info] = await docker.listContainers({
@@ -30,6 +30,28 @@ export async function listProjectContainers(docker: Docker): Promise<ContainerIn
     image: c.Image,
     ports: (c.Ports ?? []).filter(p => p.PublicPort).map(p => ({ host: p.IP ?? '', published: p.PublicPort, target: p.PrivatePort, protocol: p.Type }))
   }))
+}
+
+/** Raw CPU counters and memory of every running compose container (one-shot stats, in parallel). */
+export async function containerUsage(docker: Docker): Promise<ContainerUsage[]> {
+  const cs = await docker.listContainers({ filters: { label: ['com.docker.compose.project'] } })
+  const out = await Promise.all(cs.map(async (c) => {
+    try {
+      const s = await docker.getContainer(c.Id).stats({ 'stream': false, 'one-shot': true }) as unknown as RawStats
+      const cache = s.memory_stats.stats?.inactive_file ?? s.memory_stats.stats?.cache ?? 0
+      return {
+        project: c.Labels['com.docker.compose.project']!,
+        id: c.Id,
+        cpuTotal: s.cpu_stats.cpu_usage.total_usage,
+        systemTotal: s.cpu_stats.system_cpu_usage ?? 0,
+        cpus: s.cpu_stats.online_cpus ?? 1,
+        memoryBytes: Math.max(0, (s.memory_stats.usage ?? 0) - cache)
+      }
+    } catch {
+      return null // stopped between list and stats
+    }
+  }))
+  return out.filter(x => x !== null)
 }
 
 /** Writes one line to the service's stdin through a short attach. stdin stays open (StdinOnce=false). */

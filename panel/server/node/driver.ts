@@ -30,6 +30,8 @@ export interface NodeDriver {
   sendInput(slug: string, service: string, text: string): Promise<void>
   /** Streams resource samples for a service until stop() is called. */
   streamStats(slug: string, service: string, onSample: (s: ContainerStats) => void, onEnd: () => void): () => void
+  /** CPU counters and memory of all running compose containers, for the per-stack history. */
+  containerUsage(): Promise<ContainerUsage[]>
   /** Backup files under CHRONOS_BACKUP_ROOT (default DATA_ROOT/backups); `rel` is <slug>/<file>. */
   backups: {
     /** tar.gz of volumes/ without `exclude` (relative paths). */
@@ -123,6 +125,16 @@ export interface ContainerStats {
   memoryLimitBytes: number
   netRxBytes: number
   netTxBytes: number
+}
+
+/** One-shot sample; CPU is a cumulative counter, the percentage comes from two samples (stackUsageTick). */
+export interface ContainerUsage {
+  project: string
+  id: string
+  cpuTotal: number
+  systemTotal: number
+  cpus: number
+  memoryBytes: number
 }
 
 export interface ComposeProject {

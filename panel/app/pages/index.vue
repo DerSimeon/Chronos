@@ -38,6 +38,26 @@ const filter = ref<FleetFilter>(FLEET_FILTERS.includes(route.query.filter as Fle
 const filters = computed(() => FLEET_FILTERS.map(f => ({ f, label: t(`filter.${f}`), count: rows.value.filter(r => matchesFilter(r.lamp, f)).length })))
 const cards = computed(() => rows.value.filter(r => matchesFilter(r.lamp, filter.value)))
 const lampLabel = (l: Lamp) => t(`lamp.${l}`)
+
+// Per-stack CPU/memory history, sampled by the server every 15 s (last 10 minutes).
+const { data: usage, refresh: refreshUsage } = await useFetch<Record<string, { cpu: number[], mem: number[] }>>('/api/v1/usage', {
+  default: () => ({}), immediate: can('stack:read')
+})
+onMounted(() => {
+  if (!can('stack:read')) return
+  const timer = setInterval(() => void refreshUsage(), 15_000)
+  onBeforeUnmount(() => clearInterval(timer))
+})
+/** CPU scaled to one core (or more when busier); memory to the stack's limit, else 125 % of its peak. */
+function cardUsage(c: { stack: Stack, lamp: Lamp }) {
+  const u = usage.value[c.stack.id]
+  if (!u || c.lamp === 'off') return null
+  const memMax = c.stack.memoryLimitMb ? c.stack.memoryLimitMb * 1024 * 1024 : Math.max(1, ...u.mem) * 1.25
+  return {
+    cpu: { values: u.cpu, max: Math.max(100, ...u.cpu), now: `${(u.cpu.at(-1) ?? 0).toFixed(0)}%` },
+    mem: { values: u.mem, max: memMax, now: shortBytes(u.mem.at(-1) ?? 0) }
+  }
+}
 </script>
 
 <template>
@@ -206,6 +226,28 @@ const lampLabel = (l: Lamp) => t(`lamp.${l}`)
             </span>
             <span class="text-xs text-muted">
               {{ c.stack.templateSlug ?? t('stacks.raw') }} · {{ t('stacks.services', { n: c.containers.length }) }}<template v-if="stackPorts(c.containers).length"> · <span class="font-mono">{{ stackPorts(c.containers).join(' ') }}</span></template>
+            </span>
+            <span
+              v-if="cardUsage(c)"
+              class="grid grid-cols-2 gap-3"
+            >
+              <span
+                v-for="m in (['cpu', 'mem'] as const)"
+                :key="m"
+                class="flex flex-col"
+              >
+                <span class="flex justify-between text-[11px] text-muted">
+                  <span>{{ t(`overview.card.${m}`) }}</span>
+                  <span class="font-mono text-toned">{{ cardUsage(c)![m].now }}</span>
+                </span>
+                <SparkLine
+                  :values="cardUsage(c)![m].values"
+                  :max="cardUsage(c)![m].max"
+                  :color="m === 'cpu' ? '#7CC4FA' : '#B79CFF'"
+                  :label="t('overview.spark', { label: `${c.stack.name} ${t(`overview.card.${m}`)}` })"
+                  class="h-6!"
+                />
+              </span>
             </span>
           </NuxtLink>
           <div

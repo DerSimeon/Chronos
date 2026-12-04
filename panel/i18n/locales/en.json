@@ -146,6 +146,10 @@
     "open": "Open",
     "stacksHeading": "Stacks",
     "spark": "{label} over the last few minutes",
+    "card": {
+      "cpu": "CPU",
+      "mem": "Memory"
+    },
     "needAttention": "{n} need attention"
   },
   "host": {
@@ -251,6 +255,8 @@
     "startFailed": "{action} failed to start",
     "serviceDone": "{service}: {action} done",
     "serviceFailed": "{service}: {action} failed",
+    "killAll": "Kill all services",
+    "allServices": "All services",
     "composeSaved": "Compose saved",
     "varsSaved": "Variables saved",
     "deleted": "Deleted {name}",
@@ -436,6 +442,9 @@
     "colExpires": "Expires",
     "revoked": "Revoked {name}",
     "revokeFailed": "Could not revoke token",
+    "renew": "Renew 90d",
+    "renewed": "{name} renewed for 90 days",
+    "renewFailed": "Could not renew token",
     "createFailed": "Could not create token",
     "copied": "Copied",
     "all": "all ({n})",

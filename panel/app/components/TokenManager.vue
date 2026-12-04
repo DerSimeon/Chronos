@@ -65,6 +65,16 @@ async function revoke(tk: Token) {
   }
 }
 
+async function renew(tk: Token) {
+  try {
+    await $fetch(`/api/v1/tokens/${tk.id}/renew`, { method: 'POST' })
+    toast.add({ title: t('tokens.renewed', { name: tk.name }), color: 'success' })
+    await refresh()
+  } catch (e) {
+    toast.add({ title: t('tokens.renewFailed'), description: errorMessage(e), color: 'error' })
+  }
+}
+
 async function copy() {
   await navigator.clipboard.writeText(created.value!)
   toast.add({ title: t('tokens.copied'), color: 'success' })
@@ -137,6 +147,14 @@ const allScopes = (tk: Token) => props.allowedScopes.length > 0 && props.allowed
       </template>
       <template #actions-cell="{ row }">
         <div class="flex justify-end">
+          <UButton
+            v-if="!row.original.revokedAt && row.original.expiresAt"
+            :label="t('tokens.renew')"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            @click="renew(row.original)"
+          />
           <UButton
             v-if="!row.original.revokedAt"
             :label="t('tokens.revoke')"

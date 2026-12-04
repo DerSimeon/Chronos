@@ -103,6 +103,7 @@ A token's effective scopes = token scopes ∩ owner role (service accounts: the 
 | `/users`, `/users/:id` | GET POST PATCH DELETE | admin:users |
 | `/service-accounts[/:id]` | GET POST PATCH DELETE | admin:tokens |
 | `/tokens` (own), `/service-accounts/:id/tokens` | GET POST, DELETE `/:id` (revoke) | session / admin:tokens |
+| `/tokens/:id/renew` | POST: expiry = now + 90 days, same token value. Session only (a token can't extend itself); 409 if revoked or never expiring | session (own) / admin:tokens |
 | `/templates[/:slug]` | GET (built-ins from `server/assets/templates/*.yaml`; custom templates later) | template:read |
 | `/stacks` POST `{template, values}` | Creates from a template: values validated against the spec (422 with per-field issues), ports allocated, secrets generated if empty | stack:create (+ stack:secrets if the template has secrets) |
 | `/stacks/:id/values` | PUT (template stacks: form values; empty secret = keep; ports re-allocated) | stack:edit |
@@ -117,7 +118,9 @@ A token's effective scopes = token scopes ∩ owner role (service accounts: the 
 | `/stacks/:id/ps` | GET (services, state, ports, health) | stack:read |
 | `/node/stats` | GET (host CPU %, cores, memory, data-root disk; read from /proc, so the whole machine even inside the container) | node:read |
 | `/status` | GET (containers of every visible stack, keyed by stack id; one Docker call, drives the strip board and system bar) | stack:read |
+| `/usage` | GET `{[stackId]: {cpu: number[], mem: number[]}}`: CPU % (100 = one core) and memory bytes, sampled by the panel every 15 s, last 10 minutes, in memory (restart = empty) | stack:read |
 | `/stacks/:id/services/:svc/{start,stop,restart,kill}` | POST | server:power |
+| `/stacks/:id/kill` | POST: `compose kill` for every service (synchronous) | server:power |
 | `/stacks/:id/services/:svc/logs` | GET, SSE (`?tail=&follow=`) | stack:read |
 | `/stacks/:id/services/:svc/console` | POST `{command}` (output via logs SSE) | server:console |
 | `/stacks/:id/services/:svc/stats` | GET, SSE (CPU %, memory, net, ~1/s) | stack:read |
@@ -182,13 +185,13 @@ The ready-to-paste CLAUDE.md is the repo-root `CLAUDE.md`.
 
 Left out of M8 on purpose. Each needs schema/API work before the UI:
 
-- ~~**Secret sharing**~~ ✅: a stack's secret vars can be shared with other stacks (`SecretShare`). `${secret:<stack>/<VAR>}` in a listed secret file (`SecretFile`) is filled in on Up / Start / Restart into a tmpfs volume (`chronos_secrets`) and bind-mounted over the original via `chronos.secrets.yml` (read-only, or a writable copy whose changes are lost on the next start). Disk, SFTP and backups keep the placeholder. The panel refills the tmpfs on boot and starts containers that failed on the missing mount (exit 128). "Insert secret" in the file editor. Not in compose files (own secret vars already work there as `${VAR}`); no rendered compose preview.
+- ~~**Secret sharing**~~ ✅: a stack's secret vars can be shared with other stacks (`SecretShare`). `${secret:<stack>/<VAR>}` in a listed secret file (`SecretFile`) is filled in on Up / Start / Restart into a tmpfs volume (`chronos_secrets`) and bind-mounted over the original via `chronos.secrets.yml` (read-only, or a writable copy whose changes are lost on the next start). Disk, SFTP and backups keep the placeholder. The panel refills the tmpfs on boot and starts containers that failed on the missing mount (exit 126–128; Docker reports 127 and creates an empty directory, which the refill replaces). "Insert secret" in the file editor. Not in compose files (own secret vars already work there as `${VAR}`); no rendered compose preview.
 - ~~**More resource controls**~~ ✅: `Stack.resourceOptions` (OOM kill toggle, swap, memory reservation, `cpu_shares`, json-file log rotation, `JVM_OPTS` on the primary, restart policy, stop signal and grace period) goes into `chronos.override.yml`. CPU quota is the existing CPU limit (compose refuses both); the JVM heap stays the template's Memory setting.
 - **Editable roles**: the Roles tab is a read-only view of `ROLE_SCOPES`; custom roles need a `Role` table and a scope editor.
 - **Invite links + per-user stack access**: one-time invite URLs, and restricting a user (not just a token) to chosen stacks.
-- **Stack-level Kill**: Kill exists per service only.
-- **Per-stack CPU/memory sparklines** on overview cards: needs a stats history per stack (today only host-wide, kept in the browser).
-- **Token "Renew 90d"**: extend a token's expiry in place instead of creating a new one.
+- ~~**Stack-level Kill**~~ ✅: `POST /stacks/:id/kill` (server:power), in the header's More menu.
+- ~~**Per-stack CPU/memory sparklines**~~ ✅: a Nitro plugin samples running stack containers every 15 s (one-shot stats; CPU from counter deltas), keeps 10 minutes in memory; `GET /usage`; two sparklines per running card.
+- ~~**Token "Renew 90d"**~~ ✅: `POST /tokens/:id/renew`, button on tokens that expire.
 
 ## 7. Risks and open questions
 
