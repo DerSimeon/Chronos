@@ -1,7 +1,7 @@
 import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto'
 import * as z from 'zod'
 import type { H3Event } from 'h3'
-import { SCOPES, type Scope } from '../../shared/utils/scopes'
+import { AGENT_ELEVATED, SCOPES, type Scope } from '../../shared/utils/scopes'
 import { hashToken } from './tokens'
 
 /**
@@ -13,8 +13,6 @@ export const ACCESS_TTL_S = 3600
 export const CODE_TTL_MS = 60_000
 export const GRANT_DAYS = [1, 7, 30, 90] as const
 
-/** Admin-level for agents: never advertised or pre-ticked, granted only when the user ticks them and confirms. */
-export const AGENT_ELEVATED: readonly Scope[] = ['stack:unsafe', 'stack:secrets', 'admin:users', 'admin:tokens', 'admin:audit', 'admin:offsite']
 /** Advertised in scopes_supported (what clients ask for by default). */
 export const AGENT_SCOPES: readonly Scope[] = SCOPES.filter(s => !AGENT_ELEVATED.includes(s))
 /** True when a consent picks elevated scopes without the explicit confirmation. */

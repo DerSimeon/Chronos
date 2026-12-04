@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { createHash, randomBytes } from 'node:crypto'
 import { adminApi, open, watchConsole } from './helpers'
 
 /** Access features: custom roles, invite links with stack access, token renew. */
@@ -101,4 +102,36 @@ test('Renew 90d extends an expiring token', async ({ page }) => {
   const list = await (await page.request.get('/api/v1/tokens')).json() as { id: string, expiresAt: string }[]
   expect(new Date(list.find(x => x.id === id)!.expiresAt).getTime()).toBeGreaterThan(Date.now() + 85 * 86_400_000)
   await page.request.delete(`/api/v1/tokens/${id}`)
+})
+
+test('connected agent: signed in through OAuth, listed, disconnected', async ({ page, baseURL }) => {
+  const errors = watchConsole(page)
+  const name = `e2e-agent-${tag}`
+  const reg = await (await page.request.post('/oauth/register', { data: { client_name: name, redirect_uris: ['http://127.0.0.1:9/cb'] } })).json() as { client_id: string }
+  const verifier = randomBytes(40).toString('base64url')
+  const req = {
+    response_type: 'code', client_id: reg.client_id, redirect_uri: 'http://127.0.0.1:9/cb', resource: `${baseURL}/mcp`,
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256'
+  }
+  const dec = await page.request.post('/api/v1/oauth/authorize', { data: { request: req, approve: true, scopes: ['stack:read', 'admin:audit'], confirmElevated: true, days: 7 } })
+  expect(dec.status(), await dec.text()).toBe(200)
+  const code = new URL((await dec.json() as { redirect: string }).redirect).searchParams.get('code')!
+  const tok = await (await page.request.post('/oauth/token', {
+    form: { grant_type: 'authorization_code', code, redirect_uri: req.redirect_uri, client_id: reg.client_id, code_verifier: verifier, resource: req.resource }
+  })).json() as { access_token: string }
+  const mcp = () => page.request.post('/mcp', {
+    headers: { authorization: `Bearer ${tok.access_token}`, accept: 'application/json, text/event-stream' },
+    data: { jsonrpc: '2.0', id: 1, method: 'tools/list' }
+  })
+  expect((await mcp()).status()).toBe(200)
+
+  await open(page, '/tokens')
+  const row = page.getByRole('row', { name: new RegExp(name) })
+  await expect(row.getByText('admin:audit')).toBeVisible()
+  await expect(page.getByRole('row', { name: new RegExp(name) })).toHaveCount(1) // not in the API token list too
+  await row.getByRole('button', { name: 'Disconnect' }).click()
+  await expect(page.getByText(`${name} disconnected`).first()).toBeVisible()
+  await expect(row).toBeHidden()
+  expect((await mcp()).status()).toBe(401)
+  expect(errors).toEqual([])
 })

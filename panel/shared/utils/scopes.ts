@@ -10,6 +10,9 @@ export const SCOPES = [
 
 export type Scope = (typeof SCOPES)[number]
 
+/** Admin-level for agents: never advertised or pre-ticked, granted only when the user ticks them and confirms. */
+export const AGENT_ELEVATED: readonly Scope[] = ['stack:unsafe', 'stack:secrets', 'admin:users', 'admin:tokens', 'admin:audit', 'admin:offsite']
+
 /** Built-in roles: seeded by the roles migration, can't be deleted. admin can't be edited either. */
 export const BUILTIN_ROLES = ['admin', 'operator', 'viewer'] as const
 export type BuiltinRole = (typeof BUILTIN_ROLES)[number]

@@ -1,5 +1,3 @@
-import { AGENT_ELEVATED } from '../../../utils/oauth'
-
 /** Consent page data: who is asking, which scopes and stacks the signed-in user can hand out. Browser session only. */
 export default defineEventHandler(async (event) => {
   const p = await requireSessionUser(event)

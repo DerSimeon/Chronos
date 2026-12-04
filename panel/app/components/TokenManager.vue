@@ -11,10 +11,7 @@ interface Token {
   lastUsedAt: string | null
   revokedAt: string | null
   createdAt: string
-  /** oauth = an agent signed in through the browser; its expiry is grantExpiresAt (expiresAt is the hourly access token) */
   kind: string
-  clientHost: string | null
-  grantExpiresAt: string | null
 }
 
 /** List + create + revoke tokens at `endpoint` (GET list, POST create). Revoke is always /api/v1/tokens/:id. */
@@ -25,7 +22,9 @@ defineExpose({ openCreate: () => (createOpen.value = true) })
 
 const toast = useToast()
 const { t } = useI18n()
-const { data: tokens, refresh } = await useFetch<Token[]>(() => props.endpoint, { default: () => [] })
+const { data: all, refresh } = await useFetch<Token[]>(() => props.endpoint, { default: () => [] })
+// Agent sign-ins (kind oauth) have their own section, AgentGrants.
+const tokens = computed(() => all.value.filter(tk => tk.kind !== 'oauth'))
 
 const columns = computed<TableColumn<Token>[]>(() => [
   { accessorKey: 'name', header: t('common.name') },
@@ -84,11 +83,7 @@ async function copy() {
   toast.add({ title: t('tokens.copied'), color: 'success' })
 }
 
-const ends = (tk: Token) => tk.kind === 'oauth' ? tk.grantExpiresAt : tk.expiresAt
-function isExpired(tk: Token) {
-  const at = ends(tk)
-  return !!at && new Date(at) < new Date()
-}
+const isExpired = (tk: Token) => !!tk.expiresAt && new Date(tk.expiresAt) < new Date()
 
 /** Allowed scopes grouped by resource ("server:files:read" -> "server"), for the checkbox grid. */
 const scopeGroups = computed(() => {
@@ -110,10 +105,6 @@ const allScopes = (tk: Token) => props.allowedScopes.length > 0 && props.allowed
     >
       <template #name-cell="{ row }">
         <span class="font-mono text-highlighted">{{ row.original.name }}</span>
-        <span
-          v-if="row.original.kind === 'oauth'"
-          class="ms-2 text-xs text-muted"
-        >{{ t('tokens.agent') }} · <span class="font-mono">{{ row.original.clientHost }}</span></span>
       </template>
       <template #prefix-cell="{ row }">
         <span class="font-mono text-xs text-muted">{{ row.original.prefix }}…</span>
@@ -144,7 +135,7 @@ const allScopes = (tk: Token) => props.allowedScopes.length > 0 && props.allowed
         >{{ row.original.lastUsedAt ? timeAgo(row.original.lastUsedAt) : t('common.never') }}</span>
       </template>
       <template #expiresAt-cell="{ row }">
-        <span class="font-mono text-xs text-muted">{{ ends(row.original) ? formatDate(ends(row.original)).slice(0, 10) : t('common.never') }}</span>
+        <span class="font-mono text-xs text-muted">{{ row.original.expiresAt ? formatDate(row.original.expiresAt).slice(0, 10) : t('common.never') }}</span>
       </template>
       <template #status-cell="{ row }">
         <span class="flex items-center gap-2">
@@ -158,7 +149,7 @@ const allScopes = (tk: Token) => props.allowedScopes.length > 0 && props.allowed
       <template #actions-cell="{ row }">
         <div class="flex justify-end">
           <UButton
-            v-if="!row.original.revokedAt && row.original.expiresAt && row.original.kind !== 'oauth'"
+            v-if="!row.original.revokedAt && row.original.expiresAt"
             :label="t('tokens.renew')"
             color="neutral"
             variant="ghost"

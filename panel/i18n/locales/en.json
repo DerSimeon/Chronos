@@ -467,8 +467,7 @@
     "createdTitle": "Token created",
     "createdHint": "Copy it now. It will not be shown again.",
     "copy": "Copy token",
-    "done": "Done",
-    "agent": "agent"
+    "done": "Done"
   },
   "sa": {
     "title": "Service accounts",
@@ -715,5 +714,16 @@
     "elevatedHelp": "Not ticked by default. Only for agents you trust like an admin.",
     "elevatedWarn": "This agent gets admin-level rights: {list}. Allow anyway?",
     "confirmElevated": "Allow admin access"
+  },
+  "agents": {
+    "title": "Connected agents",
+    "intro": "AI agents (Claude Code, other MCP clients) you signed in through the browser. They act as you, with the permissions you picked. Connect one with:",
+    "colAgent": "Agent",
+    "colUntil": "Signed in until",
+    "since": "since {date}",
+    "disconnect": "Disconnect",
+    "disconnected": "{name} disconnected",
+    "disconnectFailed": "Could not disconnect",
+    "none": "No agents connected"
   }
 }

@@ -467,8 +467,7 @@
     "createdTitle": "Token erstellt",
     "createdHint": "Jetzt kopieren. Es wird nicht noch einmal angezeigt.",
     "copy": "Token kopieren",
-    "done": "Fertig",
-    "agent": "Agent"
+    "done": "Fertig"
   },
   "sa": {
     "title": "Dienstkonten",
@@ -715,5 +714,16 @@
     "elevatedHelp": "Standardmäßig aus. Nur für Agents, denen du wie einem Admin vertraust.",
     "elevatedWarn": "Dieser Agent bekommt Admin-Rechte: {list}. Trotzdem erlauben?",
     "confirmElevated": "Admin-Zugriff erlauben"
+  },
+  "agents": {
+    "title": "Verbundene Agents",
+    "intro": "KI-Agents (Claude Code, andere MCP-Clients), die du über den Browser angemeldet hast. Sie handeln als du, mit den Rechten, die du gewählt hast. Verbinden mit:",
+    "colAgent": "Agent",
+    "colUntil": "Angemeldet bis",
+    "since": "seit {date}",
+    "disconnect": "Trennen",
+    "disconnected": "{name} getrennt",
+    "disconnectFailed": "Trennen fehlgeschlagen",
+    "none": "Keine Agents verbunden"
   }
 }

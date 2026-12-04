@@ -204,7 +204,7 @@ Left out of M8 on purpose. Each needs schema/API work before the UI:
 - ~~**Per-stack CPU/memory sparklines**~~ ✅: a Nitro plugin samples running stack containers every 15 s (one-shot stats; CPU from counter deltas), keeps 10 minutes in memory; `GET /usage`; two sparklines per running card.
 - ~~**Token "Renew 90d"**~~ ✅: `POST /tokens/:id/renew`, button on tokens that expire.
 
-### MCP server for agents (steps 1–3 built: sign-in, read and change tools)
+### MCP server for agents (built)
 
 Goal: AI agents (Claude Code, Claude Desktop, other MCP clients) operate Chronos through the same scopes, stack limits and audit trail as people. The user signs the agent in through the browser; the agent never sees a password or a long-lived manual token.
 
@@ -240,9 +240,10 @@ Resources: stack compose (secrets masked) and the template list. No tool returns
 - Tools: `list_stacks`, `stack_status`, `service_logs`, `list_files`, `read_file`, `list_backups`, `list_schedules`. Tokens page labels agent rows and hides Renew for them.
 - Step 3 tools: `power` (start/stop/restart/kill a service; kill without service = whole stack), `deploy` (up/pull/redeploy/down), `console_command` (sends one line, returns the log lines after it), `write_file` (text, 1 MiB), `create_backup`, `restore_backup`, `run_schedule`, `job_status`. Jobs wait up to 45 s (MCP clients time out at 60 s), then return the run id for `job_status`. `destructiveHint` on everything that can stop, overwrite or roll back; `create_backup` is additive. Log output loses terminal escapes.
 - Audit: entries written by a REST handler called from `/mcp` carry `detail.via = 'mcp'` and the agent's IP (passed with the per-process key, so not spoofable from outside).
+- Step 4: "Connected agents" section on the Tokens page (`AgentGrants.vue`): active sign-ins with client, return host, scopes (admin-level in amber), stacks, last used, signed-in-until, Disconnect (= revoke), and the connect command for this panel. The API token list no longer shows agent rows.
 - Connect: `claude mcp add --transport http chronos <panel>/mcp`, then `/mcp` in Claude Code to sign in.
 
-**Build.** `@modelcontextprotocol/sdk` (reason: protocol + Streamable HTTP transport; the OAuth endpoints are our own, small). Steps: OAuth tables + endpoints + consent page, then `/mcp` with read-only tools, then mutating tools (all built), then the Connected agents UI. Tests: PKCE/redirect/resource validation table, refresh rotation and reuse detection, scope and stack capping, a tool denied without its scope, e2e sign-in with the MCP Inspector.
+**Build.** `@modelcontextprotocol/sdk` (reason: protocol + Streamable HTTP transport; the OAuth endpoints are our own, small). Steps: OAuth tables + endpoints + consent page, then `/mcp` with read-only tools, then mutating tools, then the Connected agents UI (all built). Open: Client ID Metadata Documents. Tests: PKCE/redirect/resource validation table, refresh rotation and reuse detection, scope and stack capping, a tool denied without its scope, e2e sign-in with the MCP Inspector.
 
 ## 7. Risks and open questions
 

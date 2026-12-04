@@ -29,6 +29,7 @@ const manager = useTemplateRef('manager')
         endpoint="/api/v1/tokens"
         :allowed-scopes="allowed"
       />
+      <AgentGrants class="mt-6" />
     </template>
   </UDashboardPanel>
 </template>
