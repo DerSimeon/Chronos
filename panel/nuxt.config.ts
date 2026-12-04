@@ -8,6 +8,8 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-06-30',
   // node-server, run by Bun: the bun preset buffers every request body in memory and drops the client IP.
   nitro: { preset: 'node-server' },
+  // Build logs in .rolldown for the Rolldown tab of Nuxt DevTools.
+  vite: { build: { rolldownOptions: { devtools: {} } } },
   eslint: {
     config: { stylistic: { commaDangle: 'never', braceStyle: '1tbs' } }
   },
