@@ -30,6 +30,11 @@ describe('§2.1 socket containment (deploy/docker-compose.yml)', () => {
     expect(p.security_opt).toContain('no-new-privileges')
     expect(p.environment!.SP_ALLOWBINDMOUNTFROM).toContain('CHRONOS_DATA_ROOT')
   })
+  it('secret files stay in RAM', () => {
+    const v = (parse(readFileSync(path.resolve(__dirname, '../../../deploy/docker-compose.yml'), 'utf8')) as { volumes: Record<string, { driver_opts?: { type?: string } }> }).volumes
+    expect(v.secrets!.driver_opts!.type).toBe('tmpfs')
+    expect(deploy.services['socket-proxy']!.environment!.SP_ALLOWBINDMOUNTFROM).toContain('chronos_secrets')
+  })
 })
 
 describe('§2.2 proxy allowlist', () => {

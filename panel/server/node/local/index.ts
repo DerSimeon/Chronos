@@ -6,6 +6,7 @@ import { listDir, makeDir, move, openFile, readFile, remove, statPath, writeFile
 import { hostStats } from './host'
 import { abs as backupAbs, backupFiles, pgDump, pgRestore, readBackup, removeBackup, restoreFiles } from './backups'
 import { offsiteForget, offsiteInit, offsitePull, offsitePush } from './offsite'
+import { clearSecretFiles, secretsConfigured, secretsHostDir, writeSecretFiles } from './secrets'
 import { checkStorage, compose, composeConfig, composeLogs, ensureBindDirs, removeStackDir, stackDir, writeCompose } from './compose'
 
 const HELPER_IMAGE = 'alpine:3.22'
@@ -45,6 +46,7 @@ export function createLocalDriver(): NodeDriver {
       remove: removeBackup
     },
     offsite: { init: offsiteInit, push: offsitePush, pull: offsitePull, forget: offsiteForget },
+    secrets: { configured: secretsConfigured, hostDir: secretsHostDir, write: writeSecretFiles, clear: clearSecretFiles },
     files: { list: listDir, read: readFile, write: writeFile, mkdir: makeDir, move, remove, stat: statPath, open: openFile }
   }
 }

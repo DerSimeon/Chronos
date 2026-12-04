@@ -53,6 +53,16 @@ export interface NodeDriver {
     pull(repo: ResticRepo, snapshot: string, rel: string, log: (s: string) => void): Promise<BackupResult>
     forget(repo: ResticRepo, snapshots: string[], log: (s: string) => void): Promise<void>
   }
+  /** Rendered secret files in RAM (tmpfs), bind-mounted over the originals via chronos.secrets.yml. */
+  secrets: {
+    /** false when CHRONOS_SECRETS_DIR / CHRONOS_SECRETS_HOST_DIR are not set. */
+    configured(): boolean
+    /** Host path of the stack's rendered files: the bind source in the override. */
+    hostDir(slug: string): string
+    /** Writes the files (rewritten in place), drops stale ones, writes the override. */
+    write(slug: string, files: { name: string, content: string, writable: boolean }[], override: string): Promise<void>
+    clear(slug: string): Promise<void>
+  }
   /** File manager, rooted at the stack's volumes/ dir. Paths are relative; escapes throw PathDenied. */
   files: {
     list(slug: string, rel: string): Promise<FileEntry[]>

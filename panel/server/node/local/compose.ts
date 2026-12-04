@@ -32,12 +32,14 @@ function baseArgs(slug: string, file: string) {
   return ['compose', '-p', `chr-${slug}`, '--project-directory', stackDir(slug), '-f', file]
 }
 
-/** compose.yml plus the panel's resource override when it exists. */
+/** compose.yml plus the panel's overrides (resources, secret file mounts) when they exist. */
 function stackArgs(slug: string) {
-  const override = path.join(stackDir(slug), OVERRIDE)
-  return [...baseArgs(slug, path.join(stackDir(slug), 'compose.yml')), ...(existsSync(override) ? ['-f', override] : [])]
+  const extra = [OVERRIDE, SECRETS_OVERRIDE].map(f => path.join(stackDir(slug), f)).filter(f => existsSync(f))
+  return [...baseArgs(slug, path.join(stackDir(slug), 'compose.yml')), ...extra.flatMap(f => ['-f', f])]
 }
 const OVERRIDE = 'chronos.override.yml'
+/** Written by secrets.ts only, so a resources/compose save never drops the secret mounts. */
+export const SECRETS_OVERRIDE = 'chronos.secrets.yml'
 
 function run(args: string[], env: Record<string, string>, opts: { stdin?: string, onOutput?: (s: string) => void, timeoutMs?: number } = {}) {
   return new Promise<{ exitCode: number, output: string, stdout: string }>((resolve) => {

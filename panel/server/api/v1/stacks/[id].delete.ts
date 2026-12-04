@@ -9,6 +9,7 @@ export default defineEventHandler(async (event) => {
   if (down.exitCode !== 0) {
     throw createError({ statusCode: 502, statusMessage: 'docker compose down failed', data: { code: 'compose_failed', output: down.output } })
   }
+  await node.secrets.clear(stack.slug)
   if (purge) await node.removeStackDir(stack.slug)
   await usePrisma().stack.delete({ where: { id: stack.id } })
   await audit(event, { action: 'stack.delete', resourceType: 'stack', resourceId: stack.id, detail: { slug: stack.slug, purge } })

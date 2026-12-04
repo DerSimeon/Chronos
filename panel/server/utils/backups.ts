@@ -11,7 +11,7 @@ export const retentionSchema = z.object({
   keepDays: z.number().min(0.01).max(3650).optional()
 })
 
-type BackupStack = Parameters<typeof composeProject>[0] & { id: string, nodeId: string, templateSlug: string | null, primaryService: string | null }
+type BackupStack = Parameters<typeof composeProject>[0] & { id: string, nodeId: string, compose: string, templateSlug: string | null, primaryService: string | null }
 
 const EMPTY_SPEC = { files: { exclude: [] as string[], before: [] as string[], after: [] as string[], waitFor: undefined as string | undefined }, pg: undefined }
 
@@ -157,6 +157,7 @@ export function restoreWork(stack: BackupStack, backup: { path: string, kind: st
     log(`restoring ${backup.path}\n`)
     await node.backups.restoreFiles(stack.slug, backup.path, (await backupSpec(stack)).files.exclude, log)
     if (!wasRunning) return 0
+    await renderSecretFiles(stack, log) // the restored files may reference other secrets
     log('$ docker compose start\n')
     return (await node.compose(project, ['start'], log)).exitCode
   }

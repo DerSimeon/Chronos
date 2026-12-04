@@ -48,6 +48,31 @@ async function edit(path: string) {
     toast.add({ title: t('files.cannotOpen', { path }), description: errorMessage(e), color: 'error' })
   }
 }
+// Insert secret: ${secret:stack/KEY} refs this stack may use (own secret vars + shared with it).
+const secrets = ref<StackSecrets | null>(null)
+watch(editing, async (e) => {
+  if (e && !secrets.value) secrets.value = await $fetch<StackSecrets>(`/api/v1/stacks/${props.stackId}/secrets`).catch(() => null)
+})
+const editor = useTemplateRef<{ textareaRef?: HTMLTextAreaElement }>('editor')
+function insertAtCursor(text: string) {
+  const f = editing.value!
+  const el = editor.value?.textareaRef
+  const at = el ? el.selectionStart : f.text.length
+  const end = el ? el.selectionEnd : at
+  f.text = f.text.slice(0, at) + text + f.text.slice(end)
+  void nextTick(() => {
+    el?.focus()
+    el?.setSelectionRange(at + text.length, at + text.length)
+  })
+}
+const secretItems = computed(() => {
+  const s = secrets.value
+  if (!s) return []
+  const refs = [...s.own.map(o => secretRef(s.slug, o.key)), ...s.shared.map(x => secretRef(x.slug, x.key))]
+  return refs.map(r => ({ label: r, class: 'font-mono', onSelect: () => insertAtCursor(r) }))
+})
+const notListed = computed(() => !!editing.value && editing.value.text.includes('${secret:') && !!secrets.value && !secrets.value.files.some(f => f.path === editing.value!.path))
+
 async function save() {
   const f = editing.value!
   const ok = await call(() => $fetch(`${base}/content`, { method: 'PUT', query: { path: f.path }, body: f.text, headers: { 'content-type': 'application/octet-stream' } }), t('files.saved', { path: f.path }))
@@ -246,6 +271,7 @@ const columns = computed<TableColumn<Entry>[]>(() => [
       <template #body>
         <UTextarea
           v-if="editing"
+          ref="editor"
           v-model="editing.text"
           :rows="28"
           class="w-full font-mono text-xs"
@@ -254,8 +280,20 @@ const columns = computed<TableColumn<Entry>[]>(() => [
         />
       </template>
       <template #footer>
-        <div class="flex w-full items-center justify-between">
-          <span class="text-xs text-muted">{{ t('files.restartHint') }}</span>
+        <div class="flex w-full flex-wrap items-center gap-3">
+          <span class="me-auto text-xs text-muted">{{ notListed ? t('secrets.notListed') : t('files.restartHint') }}</span>
+          <UDropdownMenu
+            v-if="canWrite"
+            :items="secretItems.length ? secretItems : [{ label: t('secrets.noneAvailable'), disabled: true }]"
+          >
+            <UButton
+              :label="t('secrets.insert')"
+              icon="i-lucide-key-round"
+              trailing-icon="i-lucide-chevron-down"
+              color="neutral"
+              variant="outline"
+            />
+          </UDropdownMenu>
           <UButton
             v-if="canWrite"
             :label="t('common.save')"

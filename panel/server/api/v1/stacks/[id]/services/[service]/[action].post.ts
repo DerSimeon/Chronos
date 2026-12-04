@@ -6,6 +6,7 @@ export default defineEventHandler(async (event) => {
   if (!ACTIONS.has(action)) throw createError({ statusCode: 404, statusMessage: `Unknown action ${action}`, data: { code: 'not_found' } })
   const stack = await loadStack(event, 'server:power')
   const service = getServiceParam(event)
+  if (action === 'start' || action === 'restart') await renderSecretFiles(stack)
   const r = await useNode(stack.nodeId).compose(composeProject(stack), [action, service])
   await audit(event, {
     action: `service.${action}`, result: r.exitCode === 0 ? 'ok' : 'error', resourceType: 'stack', resourceId: stack.id,

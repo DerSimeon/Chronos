@@ -12,6 +12,7 @@ export default defineEventHandler(async (event) => {
     db.stackVar.deleteMany({ where: { stackId: stack.id } }),
     db.stackVar.createMany({ data: vars.map(v => ({ ...v, stackId: stack.id })) })
   ])
+  await pruneSecretShares(stack.id, vars)
   await audit(event, { action: 'stack.vars.update', resourceType: 'stack', resourceId: stack.id, detail: { keys: vars.map(v => v.key) } })
   return vars.map(toVarDto)
 })

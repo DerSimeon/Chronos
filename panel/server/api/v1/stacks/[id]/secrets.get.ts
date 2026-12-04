@@ -1,0 +1,17 @@
+/** Secret sharing overview: names only, never values. */
+export default defineEventHandler(async (event) => {
+  const stack = await loadStack(event, 'stack:read')
+  const db = usePrisma()
+  const [shares, incoming, files] = await Promise.all([
+    db.secretShare.findMany({ where: { ownerStackId: stack.id }, include: { target: { select: { id: true, slug: true, name: true } } } }),
+    db.secretShare.findMany({ where: { targetStackId: stack.id }, include: { owner: { select: { slug: true, name: true } } }, orderBy: [{ owner: { slug: 'asc' } }, { key: 'asc' }] }),
+    db.secretFile.findMany({ where: { stackId: stack.id }, orderBy: { path: 'asc' } })
+  ])
+  return {
+    slug: stack.slug,
+    configured: useNode(stack.nodeId).secrets.configured(),
+    own: stack.vars.filter(v => v.secret).map(v => ({ key: v.key, sharedWith: shares.filter(s => s.key === v.key).map(s => s.target) })),
+    shared: incoming.map(s => ({ slug: s.owner.slug, name: s.owner.name, key: s.key })),
+    files: files.map(f => ({ path: f.path, writable: f.writable }))
+  }
+})

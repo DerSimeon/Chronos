@@ -29,12 +29,16 @@ services:
       CHRONOS_SFTP_BIND: ${CHRONOS_SFTP_BIND:-}
       CHRONOS_BUDGET_CPUS: ${CHRONOS_BUDGET_CPUS:-}
       CHRONOS_BUDGET_MEMORY: ${CHRONOS_BUDGET_MEMORY:-}
+      # Secret files: rendered into the tmpfs volume below; game containers bind them from its host path.
+      CHRONOS_SECRETS_DIR: /run/chronos/secrets
+      CHRONOS_SECRETS_HOST_DIR: ${CHRONOS_SECRETS_HOST_DIR:-/var/lib/docker/volumes/chronos_secrets/_data}
     ports:
       - ${CHRONOS_BIND:-127.0.0.1:3000}:3000
       - ${CHRONOS_SFTP_PUBLISH:-127.0.0.1:2022}:2022
     volumes:
       # Same path inside and outside: compose resolves bind paths here, Docker on the host.
       - ${CHRONOS_DATA_ROOT:-/srv/chronos/data}:${CHRONOS_DATA_ROOT:-/srv/chronos/data}
+      - secrets:/run/chronos/secrets
     networks: [default, docker-proxy]
 
   postgres:
@@ -64,7 +68,8 @@ services:
     environment:
       SP_ALLOWFROM: ${PROXY_ALLOWFROM:-chronos}
       # Docker refuses bind mounts outside the data root, even if the panel's linter missed one.
-      SP_ALLOWBINDMOUNTFROM: ${CHRONOS_DATA_ROOT:-/srv/chronos/data}
+      # Plus the secrets tmpfs: rendered secret files are bound from there.
+      SP_ALLOWBINDMOUNTFROM: ${CHRONOS_DATA_ROOT:-/srv/chronos/data},${CHRONOS_SECRETS_HOST_DIR:-/var/lib/docker/volumes/chronos_secrets/_data}
     command:
       - -listenip=0.0.0.0
       - -loglevel=INFO
@@ -82,3 +87,8 @@ networks:
 
 volumes:
   pgdata:
+  # RAM only: secret values never reach a disk. Owned by the panel user (bun, uid 1000).
+  # Empty after a reboot or panel restart; the panel refills it on boot (server/plugins/secrets.ts).
+  secrets:
+    name: chronos_secrets
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=16m,uid=1000,gid=1000,mode=0700" }

@@ -469,6 +469,11 @@ const composeLines = computed(() => composeText.value.split('\n').length)
               @saved="(s) => (stack = s)"
             />
 
+            <SecretSharingPanel
+              v-if="stack"
+              :stack="stack"
+            />
+
             <DeckPanel :title="t('stack.composeSection')">
               <div class="flex flex-col gap-3">
                 <div

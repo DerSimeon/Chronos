@@ -5,6 +5,31 @@ export interface StackVar {
   secret: boolean
 }
 
+/** Mirrors resourceOptionsSchema (server/utils/backup-rules.ts). Omitted = default. */
+export interface ResourceOptions {
+  memoryReservationMb?: number
+  swapMb?: number
+  oomKillDisable?: boolean
+  cpuShares?: number
+  restart?: 'no' | 'always' | 'on-failure' | 'unless-stopped'
+  stopSignal?: string
+  stopGraceSeconds?: number
+  logMaxSizeMb?: number
+  logMaxFiles?: number
+  jvmOpts?: string
+}
+
+/** GET /stacks/:id/secrets: names only. */
+export interface StackSecrets {
+  slug: string
+  configured: boolean
+  own: { key: string, sharedWith: { id: string, slug: string, name: string }[] }[]
+  shared: { slug: string, name: string, key: string }[]
+  files: { path: string, writable: boolean }[]
+}
+
+export const secretRef = (slug: string, key: string) => `\${secret:${slug}/${key}}`
+
 export interface Stack {
   id: string
   slug: string
@@ -15,6 +40,7 @@ export interface Stack {
   primaryService: string | null
   cpuLimit: number | null
   memoryLimitMb: number | null
+  resourceOptions: ResourceOptions
   ports?: { key: string, port: number, protocol: string }[]
   createdAt: string
   updatedAt: string

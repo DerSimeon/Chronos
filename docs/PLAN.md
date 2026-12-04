@@ -109,6 +109,9 @@ A token's effective scopes = token scopes ∩ owner role (service accounts: the 
 | `/stacks` | GET / POST (from template+vars or raw compose) | stack:read / stack:create |
 | `/stacks/:id` | GET / PATCH (name, compose, vars) / DELETE (`?purge=data`) | stack:read / stack:edit / stack:delete |
 | `/stacks/:id/vars` | GET (secrets masked) / PUT | stack:read / stack:edit (+stack:secrets for secret keys) |
+| `/stacks/:id/secrets` | GET `{slug, configured, own: [{key, sharedWith}], shared: [{slug, name, key}], files: [{path, writable}]}` (names only) | stack:read |
+| `/stacks/:id/secrets/shares` | PUT `{key, stackIds}` (which stacks may use this stack's secret var `key`) | stack:secrets |
+| `/stacks/:id/secrets/files` | PUT `{files: [{path, writable}]}` (files under volumes/ rendered on start) | stack:secrets |
 | `/stacks/:id/eject` | POST: detaches from the template. Compose keeps its `${VAR}` references and values become plain stack variables (secrets stay sealed rather than being written into compose text) | stack:edit |
 | `/stacks/:id/{up,down,pull,redeploy}` | POST | stack:deploy |
 | `/stacks/:id/ps` | GET (services, state, ports, health) | stack:read |
@@ -125,7 +128,7 @@ A token's effective scopes = token scopes ∩ owner role (service accounts: the 
 | `/stacks/:id/schedules[/:sid]` | GET / POST PATCH DELETE | schedule:read / schedule:write |
 | `/stacks/:id/schedules/:sid/run` | POST (202 JobRun, 409 if busy) | schedule:run |
 | `/stacks/:id/runs`, `/runs/:id` | GET (job history; a run's output) | stack:read |
-| `/stacks/:id/resources` | PUT `{cpus, memoryMb}` (null = unlimited) | stack:edit |
+| `/stacks/:id/resources` | PUT `{cpus, memoryMb, options?}` (null = unlimited; options = memoryReservationMb, swapMb, oomKillDisable, cpuShares, restart, stopSignal, stopGraceSeconds, logMaxSizeMb, logMaxFiles, jvmOpts; omitted = keep) | stack:edit |
 | `/stacks/:id/backups` | GET (`{items, kinds, offsite}`; `offsite` = a repository is set up) / POST (`{kind, offsite?}`, 202 JobRun) | backup:read / backup:create |
 | `/stacks/:id/backups/:bid` | GET download / DELETE / PATCH pin | backup:read / backup:delete |
 | `/stacks/:id/backups/:bid/restore` | POST (202 JobRun; pulls the off-site copy first when the local file is gone) | backup:restore |
@@ -179,8 +182,8 @@ The ready-to-paste CLAUDE.md is the repo-root `CLAUDE.md`.
 
 Left out of M8 on purpose. Each needs schema/API work before the UI:
 
-- **Secret sharing**: reusable secrets across stacks, `${secret:name}` insertion in the compose editor, and a rendered preview of the final compose.
-- **More resource controls**: OOM kill toggle, swap, memory reservation, `cpu_shares`, CPU quota, log rotation, JVM heap/flags fields, restart policy, stop signal and grace period. Today only `cpuLimit` / `memoryLimitMb` exist (`stackOverride`).
+- ~~**Secret sharing**~~ ✅: a stack's secret vars can be shared with other stacks (`SecretShare`). `${secret:<stack>/<VAR>}` in a listed secret file (`SecretFile`) is filled in on Up / Start / Restart into a tmpfs volume (`chronos_secrets`) and bind-mounted over the original via `chronos.secrets.yml` (read-only, or a writable copy whose changes are lost on the next start). Disk, SFTP and backups keep the placeholder. The panel refills the tmpfs on boot and starts containers that failed on the missing mount (exit 128). "Insert secret" in the file editor. Not in compose files (own secret vars already work there as `${VAR}`); no rendered compose preview.
+- ~~**More resource controls**~~ ✅: `Stack.resourceOptions` (OOM kill toggle, swap, memory reservation, `cpu_shares`, json-file log rotation, `JVM_OPTS` on the primary, restart policy, stop signal and grace period) goes into `chronos.override.yml`. CPU quota is the existing CPU limit (compose refuses both); the JVM heap stays the template's Memory setting.
 - **Editable roles**: the Roles tab is a read-only view of `ROLE_SCOPES`; custom roles need a `Role` table and a scope editor.
 - **Invite links + per-user stack access**: one-time invite URLs, and restricting a user (not just a token) to chosen stacks.
 - **Stack-level Kill**: Kill exists per service only.

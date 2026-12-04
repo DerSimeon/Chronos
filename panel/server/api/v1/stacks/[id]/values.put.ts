@@ -21,6 +21,7 @@ export default defineEventHandler(async (event) => {
     db.portAllocation.deleteMany({ where: { stackId: stack.id } }),
     db.portAllocation.createMany({ data: allocations.map(a => ({ nodeId: stack.nodeId, port: a.port, protocol: a.protocol, varKey: a.key, stackId: stack.id })) })
   ])
+  await pruneSecretShares(stack.id, vars)
   await audit(event, { action: 'stack.values.update', resourceType: 'stack', resourceId: stack.id, detail: { keys: Object.keys(values), ports: allocations } })
   const updated = await db.stack.findUniqueOrThrow({ where: { id: stack.id }, include: { vars: true, ports: true } })
   return toStackDto(updated)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { allocation, budgetProblem, limitTargets, parseMemoryMb, resourceOverride, toPrune } from '../../server/utils/backup-rules'
+import { allocation, budgetProblem, limitTargets, parseMemoryMb, resourceOptionsSchema, resourceOverride, resourceProblem, toPrune } from '../../server/utils/backup-rules'
 
 const now = new Date('2026-12-10T12:00:00Z')
 const day = 86_400_000
@@ -52,4 +52,37 @@ describe('limits', () => {
     expect(parse(resourceOverride(['web'], { cpus: 1.5, memoryMb: 2048 }))).toEqual({ services: { web: { deploy: { resources: { limits: { cpus: '1.5', memory: '2048M' } } } } } })
     expect(parse(resourceOverride(['web'], { cpus: null, memoryMb: null }))).toEqual({ services: {} })
   })
+  it('override carries the options, JVM_OPTS on the primary only', () => {
+    const o = { memoryReservationMb: 512, swapMb: 1024, oomKillDisable: true, cpuShares: 512, restart: 'on-failure', stopSignal: 'SIGINT', stopGraceSeconds: 90, logMaxSizeMb: 10, logMaxFiles: 3, jvmOpts: '-XX:+UseG1GC' } as const
+    const out = parse(resourceOverride(['web', 'worker'], { cpus: null, memoryMb: 2048 }, o, 'web')).services
+    const common = {
+      deploy: { resources: { limits: { memory: '2048M' }, reservations: { memory: '512M' } } },
+      memswap_limit: '3072M', oom_kill_disable: true, cpu_shares: 512, restart: 'on-failure', stop_signal: 'SIGINT', stop_grace_period: '90s',
+      logging: { driver: 'json-file', options: { 'max-size': '10m', 'max-file': '3' } }
+    }
+    expect(out.web).toEqual({ ...common, environment: { JVM_OPTS: '-XX:+UseG1GC' } })
+    expect(out.worker).toEqual(common)
+  })
+})
+
+describe('resource options', () => {
+  const L = (memoryMb: number | null) => ({ cpus: null, memoryMb })
+  it.each([
+    ['nothing set', L(null), {}, 'web', null],
+    ['swap without limit', L(null), { swapMb: 0 }, 'web', 'Swap needs a memory limit.'],
+    ['oom off without limit', L(null), { oomKillDisable: true }, 'web', 'Disabling the OOM killer needs a memory limit.'],
+    ['oom off with limit', L(1024), { oomKillDisable: true }, 'web', null],
+    ['reservation over limit', L(1024), { memoryReservationMb: 2048 }, 'web', 'Memory reservation must not exceed the memory limit.'],
+    ['reservation without limit', L(null), { memoryReservationMb: 2048 }, 'web', null],
+    ['jvm without primary', L(null), { jvmOpts: '-Xss1M' }, null, 'JVM flags need a primary service.']
+  ] as const)('%s', (_n, l, o, primary, out) => expect(resourceProblem(l, o, primary)).toBe(out))
+
+  it.each([
+    ['unknown key', { privileged: true }],
+    ['$ in JVM flags', { jvmOpts: '-Dx=${SECRET}' }],
+    ['newline in JVM flags', { jvmOpts: '-Xmx1G\nfoo: bar' }],
+    ['bad signal', { stopSignal: 'KILL; rm' }],
+    ['bad restart', { restart: 'sometimes' }],
+    ['shares too low', { cpuShares: 1 }]
+  ])('rejects %s', (_n, o) => expect(resourceOptionsSchema.safeParse(o).success).toBe(false))
 })

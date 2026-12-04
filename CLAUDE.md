@@ -45,6 +45,7 @@ Self-hosted panel for game servers and Docker Compose stacks. Plan: `docs/PLAN.m
 - i18n (`@nuxtjs/i18n`, `panel/i18n/locales/{en,de}.json`): every UI string goes through `t('area.key')` (`const { t } = useI18n()`); add the key to both files (unit test checks parity and that used keys exist). No `@` or `|` in messages (vue-i18n syntax). Language comes from `user.locale` in the session (`plugins/locale.ts`); a null locale sends the user to `/welcome`. Server error messages, template YAML labels, status codes (`UP 3M`) and audit action ids stay English.
 - Streams (logs, stats) are SSE; components that open an `EventSource` must skip it during SSR.
 - Secrets: seal before storing, never log or return, never write to disk; pass only as child-process env.
+- Secret files (`server/utils/secret-files.ts`, pure rules in `secret-render.ts`, driver `server/node/local/secrets.ts`): `${secret:<stack>/<VAR>}` in a stack's listed `SecretFile`s, filled into the tmpfs volume and mounted via `chronos.secrets.yml`. Call `renderSecretFiles(stack)` before anything that starts containers (up, start, restart); `node.secrets.clear` on down/delete. A stack may only use its own secret vars and those in `SecretShare`; changing either needs `stack:secrets`.
 - Compose project name `chr-<slug>`; never set `container_name`.
 - No new dependency without a one-line reason. Prefer what is installed.
 - TypeScript strict; validate all input with zod.

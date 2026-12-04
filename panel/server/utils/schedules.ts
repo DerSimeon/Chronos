@@ -121,6 +121,7 @@ async function scheduleWork(stack: Stack, action: ScheduleAction, params: Schedu
   if (action === 'restart') {
     return async (log) => {
       const args = ['restart', ...(params.service ? [params.service] : [])]
+      await renderSecretFiles(stack, log)
       log(`$ docker compose ${args.join(' ')}\n`)
       return (await node.compose(composeProject(stack), args, log)).exitCode
     }

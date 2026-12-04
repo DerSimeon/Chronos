@@ -5,7 +5,7 @@ export const DEPLOY_STEPS: Record<string, string[][]> = {
   redeploy: [['pull'], ['up', '--detach', '--remove-orphans', '--force-recreate']]
 }
 
-type DeployStack = Parameters<typeof composeProject>[0] & Parameters<typeof assertBudget>[0]
+type DeployStack = Parameters<typeof composeProject>[0] & Parameters<typeof assertBudget>[0] & Parameters<typeof renderSecretFiles>[0]
 
 /** Prepares the stack on disk and returns the job work for a compose action (up | down | pull | redeploy). */
 export async function deployWork(stack: DeployStack, action: string): Promise<JobWork> {
@@ -18,6 +18,7 @@ export async function deployWork(stack: DeployStack, action: string): Promise<Jo
   if (action === 'up' || action === 'redeploy') {
     const cfg = await node.composeConfig(project, stack.compose)
     if (cfg.ok) await node.ensureBindDirs(stack.slug, bindSources(cfg.config))
+    await renderSecretFiles(stack)
   }
   return async (log) => {
     for (const args of steps) {
@@ -25,6 +26,7 @@ export async function deployWork(stack: DeployStack, action: string): Promise<Jo
       const r = await node.compose(project, args, log)
       if (r.exitCode !== 0) return r.exitCode
     }
+    if (action === 'down') await node.secrets.clear(stack.slug)
     return 0
   }
 }

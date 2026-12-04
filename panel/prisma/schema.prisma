@@ -141,6 +141,8 @@ model Stack {
   /// Resource limits (null = unlimited), applied via chronos.override.yml; counted against the node budget.
   cpuLimit       Float?
   memoryLimitMb  Int?
+  /// Swap, reservation, OOM, cpu_shares, restart, stop, log rotation, JVM_OPTS (resourceOptionsSchema), also in chronos.override.yml.
+  resourceOptions Json @default("{}")
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   vars      StackVar[]
@@ -148,6 +150,33 @@ model Stack {
   ports     PortAllocation[]
   schedules Schedule[]
   backups   Backup[]
+  secretShares   SecretShare[] @relation("secretOwner")
+  sharedSecrets  SecretShare[] @relation("secretTarget")
+  secretFiles    SecretFile[]
+}
+
+/** A stack's secret variable that another stack may use as ${secret:<owner slug>/<key>} in its secret files. */
+model SecretShare {
+  ownerStackId  String   @db.Uuid
+  owner         Stack    @relation("secretOwner", fields: [ownerStackId], references: [id], onDelete: Cascade)
+  key           String
+  targetStackId String   @db.Uuid
+  target        Stack    @relation("secretTarget", fields: [targetStackId], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+
+  @@id([ownerStackId, key, targetStackId])
+  @@index([targetStackId])
+}
+
+/** File under the stack's volumes/ whose ${secret:...} references are filled in RAM and mounted over it on start. */
+model SecretFile {
+  stackId  String  @db.Uuid
+  stack    Stack   @relation(fields: [stackId], references: [id], onDelete: Cascade)
+  path     String
+  /** Mounted read-write: the app may change its copy; changes are lost on the next start. */
+  writable Boolean @default(false)
+
+  @@id([stackId, path])
 }
 
 /// Cron-driven action on a stack. Loaded into the in-process scheduler on boot.
