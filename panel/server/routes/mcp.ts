@@ -15,21 +15,29 @@ export default defineEventHandler(async (event) => {
     setResponseHeader(event, 'www-authenticate', `Bearer resource_metadata="${publicUrl()}/.well-known/oauth-protected-resource"`)
     throw createError({ statusCode: 401, statusMessage: 'Sign in with an MCP client or send an API token', data: { code: 'unauthorized' } })
   }
-  const headers = { authorization: getHeader(event, 'authorization')!, [MCP_INTERNAL_HEADER]: MCP_INTERNAL_KEY }
-  const server = mcpServer(<T>(path: string, opts: { query?: Record<string, unknown>, responseType?: 'text' | 'arrayBuffer' } = {}) =>
-    $fetch<T>(path, { ...opts, headers } as never) as Promise<T>)
+  const headers = { authorization: getHeader(event, 'authorization')!, [MCP_INTERNAL_HEADER]: MCP_INTERNAL_KEY, [MCP_IP_HEADER]: clientIp(event) }
+  const server = mcpServer(<T>(path: string, opts: ApiOpts = {}) => $fetch<T>(path, { ...opts, headers } as never) as Promise<T>)
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
   await server.connect(transport)
   return transport.handleRequest(toWebRequest(event))
 })
 
-type Api = <T>(path: string, opts?: { query?: Record<string, unknown>, responseType?: 'text' | 'arrayBuffer' }) => Promise<T>
+interface ApiOpts { method?: 'GET' | 'POST' | 'PUT', query?: Record<string, unknown>, body?: unknown, responseType?: 'text' | 'arrayBuffer' }
+type Api = <T>(path: string, opts?: ApiOpts) => Promise<T>
 interface StackDto { id: string, slug: string, name: string, compose?: string }
+interface Run { id: string, action: string, status: string, exitCode: number | null, output: string, finishedAt: string | null }
 
 const READ_MAX = 256 * 1024
 const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] })
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] })
 const readOnly = { readOnlyHint: true, openWorldHint: false }
+/** Changes state but loses nothing (start, backup). */
+const additive = { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+/** Can stop a server, overwrite or roll back data: clients ask the user first. */
+const destructive = { readOnlyHint: false, destructiveHint: true, openWorldHint: false }
+const WRITE_MAX = 1024 * 1024
+// Under the 60 s request timeout MCP clients use by default; longer jobs hand back the run id.
+const JOB_WAIT_MS = 45_000
 const stackArg = z.string().describe('Stack name, slug or id')
 /** Stacks without their compose file: agents read files on purpose, not in every listing. */
 const brief = <T extends { compose?: unknown }>({ compose: _, ...s }: T) => s
@@ -45,6 +53,29 @@ function tool<A>(fn: (args: A) => Promise<ReturnType<typeof text>>) {
     }
   }
 }
+
+/** Jobs (deploy, backup, restore, schedule runs) answer 202 at once: wait for the end, or hand back the run id. */
+async function waitJob(api: Api, run: Run | null) {
+  if (!run) return text('Skipped: the stack is busy with another job.')
+  const until = Date.now() + JOB_WAIT_MS
+  while (run.status === 'running' && Date.now() < until) {
+    await new Promise(r => setTimeout(r, 1000))
+    run = await api<Run>(`/api/v1/runs/${run.id}`)
+  }
+  const tail = run.output.split('\n').slice(-40).join('\n')
+  return run.status === 'running'
+    ? text(`Still running (run ${run.id}); check later with job_status.\n${tail}`)
+    : { ...(run.status === 'success' ? {} : { isError: true }), ...text(`${run.action}: ${run.status}${run.exitCode != null ? ` (exit ${run.exitCode})` : ''}\n${tail}`) }
+}
+
+async function logLines(api: Api, stackId: string, service: string, n: number) {
+  const sse = await api<string>(`/api/v1/stacks/${stackId}/services/${encodeURIComponent(service)}/logs`, { query: { tail: n, follow: 'false' }, responseType: 'text' })
+  return sse.split('\n').filter(l => l.startsWith('data: ')).map(l => plain(l.slice(6)))
+}
+
+/** Console services run with a tty: drop terminal escapes (colours, prompt redraws) and control characters. */
+// eslint-disable-next-line no-control-regex
+const plain = (s: string) => s.replace(/\x1B(?:\[[0-?]*[ -/]*[@-~]|[=>]|\][^\x07]*\x07)/g, '').replace(/[\x00-\x08\x0B-\x1F\x7F]/g, '')
 
 function mcpServer(api: Api) {
   const server = new McpServer({ name: 'chronos', version: '1.0.0' })
@@ -79,8 +110,7 @@ function mcpServer(api: Api) {
     annotations: readOnly
   }, tool(async ({ stack, service, lines }: { stack: string, service: string, lines: number }) => {
     const s = await findStack(stack)
-    const sse = await api<string>(`/api/v1/stacks/${s.id}/services/${encodeURIComponent(service)}/logs`, { query: { tail: lines, follow: 'false' }, responseType: 'text' })
-    return text(sse.split('\n').filter(l => l.startsWith('data: ')).map(l => l.slice(6)).join('\n') || '(no output)')
+    return text((await logLines(api, s.id, service, lines)).join('\n') || '(no output)')
   }))
 
   server.registerTool('list_files', {
@@ -120,6 +150,100 @@ function mcpServer(api: Api) {
     description: 'Scheduled actions (restart, command, backup, ...) across the visible stacks, soonest first.',
     annotations: readOnly
   }, tool(async () => json(await api('/api/v1/schedules'))))
+
+  // --- tools that change things (step 3) ---------------------------------------------------------------------------
+
+  server.registerTool('power', {
+    title: 'Start, stop, restart or kill',
+    description: 'Power action on one service, or kill every service of the stack when service is left out (kill only).',
+    inputSchema: { stack: stackArg, action: z.enum(['start', 'stop', 'restart', 'kill']), service: z.string().optional().describe('Compose service name') },
+    annotations: destructive
+  }, tool(async ({ stack, action, service }: { stack: string, action: string, service?: string }) => {
+    const s = await findStack(stack)
+    if (!service && action !== 'kill') throw Object.assign(new Error('Name the service (only kill works on the whole stack)'), { statusCode: 400 })
+    const path = service ? `/api/v1/stacks/${s.id}/services/${encodeURIComponent(service)}/${action}` : `/api/v1/stacks/${s.id}/kill`
+    const r = await api<{ output: string }>(path, { method: 'POST' })
+    return text(`${action} done\n${r.output}`.trim())
+  }))
+
+  server.registerTool('deploy', {
+    title: 'Deploy',
+    description: 'Compose action on the whole stack: up (create/start), pull (new images), redeploy (pull + up), down (remove containers; volumes stay). Waits up to 45 s, then returns the run id for job_status.',
+    inputSchema: { stack: stackArg, action: z.enum(['up', 'pull', 'redeploy', 'down']) },
+    annotations: destructive
+  }, tool(async ({ stack, action }: { stack: string, action: string }) => {
+    const s = await findStack(stack)
+    return waitJob(api, await api<Run>(`/api/v1/stacks/${s.id}/${action}`, { method: 'POST' }))
+  }))
+
+  server.registerTool('console_command', {
+    title: 'Console command',
+    description: 'Types one line into a service\'s console (e.g. a game server command) and returns the log lines that follow.',
+    inputSchema: { stack: stackArg, service: z.string().describe('Compose service name'), command: z.string().min(1).max(1000) },
+    annotations: destructive
+  }, tool(async ({ stack, service, command }: { stack: string, service: string, command: string }) => {
+    const s = await findStack(stack)
+    const before = await logLines(api, s.id, service, 200)
+    await api(`/api/v1/stacks/${s.id}/services/${encodeURIComponent(service)}/console`, { method: 'POST', body: { command } })
+    await new Promise(r => setTimeout(r, 1500))
+    const after = await logLines(api, s.id, service, 200)
+    // ponytail: new lines = after the last line seen before; a repeated last line can hide a few. Upgrade: log timestamps.
+    const cut = before.length ? after.lastIndexOf(before.at(-1)!) : -1
+    return text(after.slice(cut + 1).join('\n') || '(sent; no new output yet)')
+  }))
+
+  server.registerTool('write_file', {
+    title: 'Write file',
+    description: `Creates or replaces a text file under the stack's volumes/ folder (up to ${WRITE_MAX / 1024} KiB). Restart the service for config changes to apply.`,
+    inputSchema: { stack: stackArg, path: z.string().min(1), content: z.string().max(WRITE_MAX) },
+    annotations: destructive
+  }, tool(async ({ stack, path, content }: { stack: string, path: string, content: string }) => {
+    const s = await findStack(stack)
+    const r = await api<{ bytes: number }>(`/api/v1/stacks/${s.id}/files/content`, { method: 'PUT', query: { path }, body: content })
+    return text(`Wrote ${r.bytes} bytes to ${path}`)
+  }))
+
+  server.registerTool('create_backup', {
+    title: 'Create backup',
+    description: 'Backs up the stack: files (volumes/) or pg (database dump). Waits up to 45 s, then returns the run id for job_status.',
+    inputSchema: { stack: stackArg, kind: z.enum(BACKUP_KINDS).default('files') },
+    annotations: additive
+  }, tool(async ({ stack, kind }: { stack: string, kind: string }) => {
+    const s = await findStack(stack)
+    return waitJob(api, await api<Run>(`/api/v1/stacks/${s.id}/backups`, { method: 'POST', body: { kind } }))
+  }))
+
+  server.registerTool('restore_backup', {
+    title: 'Restore backup',
+    description: 'Rolls the stack back to a backup (id from list_backups). Files: the stack stops, volumes/ is replaced, then it starts again. Current data is lost.',
+    inputSchema: { stack: stackArg, backup: z.string().describe('Backup id') },
+    annotations: destructive
+  }, tool(async ({ stack, backup }: { stack: string, backup: string }) => {
+    const s = await findStack(stack)
+    return waitJob(api, await api<Run>(`/api/v1/stacks/${s.id}/backups/${encodeURIComponent(backup)}/restore`, { method: 'POST' }))
+  }))
+
+  server.registerTool('run_schedule', {
+    title: 'Run schedule now',
+    description: 'Runs a scheduled action now (id from list_schedules). Waits up to 45 s, then returns the run id for job_status.',
+    inputSchema: { schedule: z.string().describe('Schedule id') },
+    annotations: destructive
+  }, tool(async ({ schedule }: { schedule: string }) => {
+    const list = await api<{ id: string, stackId: string }[]>('/api/v1/schedules')
+    const sc = list.find(x => x.id === schedule)
+    if (!sc) throw Object.assign(new Error(`No schedule "${schedule}" (or no access to it)`), { statusCode: 404 })
+    return waitJob(api, await api<Run | null>(`/api/v1/stacks/${sc.stackId}/schedules/${sc.id}/run`, { method: 'POST' }))
+  }))
+
+  server.registerTool('job_status', {
+    title: 'Job status',
+    description: 'State and last output lines of a job run (deploy, backup, restore, schedule).',
+    inputSchema: { run: z.string().describe('Run id') },
+    annotations: readOnly
+  }, tool(async ({ run }: { run: string }) => {
+    const r = await api<Run>(`/api/v1/runs/${encodeURIComponent(run)}`)
+    return text(`${r.action}: ${r.status}${r.exitCode != null ? ` (exit ${r.exitCode})` : ''}\n${r.output.split('\n').slice(-40).join('\n')}`)
+  }))
 
   return server
 }

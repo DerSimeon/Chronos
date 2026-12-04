@@ -246,9 +246,16 @@ export const grantableScopes = (held: ReadonlySet<Scope>) => SCOPES.filter(s => 
 export const MCP_INTERNAL_HEADER = 'x-chronos-mcp'
 export const MCP_INTERNAL_KEY = b64url(randomBytes(32))
 
-export function oauthTokenAllowedHere(event: H3Event) {
-  if (/^\/mcp(?:[/?]|$)/.test(event.path)) return true
+/** The agent's own IP, passed along so audit entries of in-process calls show it (only trusted with the key). */
+export const MCP_IP_HEADER = 'x-chronos-mcp-ip'
+
+/** A REST call made by a /mcp tool (carries this process's key). */
+export function isMcpInternal(event: H3Event) {
   const k = Buffer.from(getHeader(event, MCP_INTERNAL_HEADER) ?? '')
   const want = Buffer.from(MCP_INTERNAL_KEY)
   return k.length === want.length && timingSafeEqual(k, want)
+}
+
+export function oauthTokenAllowedHere(event: H3Event) {
+  return /^\/mcp(?:[/?]|$)/.test(event.path) || isMcpInternal(event)
 }

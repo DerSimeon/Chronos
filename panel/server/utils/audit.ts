@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { isMcpInternal, MCP_IP_HEADER } from './oauth'
 
 interface AuditInput {
   action: string
@@ -14,6 +15,8 @@ interface AuditInput {
 
 export async function audit(event: H3Event | null, e: AuditInput) {
   const p = event?.context.principal as Principal | null | undefined
+  // Tools on /mcp reach the REST handlers in-process: mark the entry and keep the agent's IP.
+  const mcp = !!event && isMcpInternal(event)
   await usePrisma().auditEvent.create({
     data: {
       actorType: e.actor?.type ?? p?.type ?? 'anonymous',
@@ -23,8 +26,8 @@ export async function audit(event: H3Event | null, e: AuditInput) {
       result: e.result ?? 'ok',
       resourceType: e.resourceType,
       resourceId: e.resourceId,
-      ip: event ? clientIp(event) : e.ip,
-      detail: e.detail as object | undefined
+      ip: mcp ? getHeader(event, MCP_IP_HEADER) ?? 'unknown' : event ? clientIp(event) : e.ip,
+      detail: (mcp ? { ...e.detail, via: 'mcp' } : e.detail) as object | undefined
     }
   })
 }
