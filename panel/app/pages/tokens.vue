@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const { user } = useUserSession()
 const { t } = useI18n()
-const allowed = computed(() => user.value ? ROLE_SCOPES[user.value.role] : [])
+const allowed = computed(() => user.value ? (user.value.scopes ?? []).filter(isScope) : [])
 const manager = useTemplateRef('manager')
 </script>
 

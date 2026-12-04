@@ -21,11 +21,12 @@ Self-hosted panel for game servers and Docker Compose stacks. Plan: `docs/PLAN.m
 - `server/api/v1/`: thin handlers: zod parse → `requireScope` → Prisma/service → `audit`
 - `server/node/`: `NodeDriver` + `local/`. **Only place** allowed to import dockerode, `child_process`, `fs` (ESLint enforces)
 - `server/utils/`: auto-imported helpers (`usePrisma`, `requireScope`, `requirePrincipal`, `requireSessionUser`, `audit`, `useNode`)
-- `shared/utils/scopes.ts`: scope + role tables, auto-imported in app and server. Add new scopes only here
+- `shared/utils/scopes.ts`: scopes, default role scopes and the pure role/stack-access helpers, auto-imported in app and server. Add new scopes only here (admin gets them automatically; operator/viewer don't)
 - `prisma/schema.prisma`: data model; client generated to `server/generated/prisma`
 
 ## Rules
 - Every endpoint calls `requireScope` (or `requirePrincipal` / `requireSessionUser`). Every mutation calls `audit(...)`.
+- Roles are rows (`Role`); a principal's scopes come from `roleScopes(role)` (admin = all). Anything that grants rights (role edits, invites, user role / stack access / password, service-account tokens) calls `assertCanGrant` / `assertCanGrantStacks` / `assertCanManageUser` (`server/utils/roles.ts`). Stack access: `narrowResources` (never let two disjoint lists become `[]`). Session writes go through `writeSession` (replace, not merge).
 - Login methods come from `authMethods()` only. Start sessions with `startSession()` (it audits). Never add a login path that bypasses `CHRONOS_AUTH_METHODS` except the recovery code.
 - `nuxt-auth-utils` callbacks are typed with `nuxt/server`'s `RequestEvent`; cast to h3's `H3Event` once at the top (see `server/routes/auth/discord.get.ts`).
 - Login paths call `assertLoginAllowed` before checking credentials and `loginFailed` on failure (`server/utils/login-limit.ts`); client IPs come from `clientIp(event)`. `test/unit/security.test.ts` fails if a handler skips its access check or a mutation skips `audit`.

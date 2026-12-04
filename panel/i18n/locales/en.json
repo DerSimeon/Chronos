@@ -430,7 +430,14 @@
     "discordIdHelp": "Optional. In Discord (developer mode): right-click the user, Copy User ID.",
     "discordFor": "Discord for {name}",
     "unlinkHelp": "Leave empty to unlink.",
-    "passwordFor": "Set password for {name}"
+    "passwordFor": "Set password for {name}",
+    "stacks": "Stack access",
+    "stacksHelp": "Empty = all stacks. Stacks this user creates are added.",
+    "allStacks": "All stacks",
+    "someStacks": "{n} stacks",
+    "stacksMenu": "Stack access…",
+    "stacksFor": "Stack access for {name}",
+    "stacksUpdated": "Stack access of {name} saved"
   },
   "tokens": {
     "title": "My API tokens",
@@ -641,9 +648,53 @@
     "forStack": "Stack"
   },
   "roles": {
-    "intro": "Roles are built in. A user gets every permission ticked in their role; tokens can narrow it further.",
+    "intro": "A user gets every permission ticked in their role; tokens can narrow it further.",
     "permission": "Permission",
     "granted": "granted",
-    "denied": "not granted"
+    "denied": "not granted",
+    "introEdit": "Tick a box to grant a permission to everyone with that role; it saves at once. admin always has every permission. You can only grant what you hold yourself.",
+    "saveFailed": "Could not save the role",
+    "created": "Role {name} created",
+    "deleted": "Role {name} deleted",
+    "new": "New role",
+    "delete": "Delete role {name}",
+    "inUse": "Assigned to {n} users",
+    "users": "{n} users",
+    "nameHelp": "Lowercase letters, digits and -. Can not be changed later.",
+    "description": "Description",
+    "copyFrom": "Start with the permissions of",
+    "copyHelp": "Change them afterwards in the table."
+  },
+  "invites": {
+    "title": "Invites",
+    "openCount": "{n} open",
+    "new": "Invite link",
+    "newHint": "Whoever opens the link first creates their own login with this role and stack access.",
+    "note": "Note",
+    "noteHelp": "Only shown here, e.g. who the link is for.",
+    "validDays": "Valid for (days)",
+    "createdTitle": "Invite link",
+    "createdHint": "Copy it now: it is not shown again. It works once.",
+    "revoked": "Invite revoked",
+    "failed": "Invite failed",
+    "none": "No invites",
+    "status": {
+      "open": "open",
+      "used": "joined",
+      "expired": "expired"
+    }
+  },
+  "invite": {
+    "title": "Invite",
+    "intro": "You are invited to Chronos as {role}. Choose how you sign in.",
+    "expires": "Link valid until {at}",
+    "usernameHelp": "Letters, digits, . _ -",
+    "passwordHelp": "At least 8 characters",
+    "confirm": "Repeat password",
+    "mismatch": "The passwords do not match",
+    "submit": "Create account",
+    "discord": "Continue with Discord",
+    "invalid": "This invite link is invalid, expired or already used. Ask for a new one.",
+    "toLogin": "Go to sign in"
   }
 }

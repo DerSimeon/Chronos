@@ -82,7 +82,7 @@ describe('§2.6 every endpoint checks access, every mutation audits', () => {
     .flatMap(e => (e.isDirectory() ? files(path.join(dir, e.name)) : e.name.endsWith('.ts') ? [path.join(dir, e.name)] : []))
   const handlers = [...files(path.join(root, 'api')), ...files(path.join(root, 'routes'))].map(f => ({ rel: path.relative(root, f).replace(/\\/g, '/'), src: readFileSync(f, 'utf8') }))
   // Public by design: they establish or end a session (and audit it).
-  const PUBLIC = new Set(['api/v1/auth/login.post.ts', 'api/v1/auth/logout.post.ts', 'api/v1/auth/methods.get.ts', 'api/v1/auth/recover.post.ts', 'routes/auth/discord.get.ts'])
+  const PUBLIC = new Set(['api/v1/auth/login.post.ts', 'api/v1/auth/logout.post.ts', 'api/v1/auth/methods.get.ts', 'api/v1/auth/recover.post.ts', 'api/v1/auth/invite.get.ts', 'api/v1/auth/invite.post.ts', 'routes/auth/discord.get.ts'])
   const GUARD = /requireScope|requirePrincipal|requireSessionUser|loadStack|loadSchedule/
 
   it('found the handlers', () => expect(handlers.length).toBeGreaterThan(40))
@@ -91,6 +91,6 @@ describe('§2.6 every endpoint checks access, every mutation audits', () => {
     if (/\.(post|put|patch|delete)\.ts$/.test(rel)) expect(src, 'mutation without audit').toMatch(/audit\(|startSession\(/)
   })
   it('login paths are rate limited', () => {
-    for (const f of ['api/v1/auth/login.post.ts', 'api/v1/auth/recover.post.ts']) expect(handlers.find(h => h.rel === f)!.src).toContain('assertLoginAllowed(')
+    for (const f of ['api/v1/auth/login.post.ts', 'api/v1/auth/recover.post.ts', 'api/v1/auth/invite.get.ts', 'api/v1/auth/invite.post.ts']) expect(handlers.find(h => h.rel === f)!.src).toContain('assertLoginAllowed(')
   })
 })

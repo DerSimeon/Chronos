@@ -43,23 +43,23 @@ export async function sftpLogin(login: string, password: string): Promise<SftpSe
   const stack = parsed ? await db.stack.findUnique({ where: { slug: parsed.slug }, select: { id: true, slug: true, nodeId: true } }) : null
 
   if (password.startsWith(TOKEN_PREFIX)) {
-    const t = await db.apiToken.findUnique({ where: { hash: hashToken(password) }, include: { user: true, serviceAccount: true } })
+    const t = await db.apiToken.findUnique({ where: { hash: hashToken(password) }, include: { user: { include: { roleRef: true } }, serviceAccount: true } })
     const owner = t?.user ?? t?.serviceAccount
     const live = t && !t.revokedAt && !(t.expiresAt && t.expiresAt < new Date()) && owner
     // A user token only logs in under its owner's name, so the login line still says who it is.
     const nameOk = t?.user ? t.user.username === parsed?.username : true
     if (!stack || !live || !nameOk) return null
-    const access = sftpAccess({ disabled: !!owner.disabledAt, scopes: new Set(effectiveScopes(t.scopes, t.user?.role ?? null)), resourceIds: t.resourceIds }, stack.id)
+    const access = sftpAccess({ disabled: !!owner.disabledAt, scopes: new Set(effectiveScopes(t.scopes, t.user ? roleScopes(t.user.roleRef) : null)), resourceIds: narrowResources(t.resourceIds, t.user?.resourceIds ?? []) }, stack.id)
     const name = `${t.user ? t.user.username : `sa:${t.serviceAccount!.name}`}/${t.name}`
     return access ? { stack, access, actor: { type: 'token', id: t.id, name } } : null
   }
 
   if (!authMethods().password) return null
-  const user = parsed ? await db.user.findUnique({ where: { username: parsed.username } }) : null
+  const user = parsed ? await db.user.findUnique({ where: { username: parsed.username }, include: { roleRef: true } }) : null
   dummyHash ??= hashPassword('dummy-password-for-timing')
   const ok = await verifyPassword(user?.passwordHash ?? await dummyHash, password)
   if (!stack || !user?.passwordHash || !ok) return null
-  const access = sftpAccess({ disabled: !!user.disabledAt, scopes: new Set(ROLE_SCOPES[user.role]), resourceIds: [] }, stack.id)
+  const access = sftpAccess({ disabled: !!user.disabledAt, scopes: new Set(roleScopes(user.roleRef)), resourceIds: user.resourceIds }, stack.id)
   return access ? { stack, access, actor: { type: 'user', id: user.id, name: user.username } } : null
 }
 

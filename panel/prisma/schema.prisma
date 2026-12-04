@@ -8,10 +8,36 @@ datasource db {
   provider = "postgresql"
 }
 
-enum Role {
-  admin
-  operator
-  viewer
+/// admin, operator, viewer are built in (seeded); admins add their own. name is the key and never changes.
+model Role {
+  name        String   @id
+  description String   @default("")
+  /// Scope ids (shared/utils/scopes.ts). Ignored for admin, which always holds every scope.
+  scopes      String[]
+  builtin     Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  users       User[]
+  invites     Invite[]
+}
+
+/// One-time sign-up link: whoever opens it first creates a user with this role and stack access.
+model Invite {
+  id          String    @id @default(uuid()) @db.Uuid
+  /// sha256 hex of the link token.
+  hash        String    @unique
+  role        String
+  roleRef     Role      @relation(fields: [role], references: [name], onDelete: Restrict)
+  /// Stacks the new user may see; empty = all.
+  resourceIds String[]
+  note        String    @default("")
+  createdById String?   @db.Uuid
+  createdBy   User?     @relation("inviteCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  expiresAt   DateTime
+  usedAt      DateTime?
+  usedById    String?   @db.Uuid
+  usedBy      User?     @relation("inviteUsedBy", fields: [usedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
 }
 
 model User {
@@ -19,7 +45,10 @@ model User {
   username     String     @unique
   /// null = no password login for this user (e.g. Discord-only).
   passwordHash String?
-  role         Role       @default(viewer)
+  role         String     @default("viewer")
+  roleRef      Role       @relation(fields: [role], references: [name], onDelete: Restrict)
+  /// Stacks this user may see and act on; empty = all (same rule as ApiToken.resourceIds).
+  resourceIds  String[]   @default([])
   /// Shown in the UI instead of the username; asked on first sign-in.
   displayName  String?
   /// UI language (en | de). null = not chosen yet: the first sign-in asks.
@@ -31,6 +60,8 @@ model User {
   identities   UserIdentity[]
   recoveryCodes RecoveryCode[]
   serviceAccountsCreated ServiceAccount[]
+  invitesCreated Invite[] @relation("inviteCreatedBy")
+  invitesUsed    Invite[] @relation("inviteUsedBy")
 }
 
 /// External login linked to a user (Discord now, OIDC later). Only linked identities can log in.

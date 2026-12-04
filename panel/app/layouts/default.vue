@@ -110,7 +110,7 @@ const railItem = 'grid size-11 place-items-center rounded-[10px] outline-none tr
                 {{ user?.displayName || user?.username }}
               </p>
               <p class="text-xs text-muted">
-                <span class="font-mono">{{ user?.username }}</span> · {{ user?.role ? t(`role.${user.role}`) : '' }}
+                <span class="font-mono">{{ user?.username }}</span> · {{ user?.role ? roleLabel(t, user.role) : '' }}
               </p>
             </div>
             <button

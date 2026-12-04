@@ -5,6 +5,7 @@ export default defineEventHandler(async (event) => {
   const db = usePrisma()
   const user = await db.user.findUnique({ where: { id } })
   if (!user) throw createError({ statusCode: 404, statusMessage: 'User not found', data: { code: 'not_found' } })
+  await assertCanManageUser(event, p, user)
   if (user.role === 'admin') await assertNotLastAdmin(id)
   await db.user.delete({ where: { id } })
   await audit(event, { action: 'user.delete', resourceType: 'user', resourceId: id, detail: { username: user.username } })

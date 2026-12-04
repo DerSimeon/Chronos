@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createLoginLimiter, memoryStore } from '../../server/utils/login-limit'
 import { parseSftpUsername, sftpAccess, toRel } from '../../server/utils/sftp-auth'
-import { ROLE_SCOPES, type Scope } from '../../shared/utils/scopes'
+import { DEFAULT_ROLE_SCOPES as ROLE_SCOPES, type Scope } from '../../shared/utils/scopes'
 
 describe('parseSftpUsername', () => {
   it.each([

@@ -430,7 +430,14 @@
     "discordIdHelp": "Optional. In Discord (Entwicklermodus): Rechtsklick auf den Benutzer, Benutzer-ID kopieren.",
     "discordFor": "Discord für {name}",
     "unlinkHelp": "Leer lassen, um die Verknüpfung zu entfernen.",
-    "passwordFor": "Passwort für {name} setzen"
+    "passwordFor": "Passwort für {name} setzen",
+    "stacks": "Stack-Zugriff",
+    "stacksHelp": "Leer = alle Stacks. Stacks, die der Benutzer anlegt, kommen dazu.",
+    "allStacks": "Alle Stacks",
+    "someStacks": "{n} Stacks",
+    "stacksMenu": "Stack-Zugriff…",
+    "stacksFor": "Stack-Zugriff für {name}",
+    "stacksUpdated": "Stack-Zugriff von {name} gespeichert"
   },
   "tokens": {
     "title": "Meine API-Tokens",
@@ -641,9 +648,53 @@
     "forStack": "Stack"
   },
   "roles": {
-    "intro": "Rollen sind fest eingebaut. Ein Benutzer erhält jede angehakte Berechtigung seiner Rolle; Tokens können sie weiter einschränken.",
+    "intro": "Ein Benutzer erhält jede in seiner Rolle angehakte Berechtigung; Tokens können sie weiter einschränken.",
     "permission": "Berechtigung",
     "granted": "erlaubt",
-    "denied": "nicht erlaubt"
+    "denied": "nicht erlaubt",
+    "introEdit": "Ein Haken gibt allen mit dieser Rolle die Berechtigung und wird sofort gespeichert. admin hat immer alle Berechtigungen. Du kannst nur vergeben, was du selbst hast.",
+    "saveFailed": "Rolle konnte nicht gespeichert werden",
+    "created": "Rolle {name} angelegt",
+    "deleted": "Rolle {name} gelöscht",
+    "new": "Neue Rolle",
+    "delete": "Rolle {name} löschen",
+    "inUse": "{n} Benutzern zugewiesen",
+    "users": "{n} Benutzer",
+    "nameHelp": "Kleinbuchstaben, Ziffern und -. Später nicht änderbar.",
+    "description": "Beschreibung",
+    "copyFrom": "Berechtigungen übernehmen von",
+    "copyHelp": "Danach in der Tabelle anpassen."
+  },
+  "invites": {
+    "title": "Einladungen",
+    "openCount": "{n} offen",
+    "new": "Einladungslink",
+    "newHint": "Wer den Link zuerst öffnet, legt sein eigenes Konto mit dieser Rolle und diesem Stack-Zugriff an.",
+    "note": "Notiz",
+    "noteHelp": "Nur hier sichtbar, z. B. für wen der Link ist.",
+    "validDays": "Gültig (Tage)",
+    "createdTitle": "Einladungslink",
+    "createdHint": "Jetzt kopieren: Er wird nicht noch einmal angezeigt. Er funktioniert einmal.",
+    "revoked": "Einladung widerrufen",
+    "failed": "Einladung fehlgeschlagen",
+    "none": "Keine Einladungen",
+    "status": {
+      "open": "offen",
+      "used": "beigetreten",
+      "expired": "abgelaufen"
+    }
+  },
+  "invite": {
+    "title": "Einladung",
+    "intro": "Du bist als {role} zu Chronos eingeladen. Wähle, wie du dich anmeldest.",
+    "expires": "Link gültig bis {at}",
+    "usernameHelp": "Buchstaben, Ziffern, . _ -",
+    "passwordHelp": "Mindestens 8 Zeichen",
+    "confirm": "Passwort wiederholen",
+    "mismatch": "Die Passwörter stimmen nicht überein",
+    "submit": "Konto anlegen",
+    "discord": "Weiter mit Discord",
+    "invalid": "Dieser Einladungslink ist ungültig, abgelaufen oder schon benutzt. Bitte um einen neuen.",
+    "toLogin": "Zur Anmeldung"
   }
 }

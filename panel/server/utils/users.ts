@@ -6,7 +6,8 @@ export const userInclude = { identities: { select: { provider: true, subject: tr
 export function toUserDto(u: {
   id: string
   username: string
-  role: Role
+  role: string
+  resourceIds: string[]
   disabledAt: Date | null
   createdAt: Date
   passwordHash: string | null

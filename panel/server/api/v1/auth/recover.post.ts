@@ -7,7 +7,7 @@ export default defineEventHandler(async (event) => {
   await assertLoginAllowed(event)
   const { code } = await readValidatedBody(event, body.parse)
   const db = usePrisma()
-  const rc = await db.recoveryCode.findUnique({ where: { hash: hashToken(code) }, include: { user: true } })
+  const rc = await db.recoveryCode.findUnique({ where: { hash: hashToken(code) }, include: { user: { include: { roleRef: true } } } })
 
   // Single use: only the request that flips usedAt from null wins.
   const claimed = rc && rc.expiresAt > new Date()

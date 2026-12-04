@@ -3,7 +3,7 @@ interface Account {
   username: string
   displayName: string | null
   locale: string | null
-  role: Role
+  role: string
   hasPassword: boolean
   identities: { provider: string, subject: string, displayName: string | null, lastLoginAt: string | null }[]
   methods: { password: boolean, discord: boolean }
@@ -72,7 +72,7 @@ async function unlinkDiscord() {
               {{ t('account.role') }}
             </dt>
             <dd class="font-mono">
-              {{ t(`role.${account.role}`) }}
+              {{ roleLabel(t, account.role) }}
             </dd>
             <dt class="label-caps text-muted">
               {{ t('account.sftp') }}

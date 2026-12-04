@@ -5,7 +5,8 @@ export default defineEventHandler(async (event) => {
   const sa = await usePrisma().serviceAccount.findUnique({ where: { id: serviceAccountId } })
   if (!sa) throw createError({ statusCode: 404, statusMessage: 'Service account not found', data: { code: 'not_found' } })
 
-  // Never hand out more than the creator holds.
+  // Never hand out more than the creator holds: scopes, and stacks (a service account token has no user to cap it).
+  await assertCanGrantStacks(event, p, input.resourceIds)
   const { token, record } = await createApiToken(input, { serviceAccountId }, [...p.scopes])
   await audit(event, {
     action: 'token.create', resourceType: 'api_token', resourceId: record.id,

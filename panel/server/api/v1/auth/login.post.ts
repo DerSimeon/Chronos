@@ -11,7 +11,7 @@ export default defineEventHandler(async (event) => {
   }
   const { username, password } = await readValidatedBody(event, body.parse)
   await assertLoginAllowed(event, username)
-  const user = await usePrisma().user.findUnique({ where: { username } })
+  const user = await usePrisma().user.findUnique({ where: { username }, include: { roleRef: true } })
 
   dummyHash ??= hashPassword('dummy-password-for-timing')
   const ok = await verifyPassword(user?.passwordHash ?? await dummyHash, password)

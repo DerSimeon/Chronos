@@ -70,7 +70,9 @@ flowchart LR
 
 | Entity | Key fields |
 |---|---|
-| `user` | id, username (unique), passwordHash? (null = no password login), role (admin/operator/viewer), disabledAt?, createdAt |
+| `user` | id, username (unique), passwordHash? (null = no password login), role → `role.name`, resourceIds[] (stacks the user may see; empty = all), disabledAt?, createdAt |
+| `role` | name (PK, immutable), description, scopes[], builtin. Seeded: admin (always every scope, locked), operator, viewer |
+| `invite` | id, hash (sha256 of the link token), role, resourceIds[], note, createdBy?, expiresAt, usedAt?, usedBy? |
 | `user_identity` | id, userId, provider ('discord'), subject (Discord id), displayName, lastLoginAt. Unique (provider, subject) and (userId, provider) |
 | `recovery_code` | id, hash (sha256, unique), userId, expiresAt, usedAt? |
 | `service_account` | id, name, description, createdBy→user, disabledAt? |
@@ -90,8 +92,9 @@ Sessions: sealed cookie with no table. Each request re-checks `user.disabledAt`.
 ## 4. API surface (`/api/v1`, cookie or `Authorization: Bearer`)
 
 Scopes: `server:{power,console,files:read,files:write}` act on a stack's services (console, files, power). `stack:{read,create,edit,deploy,secrets,delete,unsafe}`, `schedule:{read,write,run}`, `backup:{read,create,restore,delete}`, `template:{read,write}`, `admin:{users,tokens,audit}`.
-Roles: viewer = all `*:read` + `server:files:read`. operator = everything except `admin:*`, `stack:unsafe`, `template:write`. admin = all.
-A token's effective scopes = token scopes ∩ owner role (service accounts: the token scopes alone). `resourceIds` limits it to the listed stacks.
+Roles live in the `role` table. Seeded: viewer = all `*:read` + `server:files:read`. operator = everything except `admin:*`, `stack:unsafe`, `template:write`. admin = all, always (also scopes added later), not editable. New scopes are not added to operator/viewer automatically.
+A token's effective scopes = token scopes ∩ owner's role scopes (service accounts: the token scopes alone). Stack access: a user's `resourceIds` and a token's intersect (both empty = all; disjoint = none).
+No escalation: creating or editing a role, an invite, a user (role, stack access, password, disable, delete) or a service-account token needs the actor to hold every scope and stack involved, including the target user's current ones.
 
 | Resource | Verbs | Scope |
 |---|---|---|
@@ -100,7 +103,12 @@ A token's effective scopes = token scopes ∩ owner role (service accounts: the 
 | `/me` | GET | any principal |
 | `/account`, `/account/password`, `/account/identities/:provider` | GET, PUT, DELETE (refuses to remove the last usable login) | session |
 | `/account/profile` | PUT `{displayName, locale: en|de}` (also the first-sign-in step; updates the session) | session |
-| `/users`, `/users/:id` | GET POST PATCH DELETE | admin:users |
+| `/users`, `/users/:id` | GET POST PATCH DELETE (`role`, `resourceIds`; only within the editor's own scopes and stacks) | admin:users |
+| `/roles` | GET (all roles, scopes, user count) / POST `{name, description, scopes}` | any principal / admin:users |
+| `/roles/:name` | PATCH `{description?, scopes?}` (admin locked) / DELETE (custom, unused) | admin:users |
+| `/invites` | GET / POST `{role, resourceIds, expiresInDays 1-30, note}` (returns the URL once) | admin:users |
+| `/invites/:id` | DELETE (revoke an open invite) | admin:users |
+| `/auth/invite` | GET `?token=` (valid? role, login methods) / POST `{token, username, password}` (creates the user, signs in; password method only). Discord: `/auth/discord?invite=<token>`. Rate-limited like login | public |
 | `/service-accounts[/:id]` | GET POST PATCH DELETE | admin:tokens |
 | `/tokens` (own), `/service-accounts/:id/tokens` | GET POST, DELETE `/:id` (revoke) | session / admin:tokens |
 | `/tokens/:id/renew` | POST: expiry = now + 90 days, same token value. Session only (a token can't extend itself); 409 if revoked or never expiring | session (own) / admin:tokens |
@@ -187,11 +195,40 @@ Left out of M8 on purpose. Each needs schema/API work before the UI:
 
 - ~~**Secret sharing**~~ ✅: a stack's secret vars can be shared with other stacks (`SecretShare`). `${secret:<stack>/<VAR>}` in a listed secret file (`SecretFile`) is filled in on Up / Start / Restart into a tmpfs volume (`chronos_secrets`) and bind-mounted over the original via `chronos.secrets.yml` (read-only, or a writable copy whose changes are lost on the next start). Disk, SFTP and backups keep the placeholder. The panel refills the tmpfs on boot and starts containers that failed on the missing mount (exit 126–128; Docker reports 127 and creates an empty directory, which the refill replaces). "Insert secret" in the file editor. Not in compose files (own secret vars already work there as `${VAR}`); no rendered compose preview.
 - ~~**More resource controls**~~ ✅: `Stack.resourceOptions` (OOM kill toggle, swap, memory reservation, `cpu_shares`, json-file log rotation, `JVM_OPTS` on the primary, restart policy, stop signal and grace period) goes into `chronos.override.yml`. CPU quota is the existing CPU limit (compose refuses both); the JVM heap stays the template's Memory setting.
-- **Editable roles**: the Roles tab is a read-only view of `ROLE_SCOPES`; custom roles need a `Role` table and a scope editor.
-- **Invite links + per-user stack access**: one-time invite URLs, and restricting a user (not just a token) to chosen stacks.
+- ~~**Editable roles**~~ ✅: `Role` table (enum migrated in place), matrix editor on the Roles tab (ticks save at once), custom roles, escalation guard. The session cookie carries the role's scopes for the UI and is rewritten when they change.
+- ~~**Invite links + per-user stack access**~~ ✅: `User.resourceIds` (empty = all) applies to sessions, the user's tokens and SFTP; stacks a limited user creates are added. One-time invite links (7 days default) with role + stack access, accepted with a password or Discord; single use in one transaction.
 - ~~**Stack-level Kill**~~ ✅: `POST /stacks/:id/kill` (server:power), in the header's More menu.
 - ~~**Per-stack CPU/memory sparklines**~~ ✅: a Nitro plugin samples running stack containers every 15 s (one-shot stats; CPU from counter deltas), keeps 10 minutes in memory; `GET /usage`; two sparklines per running card.
 - ~~**Token "Renew 90d"**~~ ✅: `POST /tokens/:id/renew`, button on tokens that expire.
+
+### MCP server for agents (planned, not built)
+
+Goal: AI agents (Claude Code, Claude Desktop, other MCP clients) operate Chronos through the same scopes, stack limits and audit trail as people. The user signs the agent in through the browser; the agent never sees a password or a long-lived manual token.
+
+**Transport.** Streamable HTTP at `/mcp` on the panel (same origin, same TLS). Bearer access token on every request. No stdio variant: the panel is the server.
+
+**Sign-in (OAuth 2.1, the MCP authorization flow).** The panel is both the MCP resource server and the authorization server.
+1. Unauthenticated `/mcp` request returns 401 with `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource"` (RFC 9728).
+2. The client reads `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` (RFC 8414).
+3. Client registration: Client ID Metadata Documents (client id = HTTPS URL of its metadata) and Dynamic Client Registration (RFC 7591) for clients that only do that. Registered clients are rows, `redirect_uris` validated exactly (loopback ports may vary, per RFC 8252).
+4. Authorization code + PKCE S256 only. `/oauth/authorize` opens in the user's browser: normal panel login (password, Discord, whatever `CHRONOS_AUTH_METHODS` allows; no new login path), then a consent page: client name and redirect host, scopes (pre-ticked from the request, capped by the user's role), stacks (capped by the user's stack access), lifetime (default 30 days). `resource` parameter required and checked (RFC 8707), so a token is only valid for this panel's `/mcp`.
+5. `/oauth/token` issues a short access token (1 h) and a rotating refresh token (one use, reuse revokes the whole grant).
+
+**Storage and checks.** A grant is an `ApiToken` row of kind `oauth` (client id, user, scopes, resourceIds, expiry, refresh hash), so `resolvePrincipal`, role capping, stack narrowing, `lastUsedAt`, revocation and the audit actor work unchanged. The Tokens page lists them as "Connected agents" with revoke. `stack:unsafe`, `admin:*` and `stack:secrets` are never grantable to agents.
+
+**Tools** (each one calls the same service code as the HTTP handlers, with `requireScope` / `loadStack` on the token's principal, and is audited with `via: 'mcp'`):
+| Tool | Scope | Notes |
+|---|---|---|
+| `list_stacks`, `stack_status` | stack:read | `/status` + usage history |
+| `service_logs` | stack:read | tail N lines, no follow |
+| `console_command` | server:console | returns the next lines of output |
+| `power` (start/stop/restart/kill), `deploy` (up/down/pull/redeploy) | server:power / stack:deploy | deploy starts a job and polls it; `destructiveHint` on stop/kill/down |
+| `read_file`, `list_files`, `write_file` | server:files:read / write | through `useNode().files`; text only, size cap; secret files show placeholders |
+| `list_backups`, `create_backup`, `restore_backup` | backup:* | restore marked destructive |
+| `list_schedules`, `run_schedule` | schedule:read / run | |
+Resources: stack compose (secrets masked) and the template list. No tool returns secret values.
+
+**Build.** `@modelcontextprotocol/sdk` (reason: protocol + Streamable HTTP transport; the OAuth endpoints are our own, small). Steps: OAuth tables + endpoints + consent page, then `/mcp` with read-only tools, then mutating tools, then the Connected agents UI. Tests: PKCE/redirect/resource validation table, refresh rotation and reuse detection, scope and stack capping, a tool denied without its scope, e2e sign-in with the MCP Inspector.
 
 ## 7. Risks and open questions
 

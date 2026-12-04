@@ -1,31 +1,71 @@
 import { describe, expect, it } from 'vitest'
-import { effectiveScopes, ROLE_SCOPES, SCOPES } from '../../shared/utils/scopes'
+import { coversResources, DEFAULT_ROLE_SCOPES as D, effectiveScopes, missingScopes, narrowResources, NO_RESOURCES, roleScopes, SCOPES, type Scope } from '../../shared/utils/scopes'
 import { generateToken, hashToken, TOKEN_PREFIX } from '../../server/utils/tokens'
 
-describe('role scopes', () => {
-  it('admin has everything', () => expect(ROLE_SCOPES.admin).toEqual(SCOPES))
+describe('default role scopes (seeded by the roles migration)', () => {
+  it('admin has everything', () => expect(D.admin).toEqual(SCOPES))
   it('operator has no admin or unsafe scopes', () => {
-    expect(ROLE_SCOPES.operator.some(s => s.startsWith('admin:'))).toBe(false)
-    expect(ROLE_SCOPES.operator).not.toContain('stack:unsafe')
-    expect(ROLE_SCOPES.operator).not.toContain('template:write')
-    expect(ROLE_SCOPES.operator).toContain('stack:deploy')
+    expect(D.operator.some(s => s.startsWith('admin:'))).toBe(false)
+    expect(D.operator).not.toContain('stack:unsafe')
+    expect(D.operator).not.toContain('template:write')
+    expect(D.operator).toContain('stack:deploy')
   })
   it('viewer is read-only', () => {
-    expect(ROLE_SCOPES.viewer.every(s => s.endsWith(':read'))).toBe(true)
-    expect(ROLE_SCOPES.viewer).toContain('server:files:read')
+    expect(D.viewer.every(s => s.endsWith(':read'))).toBe(true)
+    expect(D.viewer).toContain('server:files:read')
   })
+})
+
+describe('roleScopes', () => {
+  it.each([
+    ['admin ignores its stored list', { name: 'admin', scopes: [] }, [...SCOPES]],
+    ['custom role keeps its list', { name: 'mod', scopes: ['stack:read', 'server:console'] }, ['stack:read', 'server:console']],
+    ['unknown scope ids are dropped', { name: 'mod', scopes: ['stack:read', 'root:everything'] }, ['stack:read']]
+  ])('%s', (_n, role, want) => expect(roleScopes(role)).toEqual(want))
 })
 
 describe('effectiveScopes', () => {
   it.each([
-    { scopes: ['stack:read', 'admin:users'], role: 'operator' as const, want: ['stack:read'] },
-    { scopes: ['stack:deploy'], role: 'viewer' as const, want: [] },
-    { scopes: ['admin:users', 'bogus:scope'], role: 'admin' as const, want: ['admin:users'] },
-    { scopes: ['admin:users', 'stack:unsafe'], role: null, want: ['admin:users', 'stack:unsafe'] },
-    { scopes: ['nope'], role: null, want: [] }
-  ])('$scopes as $role -> $want', ({ scopes, role, want }) => {
-    expect(effectiveScopes(scopes, role)).toEqual(want)
+    { scopes: ['stack:read', 'admin:users'], owner: D.operator, want: ['stack:read'] },
+    { scopes: ['stack:deploy'], owner: D.viewer, want: [] },
+    { scopes: ['admin:users', 'bogus:scope'], owner: D.admin, want: ['admin:users'] },
+    { scopes: ['stack:read'], owner: [] as Scope[], want: [] },
+    { scopes: ['admin:users', 'stack:unsafe'], owner: null, want: ['admin:users', 'stack:unsafe'] },
+    { scopes: ['nope'], owner: null, want: [] }
+  ])('$scopes capped by owner -> $want', ({ scopes, owner, want }) => {
+    expect(effectiveScopes(scopes, owner)).toEqual(want)
   })
+})
+
+describe('missingScopes (escalation guard)', () => {
+  it.each([
+    ['subset is fine', ['stack:read', 'stack:edit'], ['stack:read'], []],
+    ['more than held', ['stack:read'], ['stack:read', 'admin:users'], ['admin:users']],
+    ['unknown scope never passes', [...SCOPES], ['root:everything'], ['root:everything']],
+    ['nothing wanted', [], [], []]
+  ] as const)('%s', (_n, held, wanted, want) => {
+    expect(missingScopes(held as readonly Scope[], wanted)).toEqual(want)
+    expect(missingScopes(new Set(held as readonly Scope[]), wanted)).toEqual(want)
+  })
+})
+
+describe('narrowResources (user + token stack limits)', () => {
+  it.each([
+    ['both unrestricted', [], [], []],
+    ['token limited', ['a'], [], ['a']],
+    ['user limited', [], ['a', 'b'], ['a', 'b']],
+    ['intersection', ['a', 'b'], ['b', 'c'], ['b']],
+    ['disjoint never widens to all', ['a'], ['b'], [NO_RESOURCES]]
+  ])('%s', (_n, a, b, want) => expect(narrowResources(a, b)).toEqual(want))
+})
+
+describe('coversResources', () => {
+  it.each([
+    ['unrestricted covers anything', [], ['a', 'b'], true],
+    ['subset', ['a', 'b'], ['a'], true],
+    ['outside', ['a'], ['a', 'b'], false],
+    ['empty grant from a restricted actor is checked by the caller', ['a'], [], true]
+  ])('%s', (_n, restricted, ids, want) => expect(coversResources(restricted, ids)).toBe(want))
 })
 
 describe('tokens', () => {
