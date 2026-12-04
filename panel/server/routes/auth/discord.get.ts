@@ -69,11 +69,13 @@ const handler = defineOAuthDiscordEventHandler({
 
 const INVITE_COOKIE = 'chronos_invite'
 
-export default defineEventHandler((event) => {
+export default defineEventHandler(async (event) => {
   if (!authMethods().discord) throw createError({ statusCode: 404, statusMessage: 'Discord login is disabled', data: { code: 'method_disabled' } })
   // Start of an invite sign-up: keep the link token across the Discord round trip (10 minutes, this route only).
   const invite = getQuery(event).invite
   if (typeof invite === 'string' && invite.startsWith(INVITE_PREFIX) && invite.length <= 100) {
+    // Signed in: the callback would link Discord to this account and leave the invite unused. Back to the invite page.
+    if ((await getPrincipal(event))?.type === 'user') return sendRedirect(event, `/invite/${encodeURIComponent(invite)}`)
     setCookie(event, INVITE_COOKIE, invite, { httpOnly: true, sameSite: 'lax', secure: (process.env.CHRONOS_PUBLIC_URL ?? '').startsWith('https://'), path: '/auth/discord', maxAge: 600 })
   }
   return handler(event as unknown as Parameters<typeof handler>[0])

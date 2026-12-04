@@ -16,6 +16,7 @@ const compose = [
 ].join('\n')
 let page: Page
 let errors: string[]
+let stackUrl = ''
 
 test.beforeAll(async ({ browser }) => {
   page = await (await browser.newContext({ storageState: STATE })).newPage()
@@ -40,6 +41,7 @@ test('create a raw compose stack', async () => {
   await page.getByLabel('compose.yml').fill(compose)
   await page.getByRole('button', { name: 'Create stack' }).click()
   await expect(page).toHaveURL(/\/stacks\/[0-9a-f-]{36}$/)
+  stackUrl = page.url()
 })
 
 test('linter refuses a privileged service', async () => {
@@ -91,11 +93,30 @@ test('create a schedule with the daily preset', async () => {
   await expect(page.getByText('restart all', { exact: true })).toBeVisible()
 })
 
+test('overview card shows CPU and memory sparklines', async () => {
+  // The panel samples every 15 s; the card shows the lines once the stack has history.
+  await open(page, '/')
+  await expect(page.getByRole('img', { name: `${name} CPU over the last few minutes` })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('img', { name: `${name} Memory over the last few minutes` })).toBeVisible()
+  await open(page, stackUrl)
+})
+
 test('Stop stops the stack; run history has the runs', async () => {
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await finishRun()
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeEnabled()
   await page.getByRole('tab', { name: 'Schedules' }).click()
   for (const a of ['Up', 'Down', 'Backup files']) await expect(page.getByRole('cell', { name: a, exact: true }).first()).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('Kill all services from the More menu', async () => {
+  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await finishRun()
+  await page.getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menuitem', { name: 'Kill all services' }).click()
+  await expect(page.getByText('All services: kill done').first()).toBeVisible()
+  await page.getByRole('tab', { name: 'Services' }).click()
+  await expect(page.getByText('EXIT 137', { exact: true })).toBeVisible()
   expect(errors).toEqual([])
 })

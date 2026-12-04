@@ -8,7 +8,12 @@ const { t } = useI18n()
 const { data: invite, error: loadError } = await useFetch<{ role: string, expiresAt: string, methods: { password: boolean, discord: boolean } }>(
   '/api/v1/auth/invite', { query: { token } }
 )
-const { fetch: refreshSession } = useUserSession()
+const { fetch: refreshSession, clear, loggedIn, user } = useUserSession()
+// Signed in: the Discord button would link Discord to that account instead of using the invite.
+async function signOut() {
+  await $fetch('/api/v1/auth/logout', { method: 'POST' })
+  await clear()
+}
 
 const form = reactive({ username: '', password: '', confirm: '' })
 const error = ref('')
@@ -56,6 +61,22 @@ async function onSubmit() {
           color="neutral"
           variant="outline"
           block
+        />
+      </div>
+
+      <div
+        v-else-if="loggedIn"
+        class="space-y-3 px-4 py-4 text-sm"
+      >
+        <p class="text-toned">
+          {{ t('invite.signedIn', { name: user?.username }) }}
+        </p>
+        <UButton
+          :label="t('invite.signOut')"
+          color="neutral"
+          variant="outline"
+          block
+          @click="signOut"
         />
       </div>
 

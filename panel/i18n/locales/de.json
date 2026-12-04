@@ -695,6 +695,8 @@
     "submit": "Konto anlegen",
     "discord": "Weiter mit Discord",
     "invalid": "Dieser Einladungslink ist ungültig, abgelaufen oder schon benutzt. Bitte um einen neuen.",
-    "toLogin": "Zur Anmeldung"
+    "toLogin": "Zur Anmeldung",
+    "signedIn": "Du bist als {name} angemeldet. Melde dich ab, um die Einladung mit einem anderen Konto anzunehmen.",
+    "signOut": "Abmelden"
   }
 }

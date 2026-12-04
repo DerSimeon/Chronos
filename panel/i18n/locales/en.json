@@ -695,6 +695,8 @@
     "submit": "Create account",
     "discord": "Continue with Discord",
     "invalid": "This invite link is invalid, expired or already used. Ask for a new one.",
-    "toLogin": "Go to sign in"
+    "toLogin": "Go to sign in",
+    "signedIn": "You are signed in as {name}. Sign out to accept this invite with another account.",
+    "signOut": "Sign out"
   }
 }

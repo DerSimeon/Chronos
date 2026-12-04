@@ -14,6 +14,9 @@ const join = (...parts: string[]) => parts.filter(Boolean).join('/')
 const crumbs = computed(() => [{ label: 'volumes', path: '' }, ...cwd.value.split('/').filter(Boolean).map((p, i, a) => ({ label: p, path: a.slice(0, i + 1).join('/') }))])
 
 const { data: entries, refresh, status, error } = await useFetch<Entry[]>(base, { query: { path: cwd }, default: () => [], server: false })
+// Client-only fetch: the server renders it idle, the browser is already pending while hydrating. Spinner after mount only.
+const mounted = ref(false)
+onMounted(() => (mounted.value = true))
 
 async function call(fn: () => Promise<unknown>, success?: string) {
   try {
@@ -183,7 +186,7 @@ const columns = computed<TableColumn<Entry>[]>(() => [
         variant="ghost"
         size="sm"
         :aria-label="t('files.refresh')"
-        :loading="status === 'pending'"
+        :loading="mounted && status === 'pending'"
         @click="() => refresh()"
       />
     </div>

@@ -25,6 +25,8 @@ export function watchConsole(page: Page) {
   page.on('console', (m) => {
     // 4xx/5xx the UI handles itself show up as "Failed to load resource"; those are asserted per test.
     if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(m.text())
+    // Dev only: Vue's warning names the node that differs (the error above only says that one did).
+    if (m.type() === 'warning' && m.text().includes('Hydration')) errors.push(m.text().slice(0, 600))
   })
   return errors
 }
@@ -33,4 +35,6 @@ export function watchConsole(page: Page) {
 export async function open(page: Page, url: string) {
   await page.goto(url)
   await page.waitForFunction(() => !!(document.querySelector('#__nuxt') as { __vue_app__?: unknown } | null)?.__vue_app__)
+  // Dev server: the Nuxt DevTools dock floats over the bottom-left of the page and swallows clicks there.
+  await page.addStyleTag({ content: 'devframes-dock-embedded, nuxt-devtools-inspect-panel { display: none !important }' })
 }
