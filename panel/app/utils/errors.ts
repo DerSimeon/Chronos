@@ -10,16 +10,15 @@ export function formatDate(d: string | Date | null | undefined) {
   return new Date(d).toLocaleString('sv-SE', { timeZone: tryUseNuxtApp()?.$displayTz as string | undefined, hour12: false })
 }
 
-/** "3m ago", "2h ago", "4d ago"; future times as "in 3m" (for titles and compact columns). */
-export function timeAgo(d: string | Date | null | undefined) {
+/** "3h ago" / "vor 3 Std.", future times "in 3m", in the UI language (compact columns and titles). */
+export function timeAgo(d: string | Date | null | undefined, locale = tryUseNuxtApp()?.$i18n.locale.value ?? 'en') {
   if (!d) return '—'
-  const diff = (Date.now() - new Date(d).getTime()) / 1000
-  const s = Math.abs(diff)
-  if (s < 60) return diff < 0 ? 'in <1m' : 'just now'
-  for (const [unit, n] of [['d', 86400], ['h', 3600], ['m', 60]] as const) {
-    if (s >= n) return diff < 0 ? `in ${Math.floor(s / n)}${unit}` : `${Math.floor(s / n)}${unit} ago`
+  const diff = (new Date(d).getTime() - Date.now()) / 1000
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'narrow' })
+  for (const [unit, n] of [['day', 86400], ['hour', 3600], ['minute', 60]] as const) {
+    if (Math.abs(diff) >= n) return rtf.format(Math.trunc(diff / n), unit)
   }
-  return 'just now'
+  return rtf.format(0, 'second')
 }
 
 /** Compact binary size for gauges: 512K, 300M, 1.5G, 2.0T. */
