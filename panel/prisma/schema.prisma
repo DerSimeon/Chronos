@@ -122,6 +122,17 @@ model ApiToken {
   lastUsedAt       DateTime?
   revokedAt        DateTime?
   createdAt        DateTime        @default(now())
+  /// manual | oauth (an agent signed in through /oauth/authorize; `expiresAt` is the access token's, `grantExpiresAt` the sign-in's)
+  kind             String          @default("manual")
+  /// oauth: sha256 hex of the client id (refresh tokens only work for the client they were issued to)
+  clientIdHash     String?
+  /// oauth: the client's redirect host, shown on the Tokens page
+  clientHost       String?
+  /// oauth: sha256 hex of the current refresh token (one use)
+  refreshHash      String?         @unique
+  /// oauth: the refresh token before it; presenting it again revokes the grant (reuse = stolen)
+  prevRefreshHash  String?         @unique
+  grantExpiresAt   DateTime?
 
   @@index([userId])
   @@index([serviceAccountId])

@@ -52,7 +52,8 @@ test('invite link: a viewer limited to one stack signs up with a password', asyn
   await expect(page.getByRole('cell', { name: `e2e ${tag}` })).toBeVisible()
 
   // The invitee: a fresh browser without a session.
-  const guest = await (await browser.newContext()).newPage()
+  // Empty state: newContext() would inherit the project's signed-in storageState.
+  const guest = await (await browser.newContext({ storageState: { cookies: [], origins: [] } })).newPage()
   const guestErrors = watchConsole(guest)
   await open(guest, url)
   await expect(guest.getByText('You are invited to Chronos as viewer')).toBeVisible()

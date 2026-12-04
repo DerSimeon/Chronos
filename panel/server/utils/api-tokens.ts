@@ -35,5 +35,6 @@ export async function createApiToken(
 
 export const tokenSelect = {
   id: true, name: true, prefix: true, scopes: true, resourceIds: true,
-  expiresAt: true, lastUsedAt: true, revokedAt: true, createdAt: true
+  expiresAt: true, lastUsedAt: true, revokedAt: true, createdAt: true,
+  kind: true, clientHost: true, grantExpiresAt: true
 } as const

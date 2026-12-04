@@ -13,6 +13,7 @@ export default defineEventHandler(async (event) => {
   if (t.userId !== p.userId) await requireScope(event, 'admin:tokens')
   if (t.revokedAt) throw createError({ statusCode: 409, statusMessage: 'Token is revoked', data: { code: 'token_revoked' } })
   if (!t.expiresAt) throw createError({ statusCode: 409, statusMessage: 'Token never expires', data: { code: 'token_no_expiry' } })
+  if (t.kind === 'oauth') throw createError({ statusCode: 409, statusMessage: 'Agent sign-ins renew themselves; sign the agent in again for a longer one', data: { code: 'token_oauth' } })
   const expiresAt = new Date(Date.now() + RENEW_DAYS * 86_400_000)
   const record = await db.apiToken.update({ where: { id }, data: { expiresAt }, select: tokenSelect })
   await audit(event, { action: 'token.renew', resourceType: 'api_token', resourceId: id, detail: { name: t.name, expiresAt } })

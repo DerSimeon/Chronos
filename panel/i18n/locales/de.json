@@ -467,7 +467,8 @@
     "createdTitle": "Token erstellt",
     "createdHint": "Jetzt kopieren. Es wird nicht noch einmal angezeigt.",
     "copy": "Token kopieren",
-    "done": "Fertig"
+    "done": "Fertig",
+    "agent": "Agent"
   },
   "sa": {
     "title": "Dienstkonten",
@@ -698,5 +699,21 @@
     "toLogin": "Zur Anmeldung",
     "signedIn": "Du bist als {name} angemeldet. Melde dich ab, um die Einladung mit einem anderen Konto anzunehmen.",
     "signOut": "Abmelden"
+  },
+  "oauth": {
+    "title": "Agent-Anmeldung",
+    "asks": "{client} möchte Chronos als {user} verwenden.",
+    "redirect": "Zurück zu",
+    "invalid": "Diese Anmeldeanfrage kann nicht verwendet werden.",
+    "scopes": "Berechtigungen",
+    "stacksHelp": "Leer = alle Stacks, auf die du Zugriff hast.",
+    "stacksRequired": "Wähle die Stacks, die der Agent nutzen darf.",
+    "days": "Angemeldet für (Tage)",
+    "allow": "Erlauben",
+    "deny": "Ablehnen",
+    "elevated": "Admin-Ebene",
+    "elevatedHelp": "Standardmäßig aus. Nur für Agents, denen du wie einem Admin vertraust.",
+    "elevatedWarn": "Dieser Agent bekommt Admin-Rechte: {list}. Trotzdem erlauben?",
+    "confirmElevated": "Admin-Zugriff erlauben"
   }
 }

@@ -467,7 +467,8 @@
     "createdTitle": "Token created",
     "createdHint": "Copy it now. It will not be shown again.",
     "copy": "Copy token",
-    "done": "Done"
+    "done": "Done",
+    "agent": "agent"
   },
   "sa": {
     "title": "Service accounts",
@@ -698,5 +699,21 @@
     "toLogin": "Go to sign in",
     "signedIn": "You are signed in as {name}. Sign out to accept this invite with another account.",
     "signOut": "Sign out"
+  },
+  "oauth": {
+    "title": "Agent sign-in",
+    "asks": "{client} wants to use Chronos as {user}.",
+    "redirect": "Returns to",
+    "invalid": "This sign-in request can’t be used.",
+    "scopes": "Permissions",
+    "stacksHelp": "Empty = all stacks you can access.",
+    "stacksRequired": "Pick the stacks the agent may use.",
+    "days": "Signed in for (days)",
+    "allow": "Allow",
+    "deny": "Deny",
+    "elevated": "Admin-level",
+    "elevatedHelp": "Not ticked by default. Only for agents you trust like an admin.",
+    "elevatedWarn": "This agent gets admin-level rights: {list}. Allow anyway?",
+    "confirmElevated": "Allow admin access"
   }
 }

@@ -26,6 +26,7 @@ async function resolvePrincipal(event: H3Event): Promise<Principal | null> {
     if (!t || t.revokedAt || (t.expiresAt && t.expiresAt < new Date())) return null
     const owner = t.user ?? t.serviceAccount
     if (!owner || owner.disabledAt) return null
+    if (t.kind === 'oauth' && !oauthTokenAllowedHere(event)) return null
 
     if (!t.lastUsedAt || Date.now() - t.lastUsedAt.getTime() > 60_000) {
       db.apiToken.update({ where: { id: t.id }, data: { lastUsedAt: new Date() } }).catch(() => {})

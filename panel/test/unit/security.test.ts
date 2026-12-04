@@ -82,13 +82,23 @@ describe('§2.6 every endpoint checks access, every mutation audits', () => {
     .flatMap(e => (e.isDirectory() ? files(path.join(dir, e.name)) : e.name.endsWith('.ts') ? [path.join(dir, e.name)] : []))
   const handlers = [...files(path.join(root, 'api')), ...files(path.join(root, 'routes'))].map(f => ({ rel: path.relative(root, f).replace(/\\/g, '/'), src: readFileSync(f, 'utf8') }))
   // Public by design: they establish or end a session (and audit it).
-  const PUBLIC = new Set(['api/v1/auth/login.post.ts', 'api/v1/auth/logout.post.ts', 'api/v1/auth/methods.get.ts', 'api/v1/auth/recover.post.ts', 'api/v1/auth/invite.get.ts', 'api/v1/auth/invite.post.ts', 'routes/auth/discord.get.ts'])
+  const PUBLIC = new Set(['api/v1/auth/login.post.ts', 'api/v1/auth/logout.post.ts', 'api/v1/auth/methods.get.ts', 'api/v1/auth/recover.post.ts', 'api/v1/auth/invite.get.ts', 'api/v1/auth/invite.post.ts', 'routes/auth/discord.get.ts',
+    // OAuth for MCP clients: discovery documents, stateless registration, the token endpoint (code + PKCE or refresh token).
+    'routes/.well-known/oauth-protected-resource.get.ts', 'routes/.well-known/oauth-protected-resource/mcp.get.ts', 'routes/.well-known/oauth-authorization-server.get.ts',
+    'routes/oauth/register.post.ts', 'routes/oauth/token.post.ts',
+    // Bearer only; every tool calls a REST handler in-process, which does its own access check and audit.
+    'routes/mcp.ts'])
+  // Writes nothing (the client id is the signed registration), so nothing to audit.
+  const NO_AUDIT = new Set(['routes/oauth/register.post.ts'])
   const GUARD = /requireScope|requirePrincipal|requireSessionUser|loadStack|loadSchedule/
 
   it('found the handlers', () => expect(handlers.length).toBeGreaterThan(40))
   it.each(handlers.map(h => [h.rel, h.src]))('%s', (rel, src) => {
     if (!PUBLIC.has(rel)) expect(src, 'no access check').toMatch(GUARD)
-    if (/\.(post|put|patch|delete)\.ts$/.test(rel)) expect(src, 'mutation without audit').toMatch(/audit\(|startSession\(/)
+    if (/\.(post|put|patch|delete)\.ts$/.test(rel) && !NO_AUDIT.has(rel)) expect(src, 'mutation without audit').toMatch(/audit\(|startSession\(/)
+  })
+  it('mcp answers 401 without a bearer token', () => {
+    expect(handlers.find(h => h.rel === 'routes/mcp.ts')!.src).toMatch(/p\?\.type !== 'token'/)
   })
   it('login paths are rate limited', () => {
     for (const f of ['api/v1/auth/login.post.ts', 'api/v1/auth/recover.post.ts', 'api/v1/auth/invite.get.ts', 'api/v1/auth/invite.post.ts']) expect(handlers.find(h => h.rel === f)!.src).toContain('assertLoginAllowed(')

@@ -19,7 +19,7 @@ async function onSubmit() {
     await $fetch('/api/v1/auth/login', { method: 'POST', body: form })
     await refreshSession()
     useBoot().play()
-    await navigateTo('/')
+    await navigateTo(safeNext(route.query.next))
   } catch (e) {
     error.value = errorMessage(e)
   } finally {
@@ -88,7 +88,7 @@ const enabled = computed(() => Object.entries(methods.value ?? {}).filter(([, on
           color="neutral"
           variant="outline"
           block
-          to="/auth/discord"
+          :to="route.query.next ? `/auth/discord?next=${encodeURIComponent(safeNext(route.query.next))}` : '/auth/discord'"
           external
         />
       </div>

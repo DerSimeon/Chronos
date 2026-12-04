@@ -25,7 +25,7 @@ const { user } = useUserSession()
           :display-name="user?.displayName ?? user?.username ?? ''"
           :locale="null"
           :submit-label="t('welcome.continue')"
-          @saved="navigateTo('/')"
+          @saved="navigateTo(safeNext($route.query.next))"
         />
       </div>
     </div>

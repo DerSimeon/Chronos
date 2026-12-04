@@ -58,7 +58,9 @@ const handler = defineOAuthDiscordEventHandler({
     }
     await db.userIdentity.update({ where: { id: identity.id }, data: { displayName, lastLoginAt: new Date() } })
     await startSession(event, identity.user, 'discord')
-    return sendRedirect(event, '/')
+    const next = safeNext(getCookie(event, NEXT_COOKIE))
+    deleteCookie(event, NEXT_COOKIE, { path: '/auth/discord' })
+    return sendRedirect(event, next)
   },
   async onError(e, error) {
     const event = e as unknown as H3Event
@@ -68,6 +70,7 @@ const handler = defineOAuthDiscordEventHandler({
 })
 
 const INVITE_COOKIE = 'chronos_invite'
+const NEXT_COOKIE = 'chronos_next'
 
 export default defineEventHandler(async (event) => {
   if (!authMethods().discord) throw createError({ statusCode: 404, statusMessage: 'Discord login is disabled', data: { code: 'method_disabled' } })
@@ -78,5 +81,8 @@ export default defineEventHandler(async (event) => {
     if ((await getPrincipal(event))?.type === 'user') return sendRedirect(event, `/invite/${encodeURIComponent(invite)}`)
     setCookie(event, INVITE_COOKIE, invite, { httpOnly: true, sameSite: 'lax', secure: (process.env.CHRONOS_PUBLIC_URL ?? '').startsWith('https://'), path: '/auth/discord', maxAge: 600 })
   }
+  // Sign-in from a page that needs it (e.g. an agent's /oauth/authorize): come back there afterwards.
+  const next = safeNext(getQuery(event).next)
+  if (next !== '/') setCookie(event, NEXT_COOKIE, next, { httpOnly: true, sameSite: 'lax', secure: (process.env.CHRONOS_PUBLIC_URL ?? '').startsWith('https://'), path: '/auth/discord', maxAge: 600 })
   return handler(event as unknown as Parameters<typeof handler>[0])
 })

@@ -111,6 +111,9 @@ No escalation: creating or editing a role, an invite, a user (role, stack access
 | `/auth/invite` | GET `?token=` (valid? role, login methods) / POST `{token, username, password}` (creates the user, signs in; password method only). Discord: `/auth/discord?invite=<token>`. Rate-limited like login | public |
 | `/service-accounts[/:id]` | GET POST PATCH DELETE | admin:tokens |
 | `/tokens` (own), `/service-accounts/:id/tokens` | GET POST, DELETE `/:id` (revoke) | session / admin:tokens |
+| `/oauth/register`, `/oauth/token`, `/.well-known/oauth-*` | MCP client sign-in (OAuth 2.1, see "MCP server for agents"); public | — |
+| `/oauth/authorize` (GET, POST) under `/api/v1` | consent page data / decision → redirect URL with code | session |
+| `/mcp` | MCP Streamable HTTP (stateless, JSON). Bearer only | per tool |
 | `/tokens/:id/renew` | POST: expiry = now + 90 days, same token value. Session only (a token can't extend itself); 409 if revoked or never expiring | session (own) / admin:tokens |
 | `/templates[/:slug]` | GET (built-ins from `server/assets/templates/*.yaml`; custom templates later) | template:read |
 | `/stacks` POST `{template, values}` | Creates from a template: values validated against the spec (422 with per-field issues), ports allocated, secrets generated if empty | stack:create (+ stack:secrets if the template has secrets) |
@@ -201,7 +204,7 @@ Left out of M8 on purpose. Each needs schema/API work before the UI:
 - ~~**Per-stack CPU/memory sparklines**~~ ✅: a Nitro plugin samples running stack containers every 15 s (one-shot stats; CPU from counter deltas), keeps 10 minutes in memory; `GET /usage`; two sparklines per running card.
 - ~~**Token "Renew 90d"**~~ ✅: `POST /tokens/:id/renew`, button on tokens that expire.
 
-### MCP server for agents (planned, not built)
+### MCP server for agents (steps 1–2 built: sign-in + read-only tools)
 
 Goal: AI agents (Claude Code, Claude Desktop, other MCP clients) operate Chronos through the same scopes, stack limits and audit trail as people. The user signs the agent in through the browser; the agent never sees a password or a long-lived manual token.
 
@@ -214,7 +217,7 @@ Goal: AI agents (Claude Code, Claude Desktop, other MCP clients) operate Chronos
 4. Authorization code + PKCE S256 only. `/oauth/authorize` opens in the user's browser: normal panel login (password, Discord, whatever `CHRONOS_AUTH_METHODS` allows; no new login path), then a consent page: client name and redirect host, scopes (pre-ticked from the request, capped by the user's role), stacks (capped by the user's stack access), lifetime (default 30 days). `resource` parameter required and checked (RFC 8707), so a token is only valid for this panel's `/mcp`.
 5. `/oauth/token` issues a short access token (1 h) and a rotating refresh token (one use, reuse revokes the whole grant).
 
-**Storage and checks.** A grant is an `ApiToken` row of kind `oauth` (client id, user, scopes, resourceIds, expiry, refresh hash), so `resolvePrincipal`, role capping, stack narrowing, `lastUsedAt`, revocation and the audit actor work unchanged. The Tokens page lists them as "Connected agents" with revoke. `stack:unsafe`, `admin:*` and `stack:secrets` are never grantable to agents.
+**Storage and checks.** A grant is an `ApiToken` row of kind `oauth` (client id, user, scopes, resourceIds, expiry, refresh hash), so `resolvePrincipal`, role capping, stack narrowing, `lastUsedAt`, revocation and the audit actor work unchanged. The Tokens page lists them as "Connected agents" with revoke. `stack:unsafe`, `admin:*` and `stack:secrets` are admin-level for agents: never advertised in `scopes_supported` or pre-ticked; the user ticks them in a separate box and confirms with a second click, and the consent POST refuses them without `confirmElevated`.
 
 **Tools** (each one calls the same service code as the HTTP handlers, with `requireScope` / `loadStack` on the token's principal, and is audited with `via: 'mcp'`):
 | Tool | Scope | Notes |
@@ -227,6 +230,15 @@ Goal: AI agents (Claude Code, Claude Desktop, other MCP clients) operate Chronos
 | `list_backups`, `create_backup`, `restore_backup` | backup:* | restore marked destructive |
 | `list_schedules`, `run_schedule` | schedule:read / run | |
 Resources: stack compose (secrets masked) and the template list. No tool returns secret values.
+
+**Built (2026-12-04).**
+- Discovery: `/.well-known/oauth-protected-resource` (also `/mcp` suffixed) and `/.well-known/oauth-authorization-server`. CORS `*` on these, `/oauth/register`, `/oauth/token` and `/mcp` (no cookies there).
+- `/oauth/register`: DCR for public clients; stores nothing, the client id is the registration signed with an HKDF key from the master key. Redirect URIs: https, or http to loopback (port may change later). Client ID Metadata Documents: not yet (needs an outbound fetch; DCR covers Claude Code, Claude Desktop and the Inspector).
+- `/oauth/authorize` is a panel page (login with `?next=` first, password or Discord), consent data and decision via `GET/POST /api/v1/oauth/authorize` (session only). Codes: 60 s, one use, in process memory.
+- `/oauth/token`: code + PKCE S256 + exact redirect + client, then an `ApiToken` row `kind=oauth` (`clientIdHash`, `clientHost`, `grantExpiresAt`); refresh rotates, presenting the previous refresh token revokes the grant (audit `oauth.refresh_reused`).
+- Agent tokens only work on `/mcp` (else 401). `/mcp` tools call the REST handlers in-process with the caller's token plus a per-process key (`x-chronos-mcp`), so scopes, stack limits, path guard and audit are the handler's own. Manual API tokens work on `/mcp` too.
+- Tools: `list_stacks`, `stack_status`, `service_logs`, `list_files`, `read_file`, `list_backups`, `list_schedules`. Tokens page labels agent rows and hides Renew for them.
+- Connect: `claude mcp add --transport http chronos <panel>/mcp`, then `/mcp` in Claude Code to sign in.
 
 **Build.** `@modelcontextprotocol/sdk` (reason: protocol + Streamable HTTP transport; the OAuth endpoints are our own, small). Steps: OAuth tables + endpoints + consent page, then `/mcp` with read-only tools, then mutating tools, then the Connected agents UI. Tests: PKCE/redirect/resource validation table, refresh rotation and reuse detection, scope and stack capping, a tool denied without its scope, e2e sign-in with the MCP Inspector.
 
