@@ -703,6 +703,7 @@
     "title": "Agent sign-in",
     "asks": "{client} wants to use Chronos as {user}.",
     "redirect": "Returns to",
+    "site": "Published by",
     "invalid": "This sign-in request can’t be used.",
     "scopes": "Permissions",
     "stacksHelp": "Empty = all stacks you can access.",

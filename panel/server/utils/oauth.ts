@@ -1,4 +1,6 @@
 import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto'
+import { lookup } from 'node:dns/promises'
+import { BlockList, isIP } from 'node:net'
 import * as z from 'zod'
 import type { H3Event } from 'h3'
 import { AGENT_ELEVATED, SCOPES, type Scope } from '../../shared/utils/scopes'
@@ -58,6 +60,74 @@ export function decodeClientId(id: string): OAuthClient | null {
     return null
   }
 }
+
+// --- Client ID Metadata Documents ---------------------------------------------------------------------------------
+// A client id may also be an https URL that serves the client's metadata (MCP 2025-11-25, draft-ietf-oauth-client-id-
+// metadata-document). The panel fetches it while the user is on the consent page. It is an outbound request to a URL
+// that anyone can pick, so: https only, public addresses only, no redirects, 5 s, 5 KB.
+
+const PRIVATE = new BlockList()
+for (const [net, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]] as const) PRIVATE.addSubnet(net, bits, 'ipv4')
+for (const [net, bits] of [['::', 127], ['64:ff9b::', 96], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8]] as const) PRIVATE.addSubnet(net, bits, 'ipv6')
+
+/** False for loopback, private, link-local, CGNAT and multicast addresses (IPv4-mapped IPv6 is checked as IPv4). */
+export function publicAddress(ip: string) {
+  const family = isIP(ip)
+  return family !== 0 && !PRIVATE.check(ip, family === 6 ? 'ipv6' : 'ipv4')
+}
+
+/** The shape a metadata URL must have: https, a path, no credentials, query or fragment, no IP literal. */
+export function metadataUrlOk(id: string) {
+  let u: URL
+  try {
+    u = new URL(id)
+  } catch {
+    return false
+  }
+  return u.protocol === 'https:' && u.pathname.length > 1 && !u.search && !u.hash && !u.username && !u.password
+    && isIP(u.hostname.replace(/^\[|\]$/g, '')) === 0 && u.hostname.includes('.')
+}
+
+const metadataSchema = z.object({
+  client_id: z.string(),
+  client_name: z.string().trim().min(1).max(80).optional(),
+  redirect_uris: z.array(z.string().max(2000)).min(1).max(10),
+  token_endpoint_auth_method: z.literal('none').default('none')
+})
+
+/** The fetched document must name itself and only list redirect URIs we would accept at registration. */
+export function parseClientMetadata(id: string, doc: unknown): OAuthClient | null {
+  const r = metadataSchema.safeParse(doc)
+  if (!r.success || r.data.client_id !== id || !r.data.redirect_uris.every(validRedirectUri)) return null
+  return { name: r.data.client_name ?? new URL(id).hostname, redirectUris: r.data.redirect_uris }
+}
+
+const METADATA_MAX = 5 * 1024
+const METADATA_TTL_MS = 5 * 60_000
+// ponytail: per-process cache, 5 min, no Cache-Control parsing; fine for a handful of clients.
+const metadataCache = new Map<string, { client: OAuthClient, until: number }>()
+
+async function fetchClientMetadata(id: string): Promise<OAuthClient | null> {
+  const hit = metadataCache.get(id)
+  if (hit && hit.until > Date.now()) return hit.client
+  // ponytail: the address is checked, then fetch resolves again (DNS rebinding window); pin the address if that matters.
+  const addrs = await lookup(new URL(id).hostname, { all: true }).catch(() => [])
+  if (!addrs.length || !addrs.every(a => publicAddress(a.address))) return null
+  try {
+    const res = await fetch(id, { redirect: 'error', signal: AbortSignal.timeout(5000), headers: { accept: 'application/json' } })
+    if (!res.ok || Number(res.headers.get('content-length') ?? 0) > METADATA_MAX) return null
+    const body = await res.text()
+    if (body.length > METADATA_MAX) return null
+    const client = parseClientMetadata(id, JSON.parse(body))
+    if (client) metadataCache.set(id, { client, until: Date.now() + METADATA_TTL_MS })
+    return client
+  } catch {
+    return null
+  }
+}
+
+/** A signed registration (DCR) or a metadata URL (CIMD). */
+export const resolveClient = (id: string) => id.startsWith('https://') ? (metadataUrlOk(id) ? fetchClientMetadata(id) : Promise.resolve(null)) : Promise.resolve(decodeClientId(id))
 
 // --- redirect URIs ------------------------------------------------------------------------------------------------
 
@@ -217,10 +287,10 @@ export const authorizeRequestSchema = z.object({
 export type AuthorizeRequest = z.infer<typeof authorizeRequestSchema>
 
 /** Checks the client's request; throws 400 with a reason the consent page shows (never redirects to an unchecked URI). */
-export function checkAuthorizeRequest(input: unknown) {
+export async function checkAuthorizeRequest(input: unknown) {
   const r = authorizeRequestSchema.safeParse(input)
   if (!r.success) throw createError({ statusCode: 400, statusMessage: `Invalid sign-in request: ${r.error.issues[0]?.path.join('.')}`, data: { code: 'oauth_invalid_request' } })
-  const client = decodeClientId(r.data.client_id)
+  const client = await resolveClient(r.data.client_id)
   if (!client) throw createError({ statusCode: 400, statusMessage: 'Unknown client', data: { code: 'oauth_invalid_client' } })
   if (!redirectAllowed(client.redirectUris, r.data.redirect_uri)) throw createError({ statusCode: 400, statusMessage: 'Redirect URI not registered for this client', data: { code: 'oauth_invalid_redirect' } })
   if (r.data.resource.replace(/\/+$/, '') !== mcpResource()) throw createError({ statusCode: 400, statusMessage: `This sign-in is for ${r.data.resource}, not ${mcpResource()}`, data: { code: 'oauth_invalid_target' } })

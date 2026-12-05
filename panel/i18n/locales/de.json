@@ -703,6 +703,7 @@
     "title": "Agent-Anmeldung",
     "asks": "{client} möchte Chronos als {user} verwenden.",
     "redirect": "Zurück zu",
+    "site": "Veröffentlicht von",
     "invalid": "Diese Anmeldeanfrage kann nicht verwendet werden.",
     "scopes": "Berechtigungen",
     "stacksHelp": "Leer = alle Stacks, auf die du Zugriff hast.",

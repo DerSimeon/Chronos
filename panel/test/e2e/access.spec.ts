@@ -113,9 +113,21 @@ test('connected agent: signed in through OAuth, listed, disconnected', async ({ 
     response_type: 'code', client_id: reg.client_id, redirect_uri: 'http://127.0.0.1:9/cb', resource: `${baseURL}/mcp`,
     code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256'
   }
-  const dec = await page.request.post('/api/v1/oauth/authorize', { data: { request: req, approve: true, scopes: ['stack:read', 'admin:audit'], confirmElevated: true, days: 7 } })
-  expect(dec.status(), await dec.text()).toBe(200)
-  const code = new URL((await dec.json() as { redirect: string }).redirect).searchParams.get('code')!
+  // The consent page as the user sees it: reads pre-ticked, admin-level needs a second click.
+  await page.route('http://127.0.0.1:9/**', r => r.fulfill({ body: 'ok' }))
+  await open(page, `/oauth/authorize?${new URLSearchParams(req)}`)
+  await expect(page.getByText(name)).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'stack:read' })).toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'stack:deploy' })).not.toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'admin:audit' })).not.toBeChecked()
+  await page.getByRole('checkbox', { name: 'admin:audit' }).click()
+  await page.getByRole('button', { name: 'Allow', exact: true }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'admin:audit' })).toBeVisible()
+  const callback = page.waitForURL(/^http:\/\/127\.0\.0\.1:9\/cb\?/)
+  await page.getByRole('button', { name: 'Allow admin access' }).click()
+  await callback
+  const code = new URL(page.url()).searchParams.get('code')!
+  expect(code).toBeTruthy()
   const tok = await (await page.request.post('/oauth/token', {
     form: { grant_type: 'authorization_code', code, redirect_uri: req.redirect_uri, client_id: reg.client_id, code_verifier: verifier, resource: req.resource }
   })).json() as { access_token: string }

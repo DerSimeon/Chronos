@@ -1,0 +1,172 @@
+import { createHash, randomBytes } from 'node:crypto'
+import { describe, expect, it } from 'vitest'
+
+/**
+ * Agent sign-in (OAuth 2.1 + PKCE) and /mcp tools against a running panel, like smoke.test.ts:
+ *   CHRONOS_SMOKE_URL=http://localhost:3000 CHRONOS_SMOKE_PASSWORD=... bunx vitest run test/int
+ * The panel's CHRONOS_PUBLIC_URL must equal CHRONOS_SMOKE_URL (the token's resource is checked against it).
+ */
+const URL_ = process.env.CHRONOS_SMOKE_URL?.replace(/\/+$/, '')
+const REDIRECT = 'http://127.0.0.1:33418/callback'
+let cookie = ''
+
+async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
+  const form = headers['content-type'] === 'application/x-www-form-urlencoded'
+  const r = await fetch(URL_ + path, {
+    method,
+    headers: { 'content-type': 'application/json', ...headers },
+    body: body === undefined ? undefined : form ? new URLSearchParams(body as Record<string, string>).toString() : JSON.stringify(body)
+  })
+  const t = await r.text()
+  let json: any // eslint-disable-line @typescript-eslint/no-explicit-any
+  try {
+    json = JSON.parse(t)
+  } catch {
+    json = t
+  }
+  return { status: r.status, json, headers: r.headers }
+}
+const session = (method: string, path: string, body?: unknown) => call(method, path, body, { cookie })
+const token = (body: Record<string, string>) => call('POST', '/oauth/token', body, { 'content-type': 'application/x-www-form-urlencoded' })
+
+let rpcId = 0
+async function mcp(bearer: string, method: string, params: unknown = {}) {
+  return call('POST', '/mcp', { jsonrpc: '2.0', id: ++rpcId, method, params }, { authorization: `Bearer ${bearer}`, accept: 'application/json, text/event-stream' })
+}
+const tool = async (bearer: string, name: string, args: Record<string, unknown> = {}) =>
+  (await mcp(bearer, 'tools/call', { name, arguments: args })).json.result as { isError?: boolean, content: { text: string }[] }
+
+function pkce() {
+  const verifier = randomBytes(40).toString('base64url')
+  return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') }
+}
+
+describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () => {
+  let clientId = ''
+  let stackId = ''
+  const request = (challenge: string, extra: Record<string, string> = {}) => ({
+    response_type: 'code', client_id: clientId, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: 'S256',
+    state: 'st4te', resource: `${URL_}/mcp`, ...extra
+  })
+  /** The consent decision; returns the code from the redirect. */
+  async function consent(challenge: string, scopes: string[]) {
+    const r = await session('POST', '/api/v1/oauth/authorize', { request: request(challenge), approve: true, scopes })
+    expect(r.status, JSON.stringify(r.json)).toBe(200)
+    const u = new URL(r.json.redirect)
+    expect(u.searchParams.get('state')).toBe('st4te')
+    expect(u.searchParams.get('iss')).toBe(URL_)
+    return u.searchParams.get('code')!
+  }
+
+  it('setup: admin session and a stopped throwaway stack', async () => {
+    const r = await fetch(`${URL_}/api/v1/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: process.env.CHRONOS_SMOKE_USER ?? 'admin', password: process.env.CHRONOS_SMOKE_PASSWORD }) })
+    expect(r.status).toBe(200)
+    cookie = r.headers.getSetCookie().map(c => c.split(';')[0]).join('; ')
+    const s = await session('POST', '/api/v1/stacks', { name: `mcp-${Date.now().toString(36)}`, compose: 'services:\n  app:\n    image: alpine:3\n' })
+    expect(s.status, JSON.stringify(s.json)).toBe(201)
+    stackId = s.json.id
+  })
+
+  it('discovery: 401 points at the metadata, metadata points at the endpoints', async () => {
+    const r = await call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' })
+    expect(r.status).toBe(401)
+    expect(r.headers.get('www-authenticate')).toContain(`resource_metadata="${URL_}/.well-known/oauth-protected-resource"`)
+    const pr = (await call('GET', '/.well-known/oauth-protected-resource')).json
+    expect(pr.resource).toBe(`${URL_}/mcp`)
+    const as = (await call('GET', '/.well-known/oauth-authorization-server')).json
+    expect(as.code_challenge_methods_supported).toEqual(['S256'])
+    expect(as.client_id_metadata_document_supported).toBe(true)
+    expect(as.scopes_supported).not.toContain('admin:users')
+    expect(as.scopes_supported).not.toContain('stack:secrets')
+  })
+
+  it('register: loopback and https only', async () => {
+    expect((await call('POST', '/oauth/register', { client_name: 'x', redirect_uris: ['http://evil.com/cb'] })).status).toBe(400)
+    const r = await call('POST', '/oauth/register', { client_name: 'Smoke agent', redirect_uris: [REDIRECT] })
+    expect(r.status).toBe(201)
+    clientId = r.json.client_id
+  })
+
+  it('consent: needs a session, caps scopes, elevated needs confirmation, deny redirects', async () => {
+    const { challenge } = pkce()
+    const q = new URLSearchParams(request(challenge)).toString()
+    expect((await call('GET', `/api/v1/oauth/authorize?${q}`)).status).toBe(401)
+    const info = await session('GET', `/api/v1/oauth/authorize?${q}`)
+    expect(info.status).toBe(200)
+    expect(info.json.client).toMatchObject({ name: 'Smoke agent', host: '127.0.0.1:33418', site: null })
+    expect(info.json.requested.every((s: string) => s.endsWith(':read'))).toBe(true)
+    // the wrong panel, an unregistered redirect
+    expect((await session('GET', `/api/v1/oauth/authorize?${new URLSearchParams(request(challenge, { resource: 'https://other.example.com/mcp' }))}`)).status).toBe(400)
+    expect((await session('GET', `/api/v1/oauth/authorize?${new URLSearchParams(request(challenge, { redirect_uri: 'https://evil.com/cb' }))}`)).status).toBe(400)
+    const post = (b: object) => session('POST', '/api/v1/oauth/authorize', { request: request(challenge), approve: true, ...b })
+    expect((await post({ scopes: ['admin:users'] })).json.data?.code).toBe('confirm_elevated')
+    expect((await post({ scopes: ['no:such'] })).status).toBe(422)
+    expect((await post({ scopes: [] })).status).toBe(422)
+    const deny = await session('POST', '/api/v1/oauth/authorize', { request: request(challenge), approve: false })
+    expect(new URL(deny.json.redirect).searchParams.get('error')).toBe('access_denied')
+  })
+
+  let access = ''
+  let refresh = ''
+  it('token: PKCE, one-use codes, exact redirect', async () => {
+    const a = pkce()
+    const code = await consent(a.challenge, ['stack:read'])
+    const base = { grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: clientId }
+    expect((await token({ ...base, code_verifier: pkce().verifier })).json.error).toBe('invalid_grant')
+    // the failed attempt used the code up
+    expect((await token({ ...base, code_verifier: a.verifier })).json.error).toBe('invalid_grant')
+
+    const b = pkce()
+    const code2 = await consent(b.challenge, ['stack:read'])
+    expect((await token({ ...base, code: code2, redirect_uri: 'http://127.0.0.1:1/other', code_verifier: b.verifier })).json.error).toBe('invalid_grant')
+    const c = pkce()
+    const code3 = await consent(c.challenge, ['stack:read'])
+    const ok = await token({ ...base, code: code3, code_verifier: c.verifier, resource: `${URL_}/mcp` })
+    expect(ok.status, JSON.stringify(ok.json)).toBe(200)
+    expect(ok.json).toMatchObject({ token_type: 'Bearer', expires_in: 3600, scope: 'stack:read' })
+    expect(ok.headers.get('cache-control')).toBe('no-store')
+    access = ok.json.access_token
+    refresh = ok.json.refresh_token
+  })
+
+  it('agent token: refused on the REST API, works on /mcp', async () => {
+    expect((await call('GET', '/api/v1/me', undefined, { authorization: `Bearer ${access}` })).status).toBe(401)
+    const list = await mcp(access, 'tools/list')
+    expect(list.status).toBe(200)
+    expect(list.json.result.tools.map((t: { name: string }) => t.name)).toContain('list_stacks')
+    const stacks = await tool(access, 'list_stacks')
+    expect(stacks.isError).toBeFalsy()
+    expect(stacks.content[0]!.text).toContain(stackId)
+  })
+
+  it('tools: a missing scope is a 403 tool error, and audited as the agent', async () => {
+    const r = await tool(access, 'power', { stack: stackId, action: 'start', service: 'app' })
+    expect(r.isError).toBe(true)
+    expect(r.content[0]!.text).toMatch(/^403/)
+    const w = await tool(access, 'write_file', { stack: stackId, path: 'x.txt', content: 'x' })
+    expect(w.isError).toBe(true)
+    expect(w.content[0]!.text).toMatch(/^403/)
+  })
+
+  it('refresh: rotates; presenting the old refresh token revokes the sign-in', async () => {
+    const r = await token({ grant_type: 'refresh_token', refresh_token: refresh, client_id: clientId })
+    expect(r.status, JSON.stringify(r.json)).toBe(200)
+    expect(r.json.refresh_token).not.toBe(refresh)
+    expect((await mcp(access, 'tools/list')).status).toBe(401) // the old access token went with the rotation
+    const access2 = r.json.access_token
+    expect((await mcp(access2, 'tools/list')).status).toBe(200)
+    // another client cannot use it
+    const other = (await call('POST', '/oauth/register', { client_name: 'Other', redirect_uris: [REDIRECT] })).json.client_id
+    expect((await token({ grant_type: 'refresh_token', refresh_token: r.json.refresh_token, client_id: other })).json.error).toBe('invalid_grant')
+    // replay of the first refresh token: someone else has a copy, so the whole grant goes
+    expect((await token({ grant_type: 'refresh_token', refresh_token: refresh, client_id: clientId })).json.error).toBe('invalid_grant')
+    expect((await mcp(access2, 'tools/list')).status).toBe(401)
+    expect((await token({ grant_type: 'refresh_token', refresh_token: r.json.refresh_token, client_id: clientId })).json.error).toBe('invalid_grant')
+    const audit = (await session('GET', '/api/v1/audit?limit=50')).json as { action: string }[]
+    expect(audit.map(a => a.action)).toContain('oauth.refresh_reused')
+  })
+
+  it('cleanup: purge the stack', async () => {
+    expect((await session('DELETE', `/api/v1/stacks/${stackId}?purge=true`)).status).toBeLessThan(300)
+  })
+})

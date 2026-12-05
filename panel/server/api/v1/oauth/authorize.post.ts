@@ -14,7 +14,7 @@ const body = z.object({
 export default defineEventHandler(async (event) => {
   const p = await requireSessionUser(event)
   const b = await readValidatedBody(event, body.parse)
-  const { req, client } = checkAuthorizeRequest(b.request)
+  const { req, client } = await checkAuthorizeRequest(b.request)
   if (!b.approve) {
     await audit(event, { action: 'oauth.authorize', result: 'denied', detail: { client: client.name, reason: 'user_denied' } })
     return { redirect: authorizeRedirect(req, { error: 'access_denied' }) }

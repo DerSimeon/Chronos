@@ -2,7 +2,7 @@
 /** An MCP client asks to act as the signed-in user: pick permissions, stacks and lifetime, then allow or deny. */
 definePageMeta({ layout: false })
 
-interface Info { client: { name: string, host: string }, grantable: string[], elevated: string[], requested: string[], restrictedTo: string[], days: number[] }
+interface Info { client: { name: string, host: string, site: string | null }, grantable: string[], elevated: string[], requested: string[], restrictedTo: string[], days: number[] }
 const route = useRoute()
 const { t } = useI18n()
 const { user } = useUserSession()
@@ -78,6 +78,10 @@ async function decide(approve: boolean) {
               <span class="font-mono text-highlighted">{{ user?.username }}</span>
             </template>
           </i18n-t>
+          <span
+            v-if="info.client.site"
+            class="block text-xs text-muted"
+          >{{ t('oauth.site') }} <span class="font-mono">{{ info.client.site }}</span></span>
           <span class="block text-xs text-muted">{{ t('oauth.redirect') }} <span class="font-mono">{{ info.client.host }}</span></span>
         </p>
 
