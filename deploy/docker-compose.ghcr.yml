@@ -1,0 +1,8 @@
+# Prebuilt panel image from GitHub Container Registry instead of building ../panel.
+# Needs only this folder on the server (docker-compose.yml, this file, .env). In .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.ghcr.yml
+# then `docker compose pull && docker compose up -d`. Pin a release with CHRONOS_VERSION=x.y.z (default: latest = main).
+services:
+  chronos:
+    build: !reset null
+    image: ghcr.io/dersimeon/chronos:${CHRONOS_VERSION:-latest}

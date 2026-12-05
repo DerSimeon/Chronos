@@ -10,8 +10,22 @@ One Linux host with Docker. Chronos runs as three containers: the panel, its Pos
 
 ## 2. Get the code and configure
 
+Either the prebuilt image (no build on the server, `linux/amd64` and `linux/arm64`):
+
 ```sh
-git clone <your chronos repo> /opt/chronos
+mkdir -p /opt/chronos/deploy && cd /opt/chronos/deploy
+base=https://raw.githubusercontent.com/DerSimeon/Chronos/main/deploy
+curl -fsSL -O $base/docker-compose.yml -O $base/docker-compose.ghcr.yml
+curl -fsSL $base/.env.example -o .env
+echo 'COMPOSE_FILE=docker-compose.yml:docker-compose.ghcr.yml' >> .env
+```
+
+`latest` follows `main`; set `CHRONOS_VERSION=x.y.z` in `.env` to pin a release tag.
+
+Or build from source:
+
+```sh
+git clone https://github.com/DerSimeon/Chronos.git /opt/chronos
 cd /opt/chronos/deploy
 cp .env.example .env
 ```
@@ -42,7 +56,7 @@ If you change `CHRONOS_DATA_ROOT`, use the new path in both commands.
 ## 4. Start
 
 ```sh
-docker compose up -d --build
+docker compose up -d --build   # prebuilt image: docker compose pull && docker compose up -d
 docker compose ps          # chronos, postgres and socket-proxy are up
 docker compose logs chronos | tail
 ```
@@ -73,8 +87,8 @@ CHRONOS_TRUST_PROXY=true
 ## 6. Upgrades
 
 ```sh
-cd /opt/chronos && git pull
-cd deploy && docker compose up -d --build
+cd /opt/chronos/deploy && docker compose pull && docker compose up -d   # prebuilt image
+cd /opt/chronos && git pull && cd deploy && docker compose up -d --build   # from source
 ```
 
 Migrations run on start. Game server containers keep running while the panel restarts.

@@ -14,7 +14,7 @@ Self-hosted panel for game servers and Docker Compose stacks. Plan: `docs/PLAN.m
 - New migration (agents: `prisma migrate dev` is interactive-only): `mkdir prisma/migrations/<UTC yyyymmddHHMMSS>_<name>` then `bunx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script -o <dir>/migration.sql`, review, `bunx prisma migrate deploy && bunx prisma generate`. Never edit applied migrations
 - `bun run recover [username]`: break-glass one-time login link (prod: `docker compose exec chronos bun scripts/recover.ts [username]`)
 - `bun run typecheck`, `bun run lint`, `bun run test`: must all pass. API smoke against a running panel: `CHRONOS_SMOKE_URL=http://localhost:3000 CHRONOS_SMOKE_PASSWORD=... bunx vitest run test/int`. Browser e2e: `CHRONOS_E2E_URL=... CHRONOS_E2E_PASSWORD=... bun run test:e2e` (`test/e2e/`, English UI; navigate with `open()` from `helpers.ts` so clicks wait for hydration; find dialogs by name, the dev DevTools prompt is a dialog too)
-- Prod: `cd deploy && docker compose up -d --build`
+- Prod: `cd deploy && docker compose up -d --build`, or the CI-built image `ghcr.io/dersimeon/chronos` via `docker-compose.ghcr.yml` (CI `image` job pushes it after check + smoke)
 
 ## Structure (panel/)
 - `app/`: Nuxt UI pages/components. Use Nuxt UI components before custom ones. Use `useFetch` / `useRequestFetch` for SSR data (plain `$fetch` during SSR drops the session cookie)
