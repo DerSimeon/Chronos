@@ -5,7 +5,7 @@ const { data: methods } = await useFetch('/api/v1/auth/methods')
 const route = useRoute()
 const { t, locale, locales, setLocale } = useI18n()
 
-const queryErrors: Record<string, string> = { discord_not_linked: 'login.discordNotLinked', discord_failed: 'login.discordFailed', invite_invalid: 'invite.invalid' }
+const queryErrors: Record<string, string> = { discord_not_linked: 'login.discordNotLinked', discord_failed: 'login.discordFailed', discord_unavailable: 'login.discordUnavailable', invite_invalid: 'invite.invalid' }
 const queryError = queryErrors[route.query.error as string]
 const error = ref(queryError ? t(queryError) : '')
 const loading = ref(false)

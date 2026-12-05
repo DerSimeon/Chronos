@@ -50,7 +50,8 @@
     "discord": "Mit Discord fortfahren",
     "methods": "Login",
     "discordNotLinked": "Dieses Discord-Konto ist mit keinem Chronos-Benutzer verknüpft. Bitte einen Admin, es zu verknüpfen.",
-    "discordFailed": "Discord-Anmeldung fehlgeschlagen. Versuche es erneut oder melde dich mit Passwort an, falls aktiviert."
+    "discordFailed": "Discord-Anmeldung fehlgeschlagen. Versuche es erneut oder melde dich mit Passwort an, falls aktiviert.",
+    "discordUnavailable": "Discord antwortet gerade nicht. Versuche es in einer Minute erneut."
   },
   "recover": {
     "title": "Wiederherstellungs-Login",

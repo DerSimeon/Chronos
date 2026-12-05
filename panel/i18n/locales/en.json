@@ -50,7 +50,8 @@
     "discord": "Continue with Discord",
     "methods": "Auth",
     "discordNotLinked": "This Discord account is not linked to a Chronos user. Ask an admin to link it.",
-    "discordFailed": "Discord login failed. Try again, or use password login if enabled."
+    "discordFailed": "Discord login failed. Try again, or use password login if enabled.",
+    "discordUnavailable": "Discord is not responding right now. Try again in a minute."
   },
   "recover": {
     "title": "Recovery login",

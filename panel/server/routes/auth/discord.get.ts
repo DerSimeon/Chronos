@@ -84,5 +84,13 @@ export default defineEventHandler(async (event) => {
   // Sign-in from a page that needs it (e.g. an agent's /oauth/authorize): come back there afterwards.
   const next = safeNext(getQuery(event).next)
   if (next !== '/') setCookie(event, NEXT_COOKIE, next, { httpOnly: true, sameSite: 'lax', secure: (process.env.CHRONOS_PUBLIC_URL ?? '').startsWith('https://'), path: '/auth/discord', maxAge: 600 })
-  return handler(event as unknown as Parameters<typeof handler>[0])
+  try {
+    return await handler(event as unknown as Parameters<typeof handler>[0])
+  } catch (error) {
+    // nuxt-auth-utils hands only 4xx answers to onError; Discord down (5xx) or unreachable is thrown past it.
+    // Anything else (our own onSuccess) stays a real error.
+    if ((error as Error).name !== 'FetchError') throw error
+    await audit(event, { action: 'auth.login', result: 'error', actor: { type: 'anonymous' }, detail: { method: 'discord', error: (error as Error).message?.slice(0, 300) } })
+    return sendRedirect(event, '/login?error=discord_unavailable')
+  }
 })
