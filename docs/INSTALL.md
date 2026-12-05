@@ -82,6 +82,12 @@ CHRONOS_PUBLIC_URL=https://panel.example.com
 CHRONOS_TRUST_PROXY=true
 ```
 
+**nginx**: `deploy/nginx/chronos.conf` is a ready template (TLS, real client IP, streaming logs, large uploads). Copy it to `/etc/nginx/sites-available/` (or `conf.d/`), replace `panel.example.com`, then run `nginx -t && systemctl reload nginx`.
+
+**Cloudflare**: proxy the panel record (orange cloud) and set SSL/TLS to **Full (strict)**. Create an origin certificate under SSL/TLS > Origin Server and save it as `/etc/ssl/cloudflare/chronos.pem` and `chronos.key` (mode 600). Browsers only trust this certificate through Cloudflare. Then let only Cloudflare reach 443: enable Authenticated Origin Pulls (commented lines in the template), or allow only Cloudflare's IP ranges in the firewall. Cloudflare Free/Pro stop uploads at 100 MB, so use SFTP for bigger files. Cloudflare only proxies HTTP: game ports and SFTP need DNS-only records (grey cloud), which show the server's IP.
+
+**SFTP**: SSH is not HTTP, so it skips nginx and Cloudflare. In `.env`, set `CHRONOS_SFTP_BIND=0.0.0.0:2022` (inside the container) and `CHRONOS_SFTP_PUBLISH=0.0.0.0:2022` (on the host), and open 2022/tcp. Point a DNS-only record such as `sftp.example.com` at the server. Log in with `<username>.<stack-slug>` on port 2022. Clients see the panel's host key on first connect.
+
 `CHRONOS_TRUST_PROXY=true` makes the login rate limit and the audit log use the client IP from `X-Forwarded-For`. Set it only when the proxy is the sole way to reach the panel. With an `https://` public URL, the panel also sends HSTS.
 
 ## 6. Upgrades
