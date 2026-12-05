@@ -279,7 +279,12 @@ model PortAllocation {
   protocol String
   stackId  String @db.Uuid
   stack    Stack  @relation(fields: [stackId], references: [id], onDelete: Cascade)
+  /// var: a template port variable; extra: added on the Ports panel (host port = container port on the primary service); compose: published in a raw compose file
+  kind     String @default("var")
+  /// var: the variable key; extra: ""; compose: the service name
   varKey   String
+  /// extra: what the port is for (e.g. "Dynmap"), shown on the Ports panel
+  purpose  String @default("")
 
   @@id([nodeId, port, protocol])
   @@index([stackId])

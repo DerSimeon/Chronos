@@ -727,5 +727,21 @@
     "disconnected": "{name} getrennt",
     "disconnectFailed": "Trennen fehlgeschlagen",
     "none": "Keine Agents verbunden"
+  },
+  "ports": {
+    "title": "Ports",
+    "empty": "Keine Ports.",
+    "port": "Port",
+    "protocol": "Protokoll",
+    "purpose": "Zweck",
+    "purposePlaceholder": "z. B. Dynmap, Voice-Chat",
+    "anyFree": "Beliebig frei",
+    "add": "Port hinzufügen",
+    "added": "Port hinzugefügt",
+    "remove": "Port entfernen",
+    "fromTemplate": "Vorlagen-Einstellung {key}",
+    "fromCompose": "Compose-Dienst {service}",
+    "hint": "Zusätzliche Ports werden auf denselben Port in {service} abgebildet und stehen dort als CHRONOS_PORT_1, CHRONOS_PORT_2 usw. bereit. Mit Up oder Redeploy übernehmen.",
+    "hintRaw": "Dieser Stack hat keinen Hauptdienst: Ports in der Compose-Datei veröffentlichen."
   }
 }

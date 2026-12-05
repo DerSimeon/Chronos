@@ -146,6 +146,51 @@ describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () 
     const w = await tool(access, 'write_file', { stack: stackId, path: 'x.txt', content: 'x' })
     expect(w.isError).toBe(true)
     expect(w.content[0]!.text).toMatch(/^403/)
+    const c = await tool(access, 'create_stack', { template: 'velocity', name: 'nope' })
+    expect(c.isError).toBe(true)
+    expect(c.content[0]!.text).toMatch(/^403/)
+  })
+
+  let created = ''
+  it('create_stack: templates only, bad values come back with their issues', async () => {
+    const p = pkce()
+    const code = await consent(p.challenge, ['stack:read', 'stack:create', 'stack:edit', 'template:read'])
+    const t = await token({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: p.verifier, resource: `${URL_}/mcp` })
+    const bearer = t.json.access_token as string
+    const templates = await tool(bearer, 'list_templates')
+    expect(templates.content[0]!.text).toContain('"MEMORY"')
+    const tools = (await mcp(bearer, 'tools/list')).json.result.tools as { name: string, inputSchema: { properties: Record<string, unknown> } }[]
+    expect(Object.keys(tools.find(x => x.name === 'create_stack')!.inputSchema.properties).sort()).toEqual(['extraPorts', 'name', 'template', 'values'])
+    const bad = await tool(bearer, 'create_stack', { template: 'velocity', name: `mcp-bad-${Date.now().toString(36)}`, values: { MEMORY: 'lots' } })
+    expect(bad.isError).toBe(true)
+    expect(bad.content[0]!.text).toMatch(/^422[\s\S]*MEMORY/)
+    const ok = await tool(bearer, 'create_stack', { template: 'velocity', name: `mcp-tpl-${Date.now().toString(36)}`, extraPorts: [{ protocol: 'udp', purpose: 'voice' }] })
+    expect(ok.isError, ok.content[0]!.text).toBeFalsy()
+    created = JSON.parse(ok.content[0]!.text).id
+    const stack = (await session('GET', `/api/v1/stacks/${created}`)).json
+    expect(stack.templateSlug).toBe('velocity')
+    const extra = stack.ports.find((x: { kind: string }) => x.kind === 'extra')
+    expect(extra).toMatchObject({ protocol: 'udp', purpose: 'voice' })
+
+    // add_port: a port another stack holds is refused; a free one is added, then removed
+    const proxy = stack.ports.find((x: { kind: string }) => x.kind === 'var')
+    const taken = await tool(bearer, 'add_port', { stack: created, port: proxy.port, protocol: proxy.protocol })
+    expect(taken.content[0]!.text).toMatch(/^409/)
+    const added = await tool(bearer, 'add_port', { stack: created, purpose: 'map' })
+    expect(added.isError, added.content[0]!.text).toBeFalsy()
+    const map = (JSON.parse(added.content[0]!.text) as { purpose: string, port: number }[]).find(x => x.purpose === 'map')!
+    expect((await tool(bearer, 'remove_port', { stack: created, port: map.port })).isError).toBeFalsy()
+    expect((await tool(bearer, 'remove_port', { stack: created, port: proxy.port, protocol: proxy.protocol })).content[0]!.text).toMatch(/^404/)
+
+    // raw compose: a host port held by another stack is refused, also while that stack is stopped
+    const clash = await session('POST', '/api/v1/stacks', { name: `mcp-clash-${Date.now().toString(36)}`, compose: `services:
+  app:
+    image: alpine:3
+    ports:
+      - "${extra.port}:1/udp"
+` })
+    expect(clash.status, JSON.stringify(clash.json)).toBe(409)
+    expect(clash.json.data.code).toBe('port_taken')
   })
 
   it('refresh: rotates; presenting the old refresh token revokes the sign-in', async () => {
@@ -166,7 +211,8 @@ describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () 
     expect(audit.map(a => a.action)).toContain('oauth.refresh_reused')
   })
 
-  it('cleanup: purge the stack', async () => {
+  it('cleanup: purge the stacks', async () => {
     expect((await session('DELETE', `/api/v1/stacks/${stackId}?purge=true`)).status).toBeLessThan(300)
+    if (created) expect((await session('DELETE', `/api/v1/stacks/${created}?purge=true`)).status).toBeLessThan(300)
   })
 })

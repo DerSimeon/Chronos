@@ -5,7 +5,7 @@ export const DEPLOY_STEPS: Record<string, string[][]> = {
   redeploy: [['pull'], ['up', '--detach', '--remove-orphans', '--force-recreate']]
 }
 
-type DeployStack = Parameters<typeof composeProject>[0] & Parameters<typeof assertBudget>[0] & Parameters<typeof renderSecretFiles>[0]
+type DeployStack = Parameters<typeof composeProject>[0] & Parameters<typeof assertBudget>[0] & Parameters<typeof renderSecretFiles>[0] & Parameters<typeof stackOverride>[0]
 
 /** Prepares the stack on disk and returns the job work for a compose action (up | down | pull | redeploy). */
 export async function deployWork(stack: DeployStack, action: string): Promise<JobWork> {

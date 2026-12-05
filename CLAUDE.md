@@ -49,6 +49,7 @@ Self-hosted panel for game servers and Docker Compose stacks. Plan: `docs/PLAN.m
 - Secrets: seal before storing, never log or return, never write to disk; pass only as child-process env.
 - Secret files (`server/utils/secret-files.ts`, pure rules in `secret-render.ts`, driver `server/node/local/secrets.ts`): `${secret:<stack>/<VAR>}` in a stack's listed `SecretFile`s, filled into the tmpfs volume and mounted via `chronos.secrets.yml`. Call `renderSecretFiles(stack)` before anything that starts containers (up, start, restart); `node.secrets.clear` on down/delete. A stack may only use its own secret vars and those in `SecretShare`; changing either needs `stack:secrets`.
 - Compose project name `chr-<slug>`; never set `container_name`.
+- Ports (`server/utils/ports.ts`): every host port a stack claims is a `PortAllocation` row (`var` / `extra` / `compose`, unique per node+port+protocol). Allocate through `allocatePorts` (pass the kinds you replace); raw compose saves go through `composeAllocations`. Anything writing `chronos.override.yml` needs the stack's `ports` (extra ports live there).
 - No new dependency without a one-line reason. Prefer what is installed.
 - TypeScript strict; validate all input with zod.
 

@@ -727,5 +727,21 @@
     "disconnected": "{name} disconnected",
     "disconnectFailed": "Could not disconnect",
     "none": "No agents connected"
+  },
+  "ports": {
+    "title": "Ports",
+    "empty": "No ports.",
+    "port": "Port",
+    "protocol": "Protocol",
+    "purpose": "Purpose",
+    "purposePlaceholder": "e.g. Dynmap, voice chat",
+    "anyFree": "Any free",
+    "add": "Add port",
+    "added": "Port added",
+    "remove": "Remove port",
+    "fromTemplate": "Template setting {key}",
+    "fromCompose": "Compose service {service}",
+    "hint": "Extra ports map the same port inside {service} and show up there as CHRONOS_PORT_1, CHRONOS_PORT_2 and so on. Run Up or Redeploy to apply.",
+    "hintRaw": "This stack has no primary service: publish ports in its compose file."
   }
 }

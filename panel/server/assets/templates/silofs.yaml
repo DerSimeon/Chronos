@@ -1,0 +1,108 @@
+slug: silofs
+name: silofs
+description: S3-compatible object storage (github.com/dersimeon/silofs) with its PostgreSQL metadata database.
+kind: service
+version: 1
+icon: i-lucide-archive
+primaryService: silofs
+console: false
+variables:
+  - key: S3_ACCESS_KEY_ID
+    label: Access key ID
+    description: The S3 user name clients sign in with.
+    type: string
+    required: true
+    pattern: '^[A-Za-z0-9._-]{3,128}$'
+  - key: S3_SECRET_ACCESS_KEY
+    label: Secret access key
+    description: The S3 password (at least 8 characters). Keep a copy; the panel never shows it again.
+    type: secret
+    required: true
+    pattern: '^\S{8,128}$'
+  - key: S3_KEY_ENCRYPTION_KEY
+    label: Key encryption key
+    description: Encrypts stored access secrets. Leave empty to generate one; to set it, paste 32 bytes in base64.
+    type: secret
+    generate: true
+    generateFormat: key32
+    pattern: '^[A-Za-z0-9+/]{43}=$'
+  - key: S3_REGION
+    label: Region
+    type: string
+    default: us-east-1
+    pattern: '^[a-z0-9-]{1,32}$'
+  - key: BIND_ADDRESS
+    label: Listen address
+    description: 127.0.0.1 for use behind a reverse proxy on this host; 0.0.0.0 exposes it.
+    type: select
+    options: [127.0.0.1, 0.0.0.0]
+    default: 127.0.0.1
+  - key: S3_PORT
+    label: Host port
+    type: port
+    default: 8080
+  - key: POSTGRES_USER
+    label: Database user
+    type: string
+    default: silofs
+    pattern: '^[a-z_][a-z0-9_]*$'
+  - key: POSTGRES_DB
+    label: Database
+    type: string
+    default: silofs
+    pattern: '^[a-z_][a-z0-9_]*$'
+  - key: POSTGRES_PASSWORD
+    label: Database password
+    description: Leave empty to generate one.
+    type: secret
+    generate: true
+backup:
+  files:
+    # Metadata goes through pg_dump; volumes/data (the blobs) is archived as files.
+    exclude: [pg]
+  pg: { service: postgres, userVar: POSTGRES_USER, dbVar: POSTGRES_DB }
+compose: |
+  services:
+    postgres:
+      image: postgres:18-alpine
+      restart: unless-stopped
+      environment:
+        POSTGRES_USER: ${POSTGRES_USER}
+        POSTGRES_DB: ${POSTGRES_DB}
+        POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      volumes:
+        - ./volumes/pg:/var/lib/postgresql
+      healthcheck:
+        test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+        interval: 5s
+        timeout: 3s
+        retries: 10
+    # The image runs as user silofs (uid 1000); the panel creates volumes/data owned by root.
+    data-owner:
+      image: busybox:1
+      command: ["chown", "1000:1000", "/data"]
+      volumes:
+        - ./volumes/data:/data
+    silofs:
+      image: ghcr.io/dersimeon/silofs:latest
+      restart: unless-stopped
+      depends_on:
+        postgres:
+          condition: service_healthy
+        data-owner:
+          condition: service_completed_successfully
+      environment:
+        S3_BIND_HOST: 0.0.0.0
+        S3_BIND_PORT: 8080
+        S3_REGION: ${S3_REGION}
+        S3_DATA_DIR: /var/lib/silofs/data
+        S3_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+        S3_DB_USER: ${POSTGRES_USER}
+        S3_DB_PASSWORD: ${POSTGRES_PASSWORD}
+        S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+        S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+        S3_ACCESS_KEY_SECRET_ENCRYPTION_KEY: ${S3_KEY_ENCRYPTION_KEY}
+      ports:
+        - "${BIND_ADDRESS}:${S3_PORT}:8080"
+      volumes:
+        - ./volumes/data:/var/lib/silofs/data

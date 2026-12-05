@@ -1,0 +1,49 @@
+slug: valkey
+name: Valkey
+description: Valkey 8 key-value store (Redis-compatible), password protected, with append-only persistence.
+kind: service
+version: 1
+icon: i-lucide-database-zap
+primaryService: valkey
+console: false
+variables:
+  - key: VALKEY_PASSWORD
+    label: Password
+    description: Leave empty to generate one.
+    type: secret
+    generate: true
+  - key: MAXMEMORY
+    label: Memory cap
+    description: Largest dataset before keys are evicted (least recently used first), e.g. 256mb or 1gb.
+    type: string
+    default: 256mb
+    pattern: '^\d+(mb|gb)$'
+  - key: BIND_ADDRESS
+    label: Listen address
+    description: 127.0.0.1 keeps it reachable from this host only; 0.0.0.0 exposes it.
+    type: select
+    options: [127.0.0.1, 0.0.0.0]
+    default: 127.0.0.1
+  - key: VALKEY_PORT
+    label: Host port
+    type: port
+    default: 6379
+compose: |
+  services:
+    valkey:
+      image: valkey/valkey:8-alpine
+      restart: unless-stopped
+      environment:
+        VALKEY_PASSWORD: ${VALKEY_PASSWORD}
+        REDISCLI_AUTH: ${VALKEY_PASSWORD}
+      # A shell so the password comes from the environment, not the command line Docker shows.
+      command: ["sh", "-c", "exec valkey-server --appendonly yes --maxmemory ${MAXMEMORY} --maxmemory-policy allkeys-lru --requirepass \"$$VALKEY_PASSWORD\""]
+      ports:
+        - "${BIND_ADDRESS}:${VALKEY_PORT}:6379"
+      volumes:
+        - ./volumes/data:/data
+      healthcheck:
+        test: ["CMD", "valkey-cli", "ping"]
+        interval: 10s
+        timeout: 5s
+        retries: 5

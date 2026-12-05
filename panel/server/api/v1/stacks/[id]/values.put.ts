@@ -18,7 +18,7 @@ export default defineEventHandler(async (event) => {
   await db.$transaction([
     db.stackVar.deleteMany({ where: { stackId: stack.id } }),
     db.stackVar.createMany({ data: vars.map(v => ({ ...v, stackId: stack.id })) }),
-    db.portAllocation.deleteMany({ where: { stackId: stack.id } }),
+    db.portAllocation.deleteMany({ where: { stackId: stack.id, kind: 'var' } }), // extra ports stay
     db.portAllocation.createMany({ data: allocations.map(a => ({ nodeId: stack.nodeId, port: a.port, protocol: a.protocol, varKey: a.key, stackId: stack.id })) })
   ])
   await pruneSecretShares(stack.id, vars)

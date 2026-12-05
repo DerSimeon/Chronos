@@ -11,7 +11,7 @@ const variableSchema = z.object({
   required: z.boolean().default(false),
   /** select */
   options: z.array(z.string()).optional(),
-  /** string: full-match regex */
+  /** string, secret (typed values): regex the value must match */
   pattern: z.string().optional(),
   /** number */
   min: z.number().optional(),
@@ -19,7 +19,9 @@ const variableSchema = z.object({
   /** port */
   protocol: z.enum(['tcp', 'udp']).default('tcp'),
   /** secret: generate a random value when left empty */
-  generate: z.boolean().default(false)
+  generate: z.boolean().default(false),
+  /** secret: token = 24 URL-safe characters; key32 = 32 random bytes in standard base64 (encryption keys) */
+  generateFormat: z.enum(['token', 'key32']).default('token')
 })
 
 export const templateSchema = z.object({
@@ -86,9 +88,10 @@ export function resolveTemplateValues(t: Template, input: Record<string, unknown
     const given = raw !== undefined && raw !== null && raw !== ''
     switch (v.type) {
       case 'secret': {
-        if (given) vars.push({ key: v.key, value: String(raw), secret: true })
+        if (given && v.pattern && !new RegExp(v.pattern).test(String(raw))) fail(v.key, 'Invalid format')
+        else if (given) vars.push({ key: v.key, value: String(raw), secret: true })
         else if (storedSecretKeys.has(v.key)) vars.push({ key: v.key, secret: true })
-        else if (v.generate) vars.push({ key: v.key, value: randomBytes(18).toString('base64url'), secret: true })
+        else if (v.generate) vars.push({ key: v.key, value: v.generateFormat === 'key32' ? randomBytes(32).toString('base64') : randomBytes(18).toString('base64url'), secret: true })
         else if (v.required) fail(v.key, 'Required')
         else vars.push({ key: v.key, value: '', secret: true })
         break

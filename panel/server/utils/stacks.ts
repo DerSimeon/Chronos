@@ -30,7 +30,7 @@ export async function loadStack(event: H3Event, scope: Scope) {
   const id = getRouterParam(event, 'id')!
   await requireScope(event, scope, id)
   const stack = z.uuid().safeParse(id).success
-    ? await usePrisma().stack.findUnique({ where: { id }, include: { vars: true } })
+    ? await usePrisma().stack.findUnique({ where: { id }, include: { vars: true, ports: true } })
     : null
   if (!stack) throw createError({ statusCode: 404, statusMessage: 'Stack not found', data: { code: 'not_found' } })
   return stack
@@ -56,9 +56,10 @@ export async function validateCompose(project: ComposeProject, yaml: string, uns
   if (raw.issues.length && !(unsafe && raw.doc)) throw lintError(raw.issues)
   const cfg = await node.composeConfig(project, yaml)
   if (!cfg.ok) throw lintError([{ path: '', message: cfg.error }])
-  if (unsafe) return
+  if (unsafe) return cfg.config
   const issues = lintNormalizedCompose(cfg.config, node.stackDir(project.slug), protectedNetworks())
   if (issues.length) throw lintError(issues)
+  return cfg.config
 }
 
 function lintError(issues: LintIssue[]) {
@@ -83,14 +84,14 @@ export function toVarDto(v: { key: string, value: string, secret: boolean }) {
   return v.secret ? { key: v.key, value: null, secret: true } : { key: v.key, value: v.value, secret: false }
 }
 
-type StackRow = Omit<StackWithVars, 'vars'> & { vars?: StackWithVars['vars'], ports?: { port: number, protocol: string, varKey: string }[] }
+type StackRow = Omit<StackWithVars, 'vars'> & { vars?: StackWithVars['vars'], ports?: { port: number, protocol: string, varKey: string, kind: string, purpose: string }[] }
 
 export function toStackDto(s: StackRow) {
   return {
     id: s.id, slug: s.slug, name: s.name, nodeId: s.nodeId, compose: s.compose, unsafe: s.unsafe,
     templateSlug: s.templateSlug, primaryService: s.primaryService, cpuLimit: s.cpuLimit, memoryLimitMb: s.memoryLimitMb, resourceOptions: optionsOf(s), createdAt: s.createdAt, updatedAt: s.updatedAt,
     ...(s.vars ? { vars: s.vars.map(toVarDto) } : {}),
-    ...(s.ports ? { ports: s.ports.map(p => ({ key: p.varKey, port: p.port, protocol: p.protocol })) } : {})
+    ...(s.ports ? { ports: s.ports.map(p => ({ key: p.varKey, port: p.port, protocol: p.protocol, kind: p.kind, purpose: p.purpose })) } : {})
   }
 }
 

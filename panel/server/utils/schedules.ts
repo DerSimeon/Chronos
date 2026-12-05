@@ -76,7 +76,7 @@ export function stopScheduler() {
  */
 export async function fireSchedule(id: string, trigger: 'schedule' | 'manual', actor?: JobOptions['actor']) {
   const db = usePrisma()
-  const s = await db.schedule.findUnique({ where: { id }, include: { stack: { include: { vars: true } } } })
+  const s = await db.schedule.findUnique({ where: { id }, include: { stack: { include: { vars: true, ports: true } } } })
   if (!s || (trigger === 'schedule' && !s.enabled)) {
     // Deleted (or its stack was) or disabled since the timer was set.
     timers.get(id)?.stop()

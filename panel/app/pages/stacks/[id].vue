@@ -482,6 +482,12 @@ const composeLines = computed(() => composeText.value.split('\n').length)
               @saved="(s) => (stack = s)"
             />
 
+            <PortsPanel
+              v-if="stack"
+              :stack="stack"
+              @saved="(s) => (stack = s)"
+            />
+
             <SecretSharingPanel
               v-if="stack"
               :stack="stack"

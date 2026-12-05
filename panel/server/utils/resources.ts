@@ -1,4 +1,6 @@
 interface ResourceStack { compose: string, primaryService: string | null, cpuLimit: number | null, memoryLimitMb: number | null, resourceOptions: unknown }
+/** `ports` is required: an override written without them would drop the stack's extra ports. */
+type OverrideStack = ResourceStack & { ports: { port: number, protocol: string, kind: string }[] }
 
 /** Stored options; a row that no longer parses (schema changed) counts as no options. */
 export const optionsOf = (s: ResourceStack): ResourceOptions => resourceOptionsSchema.catch({}).parse(s.resourceOptions ?? {})
@@ -12,7 +14,7 @@ function targets(s: ResourceStack) {
 }
 
 /** chronos.override.yml content for a stack. */
-export const stackOverride = (s: ResourceStack) => resourceOverride(targets(s), limitsOf(s), optionsOf(s), s.primaryService)
+export const stackOverride = (s: OverrideStack) => resourceOverride(targets(s), limitsOf(s), optionsOf(s), s.primaryService, s.ports.filter(p => p.kind === 'extra'))
 
 /** What the stack reserves (limits x the services they apply to). */
 export const stackAllocation = (s: ResourceStack) => allocation(limitsOf(s), targets(s).length)

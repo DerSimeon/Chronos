@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import * as z from 'zod'
+import type { Template } from '../utils/templates'
 
 /**
  * MCP server for agents (Streamable HTTP, stateless, JSON responses). Bearer tokens only: an agent signed in through
@@ -22,7 +23,7 @@ export default defineEventHandler(async (event) => {
   return transport.handleRequest(toWebRequest(event))
 })
 
-interface ApiOpts { method?: 'GET' | 'POST' | 'PUT', query?: Record<string, unknown>, body?: unknown, responseType?: 'text' | 'arrayBuffer' }
+interface ApiOpts { method?: 'GET' | 'POST' | 'PUT' | 'DELETE', query?: Record<string, unknown>, body?: unknown, responseType?: 'text' | 'arrayBuffer' }
 type Api = <T>(path: string, opts?: ApiOpts) => Promise<T>
 interface StackDto { id: string, slug: string, name: string, compose?: string }
 interface Run { id: string, action: string, status: string, exitCode: number | null, output: string, finishedAt: string | null }
@@ -39,6 +40,12 @@ const WRITE_MAX = 1024 * 1024
 // Under the 60 s request timeout MCP clients use by default; longer jobs hand back the run id.
 const JOB_WAIT_MS = 45_000
 const stackArg = z.string().describe('Stack name, slug or id')
+const extraPortArg = z.object({
+  port: z.number().int().min(1).max(65535).optional().describe('Host port; left out = any free one'),
+  protocol: z.enum(['tcp', 'udp']).default('tcp'),
+  purpose: z.string().max(64).default('').describe('What it is for, e.g. "Dynmap"')
+})
+type ExtraPortArg = z.infer<typeof extraPortArg>
 /** Stacks without their compose file: agents read files on purpose, not in every listing. */
 const brief = <T extends { compose?: unknown }>({ compose: _, ...s }: T) => s
 
@@ -48,8 +55,9 @@ function tool<A>(fn: (args: A) => Promise<ReturnType<typeof text>>) {
     try {
       return await fn(args)
     } catch (e) {
-      const err = e as { statusCode?: number, statusMessage?: string, data?: { statusMessage?: string }, message?: string }
-      return { isError: true, ...text(`${err.statusCode ?? 'error'}: ${err.data?.statusMessage ?? err.statusMessage ?? err.message ?? 'failed'}`) }
+      const err = e as { statusCode?: number, statusMessage?: string, data?: { statusMessage?: string, data?: { issues?: unknown } }, message?: string }
+      const issues = err.data?.data?.issues ? `\n${JSON.stringify(err.data.data.issues)}` : ''
+      return { isError: true, ...text(`${err.statusCode ?? 'error'}: ${err.data?.statusMessage ?? err.statusMessage ?? err.message ?? 'failed'}${issues}`) }
     }
   }
 }
@@ -151,7 +159,32 @@ function mcpServer(api: Api) {
     annotations: readOnly
   }, tool(async () => json(await api('/api/v1/schedules'))))
 
+  server.registerTool('list_templates', {
+    title: 'List templates',
+    description: 'Templates create_stack can use, with their variables (key, type, default, required, options).',
+    annotations: readOnly
+  }, tool(async () => json((await api<Template[]>('/api/v1/templates')).map(t => ({
+    slug: t.slug, name: t.name, description: t.description, kind: t.kind,
+    variables: t.variables.map(v => ({ key: v.key, label: v.label, description: v.description, type: v.type, default: v.default, required: v.required, options: v.options }))
+  })))))
+
   // --- tools that change things (step 3) ---------------------------------------------------------------------------
+
+  // Templates only: raw compose (linter, unsafe, arbitrary images and mounts) stays a human decision in the UI.
+  server.registerTool('create_stack', {
+    title: 'Create stack from template',
+    description: 'Creates a stack from a template (slug and variable keys from list_templates). Ports left out are picked free. extraPorts adds more ports to the main service (host port = container port), e.g. for a map or voice plugin. Does not start it: use deploy up. Templates with secret variables need the stack:secrets scope.',
+    inputSchema: {
+      template: z.string().describe('Template slug'),
+      name: z.string().trim().min(1).max(64),
+      values: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}).describe('Variable key -> value'),
+      extraPorts: z.array(extraPortArg).max(20).default([])
+    },
+    annotations: additive
+  }, tool(async ({ template, name, values, extraPorts }: { template: string, name: string, values: Record<string, string | number | boolean>, extraPorts: ExtraPortArg[] }) => {
+    const s = await api<StackDto & { ports?: unknown }>('/api/v1/stacks', { method: 'POST', body: { template, name, values, extraPorts } })
+    return json({ id: s.id, slug: s.slug, name: s.name, ports: s.ports })
+  }))
 
   server.registerTool('power', {
     title: 'Start, stop, restart or kill',
@@ -201,6 +234,28 @@ function mcpServer(api: Api) {
     const s = await findStack(stack)
     const r = await api<{ bytes: number }>(`/api/v1/stacks/${s.id}/files/content`, { method: 'PUT', query: { path }, body: content })
     return text(`Wrote ${r.bytes} bytes to ${path}`)
+  }))
+
+  server.registerTool('add_port', {
+    title: 'Add port',
+    description: 'Adds a port to the stack\'s main service (host port = container port, also in env CHRONOS_PORT_1..n). Port left out = a free one. Applies on the next deploy up/redeploy.',
+    inputSchema: { stack: stackArg, ...extraPortArg.shape },
+    annotations: additive
+  }, tool(async ({ stack, ...port }: { stack: string } & ExtraPortArg) => {
+    const s = await findStack(stack)
+    const r = await api<{ ports: unknown }>(`/api/v1/stacks/${s.id}/ports`, { method: 'POST', body: port })
+    return json(r.ports)
+  }))
+
+  server.registerTool('remove_port', {
+    title: 'Remove port',
+    description: 'Removes a port added with add_port (template and compose ports change through their settings). Applies on the next deploy up/redeploy.',
+    inputSchema: { stack: stackArg, port: z.number().int().min(1).max(65535), protocol: z.enum(['tcp', 'udp']).default('tcp') },
+    annotations: destructive
+  }, tool(async ({ stack, port, protocol }: { stack: string, port: number, protocol: string }) => {
+    const s = await findStack(stack)
+    const r = await api<{ ports: unknown }>(`/api/v1/stacks/${s.id}/ports/${port}`, { method: 'DELETE', query: { protocol } })
+    return json(r.ports)
   }))
 
   server.registerTool('create_backup', {

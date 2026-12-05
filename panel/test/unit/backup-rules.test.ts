@@ -86,3 +86,21 @@ describe('resource options', () => {
     ['shares too low', { cpuShares: 1 }]
   ])('rejects %s', (_n, o) => expect(resourceOptionsSchema.safeParse(o).success).toBe(false))
 })
+
+describe('resourceOverride extra ports', () => {
+  const none = { cpus: null, memoryMb: null }
+  it('maps host = container port on the primary, with CHRONOS_PORT_n in port order', () => {
+    const out = parse(resourceOverride(['mc'], none, {}, 'mc', [{ port: 25600, protocol: 'udp' }, { port: 25570, protocol: 'tcp' }, { port: 25570, protocol: 'udp' }]))
+    expect(out.services.mc).toEqual({
+      ports: ['25570:25570/tcp', '25570:25570/udp', '25600:25600/udp'],
+      environment: { CHRONOS_PORT_1: '25570', CHRONOS_PORT_2: '25570', CHRONOS_PORT_3: '25600' }
+    })
+  })
+  it('keeps JVM_OPTS next to the port env', () => {
+    const out = parse(resourceOverride(['mc'], none, { jvmOpts: '-Xss2m' }, 'mc', [{ port: 25570, protocol: 'tcp' }]))
+    expect(out.services.mc.environment).toEqual({ JVM_OPTS: '-Xss2m', CHRONOS_PORT_1: '25570' })
+  })
+  it('needs a primary service', () => {
+    expect(parse(resourceOverride(['a', 'b'], none, {}, null, [{ port: 1, protocol: 'tcp' }]))).toEqual({ services: {} })
+  })
+})

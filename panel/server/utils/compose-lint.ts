@@ -61,6 +61,32 @@ export function bindSources(config: unknown): string[] {
       : [])
 }
 
+/** Most host ports one `published` range may claim. */
+export const PUBLISHED_RANGE_MAX = 1000
+
+/**
+ * Host ports a normalized compose model publishes (`published` may be "8080" or a range "8000-8010").
+ * Unpublished (Docker picks one) ports are skipped. Throws on a range wider than PUBLISHED_RANGE_MAX.
+ */
+export function publishedPorts(config: unknown): { service: string, port: number, protocol: 'tcp' | 'udp' }[] {
+  if (!isObj(config)) return []
+  const out = new Map<string, { service: string, port: number, protocol: 'tcp' | 'udp' }>()
+  for (const [service, svc] of entries(config.services)) {
+    if (!isObj(svc) || !Array.isArray(svc.ports)) continue
+    for (const p of svc.ports) {
+      if (!isObj(p) || p.published === undefined || p.published === '') continue
+      const protocol = p.protocol === 'udp' ? 'udp' : 'tcp'
+      const m = /^(\d+)(?:-(\d+))?$/.exec(String(p.published))
+      if (!m) continue
+      const lo = Number(m[1])
+      const hi = Number(m[2] ?? m[1])
+      if (hi - lo + 1 > PUBLISHED_RANGE_MAX) throw new Error(`services.${service}.ports: range ${lo}-${hi} is wider than ${PUBLISHED_RANGE_MAX} ports`)
+      for (let port = lo; port <= hi; port++) out.set(`${port}/${protocol}`, { service, port, protocol })
+    }
+  }
+  return [...out.values()]
+}
+
 export function lintNormalizedCompose(config: unknown, stackRoot: string, protectedNetworks: readonly string[]): LintIssue[] {
   const issues: LintIssue[] = []
   const add = (p: string, message: string) => issues.push({ path: p, message })

@@ -118,8 +118,27 @@ function serviceOverride(l: Limits, o: ResourceOptions, primary: boolean) {
   return svc
 }
 
-/** chronos.override.yml: limits + options on the target services. Empty services map when nothing is set. */
-export function resourceOverride(targets: string[], l: Limits, o: ResourceOptions = {}, primaryService: string | null = null): string {
-  const services = Object.fromEntries(targets.map(s => [s, serviceOverride(l, o, s === primaryService)] as const).filter(([, v]) => Object.keys(v).length))
-  return `# Written by Chronos from the stack's Resources settings. Do not edit.\n${stringify({ services })}`
+export interface ExtraPort { port: number, protocol: string }
+
+/**
+ * Extra ports (Ports panel) on the primary service: host port = container port, plus CHRONOS_PORT_1..n in port order
+ * so start scripts can find them. Compose appends override `ports` to the service's own and merges `environment`.
+ */
+function extraPortsOverride(extras: ExtraPort[]) {
+  const sorted = [...extras].sort((a, b) => a.port - b.port || a.protocol.localeCompare(b.protocol))
+  return {
+    ports: sorted.map(p => `${p.port}:${p.port}/${p.protocol}`),
+    environment: Object.fromEntries(sorted.map((p, i) => [`CHRONOS_PORT_${i + 1}`, String(p.port)]))
+  }
+}
+
+/** chronos.override.yml: limits + options on the target services, extra ports on the primary. Empty services map when nothing is set. */
+export function resourceOverride(targets: string[], l: Limits, o: ResourceOptions = {}, primaryService: string | null = null, extras: ExtraPort[] = []): string {
+  const services: Record<string, Record<string, unknown>> = Object.fromEntries(targets.map(s => [s, serviceOverride(l, o, s === primaryService)] as const).filter(([, v]) => Object.keys(v).length))
+  if (primaryService && extras.length) {
+    const svc = services[primaryService] ?? {}
+    const extra = extraPortsOverride(extras)
+    services[primaryService] = { ...svc, ports: extra.ports, environment: { ...(svc.environment as object | undefined), ...extra.environment } }
+  }
+  return `# Written by Chronos from the stack's Resources and Ports settings. Do not edit.\n${stringify({ services })}`
 }

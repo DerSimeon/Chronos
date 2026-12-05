@@ -30,6 +30,9 @@ export interface StackSecrets {
 
 export const secretRef = (slug: string, key: string) => `\${secret:${slug}/${key}}`
 
+/** kind: var = template setting, compose = published in the compose file, extra = added on the Ports panel. */
+export interface StackPort { key: string, port: number, protocol: string, kind: 'var' | 'compose' | 'extra', purpose: string }
+
 export interface Stack {
   id: string
   slug: string
@@ -41,7 +44,7 @@ export interface Stack {
   cpuLimit: number | null
   memoryLimitMb: number | null
   resourceOptions: ResourceOptions
-  ports?: { key: string, port: number, protocol: string }[]
+  ports?: StackPort[]
   createdAt: string
   updatedAt: string
   vars?: StackVar[]

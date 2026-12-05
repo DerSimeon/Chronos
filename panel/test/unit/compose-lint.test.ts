@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { bindSources, isInside, lintNormalizedCompose, lintRawCompose } from '../../server/utils/compose-lint'
+import { bindSources, isInside, lintNormalizedCompose, lintRawCompose, publishedPorts } from '../../server/utils/compose-lint'
 
 const root = path.resolve('/srv/chronos/data/stacks/demo')
 const protectedNets = ['chronos_default', 'chronos_docker-proxy']
@@ -75,5 +75,24 @@ describe('bindSources', () => {
       a: { volumes: [{ type: 'bind', source: '/x/a', target: '/a' }, { type: 'volume', source: 'v', target: '/v' }] },
       b: { image: 'nginx' }
     } })).toEqual(['/x/a'])
+  })
+})
+
+describe('publishedPorts', () => {
+  const ports = (list: unknown[]) => publishedPorts({ services: { app: { ports: list } } })
+  it.each([
+    ['single', [{ target: 80, published: '8080', protocol: 'tcp' }], ['8080/tcp']],
+    ['udp kept', [{ target: 19132, published: '19132', protocol: 'udp' }], ['19132/udp']],
+    ['tcp and udp on one number are two ports', [{ target: 1, published: '25565', protocol: 'tcp' }, { target: 1, published: '25565', protocol: 'udp' }], ['25565/tcp', '25565/udp']],
+    ['range expands', [{ target: 7000, published: '7000-7002', protocol: 'tcp' }], ['7000/tcp', '7001/tcp', '7002/tcp']],
+    ['unpublished skipped', [{ target: 80, protocol: 'tcp' }, { target: 81, published: '', protocol: 'tcp' }], []],
+    ['duplicates once', [{ target: 80, published: '8080' }, { target: 81, published: '8080' }], ['8080/tcp']],
+    ['host_ip still claims the port', [{ target: 5432, published: '5432', host_ip: '127.0.0.1' }], ['5432/tcp']]
+  ])('%s', (_, list, expected) => {
+    expect(ports(list).map(p => `${p.port}/${p.protocol}`)).toEqual(expected)
+  })
+  it('names the service and refuses huge ranges', () => {
+    expect(publishedPorts({ services: { a: { ports: [{ published: '1' }] }, b: { ports: [{ published: '2' }] } } }).map(p => p.service)).toEqual(['a', 'b'])
+    expect(() => ports([{ published: '1000-3000' }])).toThrow(/wider than/)
   })
 })
