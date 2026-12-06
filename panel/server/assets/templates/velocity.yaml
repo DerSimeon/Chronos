@@ -17,6 +17,11 @@ variables:
     description: Host port players connect to. Leave empty to pick a free one.
     type: port
     default: 25577
+  - key: FORWARDING_SECRET
+    label: Forwarding secret
+    description: Modern forwarding secret, shareable with backend servers (Secret sharing). Leave empty to generate one.
+    type: secret
+    generate: true
 configFiles:
   - { path: server/velocity.toml, label: velocity.toml }
   - { path: server/forwarding.secret, label: Forwarding secret }

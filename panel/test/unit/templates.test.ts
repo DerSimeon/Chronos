@@ -15,7 +15,9 @@ describe('built-in templates', () => {
   it.each(builtins)('%s is consistent', (_f, t) => {
     const declared = new Set(t.variables.map(v => v.key))
     expect(composeVarRefs(t.compose).filter(r => !declared.has(r))).toEqual([])
-    expect([...declared].filter(k => !composeVarRefs(t.compose).includes(k))).toEqual([])
+    // Secrets may be used only through secret files (${secret:<stack>/<VAR>}), not the compose.
+    const unused = t.variables.filter(v => v.type !== 'secret' && !composeVarRefs(t.compose).includes(v.key))
+    expect(unused.map(v => v.key)).toEqual([])
     expect(lintRawCompose(t.compose).issues).toEqual([])
     const services = Object.keys((lintRawCompose(t.compose).doc as { services: object }).services)
     if (t.primaryService) expect(services).toContain(t.primaryService)
