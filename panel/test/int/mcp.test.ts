@@ -161,14 +161,15 @@ describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () 
     expect(templates.content[0]!.text).toContain('"MEMORY"')
     const tools = (await mcp(bearer, 'tools/list')).json.result.tools as { name: string, inputSchema: { properties: Record<string, unknown> } }[]
     expect(Object.keys(tools.find(x => x.name === 'create_stack')!.inputSchema.properties).sort()).toEqual(['extraPorts', 'internalPorts', 'name', 'networks', 'template', 'values'])
-    const bad = await tool(bearer, 'create_stack', { template: 'velocity', name: `mcp-bad-${Date.now().toString(36)}`, values: { MEMORY: 'lots' } })
+    // husk: a template without secret variables (those need stack:secrets to create)
+    const bad = await tool(bearer, 'create_stack', { template: 'husk', name: `mcp-bad-${Date.now().toString(36)}`, values: { MEMORY: 'lots' } })
     expect(bad.isError).toBe(true)
     expect(bad.content[0]!.text).toMatch(/^422[\s\S]*MEMORY/)
-    const ok = await tool(bearer, 'create_stack', { template: 'velocity', name: `mcp-tpl-${Date.now().toString(36)}`, extraPorts: [{ protocol: 'udp', purpose: 'voice' }] })
+    const ok = await tool(bearer, 'create_stack', { template: 'husk', name: `mcp-tpl-${Date.now().toString(36)}`, extraPorts: [{ protocol: 'udp', purpose: 'voice' }] })
     expect(ok.isError, ok.content[0]!.text).toBeFalsy()
     created = JSON.parse(ok.content[0]!.text).id
     const stack = (await session('GET', `/api/v1/stacks/${created}`)).json
-    expect(stack.templateSlug).toBe('velocity')
+    expect(stack.templateSlug).toBe('husk')
     const extra = stack.ports.find((x: { kind: string }) => x.kind === 'extra')
     expect(extra).toMatchObject({ protocol: 'udp', purpose: 'voice' })
 
