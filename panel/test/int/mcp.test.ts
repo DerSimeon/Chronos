@@ -160,7 +160,7 @@ describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () 
     const templates = await tool(bearer, 'list_templates')
     expect(templates.content[0]!.text).toContain('"MEMORY"')
     const tools = (await mcp(bearer, 'tools/list')).json.result.tools as { name: string, inputSchema: { properties: Record<string, unknown> } }[]
-    expect(Object.keys(tools.find(x => x.name === 'create_stack')!.inputSchema.properties).sort()).toEqual(['extraPorts', 'name', 'template', 'values'])
+    expect(Object.keys(tools.find(x => x.name === 'create_stack')!.inputSchema.properties).sort()).toEqual(['extraPorts', 'internalPorts', 'name', 'networks', 'template', 'values'])
     const bad = await tool(bearer, 'create_stack', { template: 'velocity', name: `mcp-bad-${Date.now().toString(36)}`, values: { MEMORY: 'lots' } })
     expect(bad.isError).toBe(true)
     expect(bad.content[0]!.text).toMatch(/^422[\s\S]*MEMORY/)
