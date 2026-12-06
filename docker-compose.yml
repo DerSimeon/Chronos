@@ -1,0 +1,41 @@
+# Dev infra: Postgres on 127.0.0.1:5432, Docker socket proxy on 127.0.0.1:12375.
+# `cd panel && bun run dev:infra`, then `bun run dev`. Production lives in deploy/docker-compose.yml.
+name: chronos-dev
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: chronos
+      POSTGRES_PASSWORD: chronos   # matches panel/.env.example; bound to localhost only
+      POSTGRES_DB: chronos
+    volumes:
+      - pgdata:/var/lib/postgresql
+    ports: [127.0.0.1:5432:5432]
+
+  # Same image and allowlist as deploy/docker-compose.yml (unit test keeps them equal).
+  socket-proxy:
+    image: wollomatic/socket-proxy:1.14.0
+    restart: unless-stopped
+    user: 65534:${DOCKER_GID:-0}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    environment:
+      SP_ALLOWFROM: 0.0.0.0/0
+      # Must match the panel's CHRONOS_DATA_ROOT as the docker CLI sends it (panel/.env).
+      SP_ALLOWBINDMOUNTFROM: ${DEV_DATA_ROOT:-/srv/chronos/data}
+    command:
+      - -listenip=0.0.0.0
+      - -loglevel=INFO
+      - -allowHEAD=(/v1\.[0-9]+)?/_ping
+      - -allowGET=(/v1\.[0-9]+)?/(_ping|version|info|events.*|containers/.*|images/.*|networks.*|volumes.*|exec/.*|distribution/.*)
+      - -allowPOST=(/v1\.[0-9]+)?/(containers/.*|images/create.*|networks/.*|volumes/.*|exec/.*)
+      - -allowDELETE=(/v1\.[0-9]+)?/(containers/.*|images/.*|networks/.*|volumes/.*)
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports: [127.0.0.1:12375:2375]
+
+volumes:
+  pgdata:

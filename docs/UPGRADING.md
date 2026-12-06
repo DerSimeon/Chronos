@@ -1,0 +1,98 @@
+# Upgrading Chronos
+
+Chronos runs from one file, `deploy/docker-compose.yml`, with settings in `deploy/.env`. Upgrading restarts the panel. Game server containers keep running, but the console, schedules and backups pause until the panel is back, usually within a minute.
+
+## Versions
+
+`CHRONOS_VERSION` in `.env` selects the image tag (`ghcr.io/dersimeon/chronos`):
+
+| Value | Tracks |
+|---|---|
+| `latest` | every commit on `main` that passed CI |
+| `1.1` | the newest `1.1.x` patch release |
+| `1.1.0` | exactly one release, never changes |
+
+On a server you care about, pin a release (`1.1.0`) or a minor line (`1.1`). Upgrade by changing the value. Releases are listed at https://github.com/DerSimeon/Chronos/releases: read the notes for every version you skip.
+
+## Before you upgrade
+
+1. Back up the database. Migrations run when the panel starts and only go forward, so this dump is your way back:
+
+   ```sh
+   cd /opt/chronos/deploy
+   docker compose exec -T postgres pg_dump -U chronos -Fc chronos > chronos-$(date +%F).dump
+   ```
+
+2. Keep a copy of `.env`. It holds `CHRONOS_MASTER_KEY`, and stored secrets cannot be decrypted without it.
+3. Compare `docker-compose.yml` and `.env.example` with the new version. A release can add services, volumes or settings (see "Compose file changes" below).
+
+## Upgrade
+
+Prebuilt image:
+
+```sh
+cd /opt/chronos/deploy
+# optional: set CHRONOS_VERSION=x.y.z in .env
+docker compose pull
+docker compose up -d
+```
+
+From source:
+
+```sh
+cd /opt/chronos
+git pull            # or: git checkout vX.Y.Z
+cd deploy
+docker compose up -d --build
+```
+
+## Check
+
+```sh
+docker compose ps                      # chronos, postgres, socket-proxy: running
+docker compose logs chronos | tail -30 # "migrate deploy" applied or "No pending migrations", then the server start
+```
+
+Sign in. The overview should show Docker with a version, and your stacks with their state.
+
+## Compose file changes
+
+If you installed with curl (only the `deploy/` folder on the server), fetch the new compose file and example env for the version you upgrade to, then compare:
+
+```sh
+v=main   # or a tag such as v1.1.0
+base=https://raw.githubusercontent.com/DerSimeon/Chronos/$v/deploy
+cp docker-compose.yml docker-compose.yml.bak
+curl -fsSL -O $base/docker-compose.yml
+curl -fsSL $base/.env.example | diff .env - # lines only in the example (">") are new or changed settings
+```
+
+Copy new settings into `.env` and fill them in. A `git pull` updates the compose file for source installs, but `.env` still needs the same comparison against `.env.example`.
+
+## Rolling back
+
+Without database migrations in between, set `CHRONOS_VERSION` back (or `git checkout` the old tag) and run the upgrade commands again.
+
+Once a newer panel has migrated the database, the old version may not start against it. Restore the dump you made before upgrading:
+
+```sh
+docker compose stop chronos
+docker compose exec -T postgres pg_restore -U chronos -d chronos --clean --if-exists < chronos-YYYY-MM-DD.dump
+# set the old CHRONOS_VERSION, then:
+docker compose up -d
+```
+
+Anything you changed in the panel after the upgrade (new stacks, users, schedules) is lost with the restore. Stack files under `CHRONOS_DATA_ROOT` are not touched.
+
+## Moving from the three-file layout
+
+Before December 2026, `deploy/` had three compose files: `docker-compose.yml`, `docker-compose.ghcr.yml` (prebuilt image) and `docker-compose.dev.yml` (dev infra). Now the prebuilt image is part of `docker-compose.yml`, and dev infra lives in the repository root. To move over:
+
+1. Get the new `docker-compose.yml` (`git pull`, or curl as above).
+2. In `.env`, delete the `COMPOSE_FILE=...` line and add `CHRONOS_VERSION=latest` (or a release).
+3. Delete `docker-compose.ghcr.yml` and `docker-compose.dev.yml` if they are still there.
+4. `docker compose pull && docker compose up -d` (from source: `docker compose up -d --build`).
+
+The project name stays `chronos`, so containers, the database volume and the secrets volume are reused.
+
+**Developers:** `bun run dev:infra` now starts the root `docker-compose.yml` as project `chronos-dev`, with a fresh database volume. First stop the old dev containers, which still hold ports 5432 and 12375: `cd deploy && docker compose stop postgres socket-proxy`. Then run `bun run dev:infra` and `bunx prisma migrate deploy`. `DEV_DATA_ROOT` and `DOCKER_GID` now go in a `.env` next to the root compose file (optional; defaults `/srv/chronos/data` and `0`).

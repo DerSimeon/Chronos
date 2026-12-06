@@ -30,6 +30,12 @@ describe('§2.1 socket containment (deploy/docker-compose.yml)', () => {
     expect(p.security_opt).toContain('no-new-privileges')
     expect(p.environment!.SP_ALLOWBINDMOUNTFROM).toContain('CHRONOS_DATA_ROOT')
   })
+  it('dev proxy (root docker-compose.yml) uses the same image and allowlist', () => {
+    const dev = parse(readFileSync(path.resolve(__dirname, '../../../docker-compose.yml'), 'utf8')) as { services: Record<string, Service & { image?: string }> }
+    const prod = deploy.services['socket-proxy'] as Service & { image?: string }
+    expect(dev.services['socket-proxy']!.image).toBe(prod.image)
+    expect(dev.services['socket-proxy']!.command).toEqual(prod.command)
+  })
   it('secret files stay in RAM', () => {
     const v = (parse(readFileSync(path.resolve(__dirname, '../../../deploy/docker-compose.yml'), 'utf8')) as { volumes: Record<string, { driver_opts?: { type?: string } }> }).volumes
     expect(v.secrets!.driver_opts!.type).toBe('tmpfs')

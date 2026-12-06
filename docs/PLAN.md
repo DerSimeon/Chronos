@@ -159,7 +159,8 @@ Errors: h3 `createError` shape `{statusCode, statusMessage, data:{code,...}}` wi
 ```
 Chronos/
   CLAUDE.md  docs/PLAN.md
-  deploy/              # docker-compose.yml (panel + postgres + socket-proxy), docker-compose.dev.yml, .env.example
+  deploy/              # docker-compose.yml (prod: panel + postgres + socket-proxy), .env.example
+  docker-compose.yml   # dev infra (postgres + socket-proxy on localhost)
   panel/               # Nuxt app: own package.json, bun.lock, Dockerfile
     app/               # pages/, components/, layouts/, middleware/, utils/
     server/

@@ -14,17 +14,16 @@ The panel never touches the Docker socket directly. It talks to an allowlisting 
 
 ## Install
 
-See **[docs/INSTALL.md](docs/INSTALL.md)**. In short: set up `deploy/.env`, create the data directory, then run `docker compose up -d --build`.
+See **[docs/INSTALL.md](docs/INSTALL.md)**. In short: set up `deploy/.env`, create the data directory, then run `docker compose pull && docker compose up -d` in `deploy/`. Upgrades: **[docs/UPGRADING.md](docs/UPGRADING.md)**.
 
 ## Develop
 
 The app lives in `panel/` (Nuxt 4, Nuxt UI, Bun, Prisma, Postgres). You need Bun, plus Docker with the compose plugin.
 
 ```sh
-cd deploy && cp .env.example .env    # POSTGRES_PASSWORD=chronos (or match it in panel/.env DATABASE_URL)
-cd ../panel && cp .env.example .env  # CHRONOS_DATA_ROOT: a local dir; set DEV_DATA_ROOT in deploy/.env to the same path
+cd panel && cp .env.example .env     # CHRONOS_DATA_ROOT: a local dir; put DEV_DATA_ROOT=<same path> in a root .env
 bun install
-bun run dev:infra                    # Postgres + socket proxy on localhost
+bun run dev:infra                    # root docker-compose.yml: Postgres + socket proxy on localhost
 bunx prisma migrate deploy
 bun run dev                          # http://localhost:3000
 ```

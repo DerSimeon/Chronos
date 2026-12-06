@@ -1,9 +1,11 @@
-# Chronos panel deployment: panel + Postgres + Docker socket proxy.
-# Usage: cp .env.example .env && docker compose up -d --build
+# Chronos production: panel + Postgres + Docker socket proxy. Setup: docs/INSTALL.md, upgrades: docs/UPGRADING.md.
+# Prebuilt image: docker compose pull && docker compose up -d   (CHRONOS_VERSION pins a release, default latest = main)
+# From source (git checkout): docker compose up -d --build       (builds ../panel and tags it as the image below)
 name: chronos
 
 services:
   chronos:
+    image: ghcr.io/dersimeon/chronos:${CHRONOS_VERSION:-latest}
     build: ../panel
     restart: unless-stopped
     depends_on:

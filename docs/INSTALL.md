@@ -15,12 +15,11 @@ Either the prebuilt image (no build on the server, `linux/amd64` and `linux/arm6
 ```sh
 mkdir -p /opt/chronos/deploy && cd /opt/chronos/deploy
 base=https://raw.githubusercontent.com/DerSimeon/Chronos/main/deploy
-curl -fsSL -O $base/docker-compose.yml -O $base/docker-compose.ghcr.yml
+curl -fsSL -O $base/docker-compose.yml
 curl -fsSL $base/.env.example -o .env
-echo 'COMPOSE_FILE=docker-compose.yml:docker-compose.ghcr.yml' >> .env
 ```
 
-`latest` follows `main`; set `CHRONOS_VERSION=x.y.z` in `.env` to pin a release tag.
+`CHRONOS_VERSION=latest` follows `main`. To pin a release, set it to a tag such as `1.1.0` (see [UPGRADING.md](UPGRADING.md#versions)).
 
 Or build from source:
 
@@ -56,8 +55,9 @@ If you change `CHRONOS_DATA_ROOT`, use the new path in both commands.
 ## 4. Start
 
 ```sh
-docker compose up -d --build   # prebuilt image: docker compose pull && docker compose up -d
-docker compose ps          # chronos, postgres and socket-proxy are up
+docker compose pull && docker compose up -d   # prebuilt image
+docker compose up -d --build                  # from source
+docker compose ps                             # chronos, postgres and socket-proxy are up
 docker compose logs chronos | tail
 ```
 
@@ -92,12 +92,7 @@ CHRONOS_TRUST_PROXY=true
 
 ## 6. Upgrades
 
-```sh
-cd /opt/chronos/deploy && docker compose pull && docker compose up -d   # prebuilt image
-cd /opt/chronos && git pull && cd deploy && docker compose up -d --build   # from source
-```
-
-Migrations run on start. Game server containers keep running while the panel restarts.
+See [UPGRADING.md](UPGRADING.md): back up the database, then `docker compose pull && docker compose up -d` (from source: `git pull` and `docker compose up -d --build`). Migrations run on start. Game server containers keep running while the panel restarts.
 
 ## 7. Backing up Chronos itself
 

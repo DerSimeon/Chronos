@@ -12,7 +12,7 @@
     "test": "vitest run",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "dev:infra": "docker compose -f ../deploy/docker-compose.yml -f ../deploy/docker-compose.dev.yml up -d postgres socket-proxy",
+    "dev:infra": "docker compose -f ../docker-compose.yml up -d",
     "recover": "bun scripts/recover.ts",
     "test:e2e": "playwright test"
   },
