@@ -87,7 +87,8 @@ export function publishedPorts(config: unknown): { service: string, port: number
   return [...out.values()]
 }
 
-export function lintNormalizedCompose(config: unknown, stackRoot: string, protectedNetworks: readonly string[]): LintIssue[] {
+/** `slug`: the stack's own networks are named chr-<slug>_*; any other chr-* network belongs to another stack or is a shared network. */
+export function lintNormalizedCompose(config: unknown, stackRoot: string, protectedNetworks: readonly string[], slug: string): LintIssue[] {
   const issues: LintIssue[] = []
   const add = (p: string, message: string) => issues.push({ path: p, message })
   if (!isObj(config)) return [{ path: '', message: 'unexpected compose config output' }]
@@ -124,8 +125,11 @@ export function lintNormalizedCompose(config: unknown, stackRoot: string, protec
   }
 
   for (const [name, net] of entries(config.networks)) {
-    if (isObj(net) && net.external && protectedNetworks.includes(String(net.name ?? name))) {
-      add(`networks.${name}`, `joining the panel's network ${String(net.name ?? name)} is not allowed`)
+    const real = String((isObj(net) && net.name) || name)
+    if (isObj(net) && net.external && protectedNetworks.includes(real)) {
+      add(`networks.${name}`, `joining the panel's network ${real} is not allowed`)
+    } else if (real.startsWith('chr-') && !real.startsWith(`chr-${slug}_`)) {
+      add(`networks.${name}`, `network ${real} belongs to another stack or is a shared network; attach shared networks on the stack's Networks panel`)
     }
   }
   for (const [name, vol] of entries(config.volumes)) {

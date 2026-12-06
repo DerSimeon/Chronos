@@ -23,7 +23,8 @@
     "faults": "{n} faults",
     "newStack": "New stack",
     "roles": "Roles",
-    "node": "local"
+    "node": "local",
+    "networks": "Networks"
   },
   "role": {
     "admin": "admin",
@@ -742,6 +743,29 @@
     "fromTemplate": "Template setting {key}",
     "fromCompose": "Compose service {service}",
     "hint": "Extra ports map the same port inside {service} and show up there as CHRONOS_PORT_1, CHRONOS_PORT_2 and so on. Run Up or Redeploy to apply.",
-    "hintRaw": "This stack has no primary service: publish ports in its compose file."
+    "hintRaw": "This stack has no primary service: publish ports in its compose file.",
+    "internal": "Internal only",
+    "noHostPort": "no host port",
+    "internalHint": "Internal only: no host port; containers on the stack's networks reach it on the container port. Run Up or Redeploy to apply."
+  },
+  "networks": {
+    "panelTitle": "Networks",
+    "title": "Networks",
+    "subtitle": "Private networks shared between stacks",
+    "none": "Not on a shared network",
+    "noneYet": "No shared networks yet. Create one under",
+    "reachAs": "Other stacks on these networks reach this one as",
+    "panelHint": "Each service is also reachable as {example}. Use the container port, not the host port. Run Up or Redeploy to apply.",
+    "name": "Name",
+    "nameHint": "Lowercase letters, digits and -",
+    "create": "Create network",
+    "empty": "No shared networks.",
+    "created": "created {when}",
+    "delete": "Delete",
+    "confirmDelete": "Delete network",
+    "detachFirst": "Remove the stacks from this network first",
+    "members": "Stacks on this network",
+    "noMembers": "No stacks yet. Add one on the stack's page.",
+    "how": "A shared network connects containers of different stacks. It has no route to the internet or the host; stacks keep their own network for that. Pair it with internal-only ports to keep a database off the host."
   }
 }

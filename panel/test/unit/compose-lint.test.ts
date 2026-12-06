@@ -5,7 +5,7 @@ import { bindSources, isInside, lintNormalizedCompose, lintRawCompose, published
 const root = path.resolve('/srv/chronos/data/stacks/demo')
 const protectedNets = ['chronos_default', 'chronos_docker-proxy']
 const svc = (extra: Record<string, unknown>) => ({ services: { app: { image: 'nginx', ...extra } } })
-const lint = (cfg: unknown) => lintNormalizedCompose(cfg, root, protectedNets).map(i => i.path)
+const lint = (cfg: unknown) => lintNormalizedCompose(cfg, root, protectedNets, 'demo').map(i => i.path)
 
 describe('lintRawCompose', () => {
   it.each([
@@ -51,6 +51,10 @@ describe('lintNormalizedCompose', () => {
     ['volumes_from container', svc({ volumes_from: ['container:chronos-chronos-1'] }), ['services.app.volumes_from']],
     ['protected network', { ...svc({}), networks: { p: { name: 'chronos_docker-proxy', external: true } } }, ['networks.p']],
     ['other external network', { ...svc({}), networks: { p: { name: 'traefik', external: true } } }, []],
+    ['own default network', { ...svc({}), networks: { default: { name: 'chr-demo_default' } } }, []],
+    ['shared network by hand', { ...svc({}), networks: { s: { name: 'chr-net-haven', external: true } } }, ['networks.s']],
+    ['other stack network', { ...svc({}), networks: { s: { name: 'chr-other_default', external: true } } }, ['networks.s']],
+    ['own prefix lookalike', { ...svc({}), networks: { s: { name: 'chr-demo-x_default' } } }, ['networks.s']],
     ['volume driver_opts bind', { ...svc({}), volumes: { v: { driver_opts: { type: 'none', o: 'bind', device: '/etc' } } } }, ['volumes.v.driver_opts']],
     ['config file outside', { ...svc({}), configs: { c: { file: path.resolve('/etc/passwd') } } }, ['configs.c.file']],
     ['secret file inside', { ...svc({}), secrets: { s: { file: path.join(root, 'secret.txt') } } }, []]

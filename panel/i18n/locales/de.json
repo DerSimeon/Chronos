@@ -23,7 +23,8 @@
     "faults": "{n} Störungen",
     "newStack": "Neuer Stack",
     "roles": "Rollen",
-    "node": "local"
+    "node": "local",
+    "networks": "Netzwerke"
   },
   "role": {
     "admin": "Admin",
@@ -742,6 +743,29 @@
     "fromTemplate": "Vorlagen-Einstellung {key}",
     "fromCompose": "Compose-Dienst {service}",
     "hint": "Zusätzliche Ports werden auf denselben Port in {service} abgebildet und stehen dort als CHRONOS_PORT_1, CHRONOS_PORT_2 usw. bereit. Mit Up oder Redeploy übernehmen.",
-    "hintRaw": "Dieser Stack hat keinen Hauptdienst: Ports in der Compose-Datei veröffentlichen."
+    "hintRaw": "Dieser Stack hat keinen Hauptdienst: Ports in der Compose-Datei veröffentlichen.",
+    "internal": "Nur intern",
+    "noHostPort": "kein Host-Port",
+    "internalHint": "Nur intern: kein Host-Port; Container in den Netzwerken des Stacks erreichen ihn über den Container-Port. Mit Up oder Redeploy übernehmen."
+  },
+  "networks": {
+    "panelTitle": "Netzwerke",
+    "title": "Netzwerke",
+    "subtitle": "Private Netzwerke zwischen Stacks",
+    "none": "In keinem geteilten Netzwerk",
+    "noneYet": "Noch keine geteilten Netzwerke. Anlegen unter",
+    "reachAs": "Andere Stacks in diesen Netzwerken erreichen diesen als",
+    "panelHint": "Jeder Dienst ist zusätzlich als {example} erreichbar. Nutze den Container-Port, nicht den Host-Port. Mit Up oder Redeploy übernehmen.",
+    "name": "Name",
+    "nameHint": "Kleinbuchstaben, Ziffern und -",
+    "create": "Netzwerk anlegen",
+    "empty": "Keine geteilten Netzwerke.",
+    "created": "angelegt {when}",
+    "delete": "Löschen",
+    "confirmDelete": "Netzwerk löschen",
+    "detachFirst": "Entferne zuerst die Stacks aus diesem Netzwerk",
+    "members": "Stacks in diesem Netzwerk",
+    "noMembers": "Noch keine Stacks. Füge sie auf der Seite des Stacks hinzu.",
+    "how": "Ein geteiltes Netzwerk verbindet Container verschiedener Stacks. Es hat keine Route ins Internet oder zum Host; dafür behält jeder Stack sein eigenes Netzwerk. Kombiniert mit internen Ports bleibt eine Datenbank vom Host fern."
   }
 }

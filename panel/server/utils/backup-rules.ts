@@ -1,4 +1,5 @@
-import { parse, stringify } from 'yaml'
+import { Document, parse, type YAMLSeq } from 'yaml'
+import type { Layout } from './network-rules'
 import * as z from 'zod'
 
 /** Pure rules for retention and the resource budget (no Nitro imports, so unit tests load this directly). */
@@ -132,13 +133,28 @@ function extraPortsOverride(extras: ExtraPort[]) {
   }
 }
 
-/** chronos.override.yml: limits + options on the target services, extra ports on the primary. Empty services map when nothing is set. */
-export function resourceOverride(targets: string[], l: Limits, o: ResourceOptions = {}, primaryService: string | null = null, extras: ExtraPort[] = []): string {
+/**
+ * chronos.override.yml: limits + options on the target services, extra ports on the primary, internal ports and shared
+ * networks from `layout`. Empty services map when nothing is set.
+ */
+export function resourceOverride(targets: string[], l: Limits, o: ResourceOptions = {}, primaryService: string | null = null, extras: ExtraPort[] = [], layout: Layout = { ports: {}, networks: {}, external: [] }): string {
   const services: Record<string, Record<string, unknown>> = Object.fromEntries(targets.map(s => [s, serviceOverride(l, o, s === primaryService)] as const).filter(([, v]) => Object.keys(v).length))
-  if (primaryService && extras.length) {
+  const extra = primaryService && extras.length ? extraPortsOverride(extras) : null
+  if (primaryService && extra) {
     const svc = services[primaryService] ?? {}
-    const extra = extraPortsOverride(extras)
     services[primaryService] = { ...svc, ports: extra.ports, environment: { ...(svc.environment as object | undefined), ...extra.environment } }
   }
-  return `# Written by Chronos from the stack's Resources and Ports settings. Do not edit.\n${stringify({ services })}`
+  // Internal ports: the service's list is replaced, so the extra ports go into the replacement too.
+  for (const [name, kept] of Object.entries(layout.ports)) {
+    services[name] = { ...services[name], ports: [...kept, ...(name === primaryService && extra ? extra.ports : [])] }
+  }
+  for (const [name, nets] of Object.entries(layout.networks)) services[name] = { ...services[name], networks: nets }
+  const networks = Object.fromEntries(layout.external.map(n => [n, { external: true }]))
+  const doc = new Document(layout.external.length ? { services, networks } : { services }, { aliasDuplicateObjects: false })
+  for (const name of Object.keys(layout.ports)) {
+    const seq = doc.getIn(['services', name, 'ports'], true) as YAMLSeq
+    seq.tag = seq.items.length ? '!override' : '!reset'
+  }
+  return `# Written by Chronos from the stack's Resources, Ports and Networks settings. Do not edit.
+${doc.toString()}`
 }

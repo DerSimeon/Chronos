@@ -65,6 +65,13 @@ export interface NodeDriver {
     write(slug: string, files: { name: string, content: string, writable: boolean }[], override: string): Promise<void>
     clear(slug: string): Promise<void>
   }
+  /** Shared networks (Docker name chr-net-<name>): internal bridges that stacks join through their override. */
+  networks: {
+    /** Creates the network unless it exists. */
+    ensure(dockerName: string): Promise<void>
+    /** Removes it (missing = done); 'in_use' while containers are still attached. */
+    remove(dockerName: string): Promise<'removed' | 'in_use'>
+  }
   /** File manager, rooted at the stack's volumes/ dir. Paths are relative; escapes throw PathDenied. */
   files: {
     list(slug: string, rel: string): Promise<FileEntry[]>

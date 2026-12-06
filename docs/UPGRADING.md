@@ -71,6 +71,8 @@ Copy new settings into `.env` and fill them in. A `git pull` updates the compose
 
 From 1.2.1, `docker compose up` refuses to start without `CHRONOS_MASTER_KEY` in `.env`, and the panel exits at startup if the key is not 32 bytes of base64. Earlier versions started anyway and failed on the first secret. If yours has no key yet, add one (`openssl rand -base64 32`) and store a copy offline.
 
+From 1.3.0, a raw compose file may not name a `chr-*` network other than the stack's own (`chr-<slug>_*`). Stacks that joined another stack's network by hand keep running, but their next compose save is rejected: move them onto a shared network on the Networks page instead.
+
 ## Rolling back
 
 Without database migrations in between, set `CHRONOS_VERSION` back (or `git checkout` the old tag) and run the upgrade commands again.

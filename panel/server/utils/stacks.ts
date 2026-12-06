@@ -57,7 +57,7 @@ export async function validateCompose(project: ComposeProject, yaml: string, uns
   const cfg = await node.composeConfig(project, yaml)
   if (!cfg.ok) throw lintError([{ path: '', message: cfg.error }])
   if (unsafe) return cfg.config
-  const issues = lintNormalizedCompose(cfg.config, node.stackDir(project.slug), protectedNetworks())
+  const issues = lintNormalizedCompose(cfg.config, node.stackDir(project.slug), protectedNetworks(), project.slug)
   if (issues.length) throw lintError(issues)
   return cfg.config
 }
@@ -91,7 +91,8 @@ export function toStackDto(s: StackRow) {
     id: s.id, slug: s.slug, name: s.name, nodeId: s.nodeId, compose: s.compose, unsafe: s.unsafe,
     templateSlug: s.templateSlug, primaryService: s.primaryService, cpuLimit: s.cpuLimit, memoryLimitMb: s.memoryLimitMb, resourceOptions: optionsOf(s), createdAt: s.createdAt, updatedAt: s.updatedAt,
     ...(s.vars ? { vars: s.vars.map(toVarDto) } : {}),
-    ...(s.ports ? { ports: s.ports.map(p => ({ key: p.varKey, port: p.port, protocol: p.protocol, kind: p.kind, purpose: p.purpose })) } : {})
+    ...(s.ports ? { ports: s.ports.map(p => ({ key: p.varKey, port: p.port, protocol: p.protocol, kind: p.kind, purpose: p.purpose })) } : {}),
+    internalPorts: s.internalPorts, networks: s.networks
   }
 }
 
@@ -99,14 +100,23 @@ export function toStackDto(s: StackRow) {
  * Form values -> sealed stack vars + port allocations for a template stack.
  * `stored` = current vars (secrets left empty keep their value). Throws 422 with field issues.
  */
-export async function buildTemplateVars(t: Template, values: Record<string, unknown>, stack: { id?: string, slug: string, nodeId: string }, stored: { key: string, value: string, secret: boolean }[] = []) {
+export async function buildTemplateVars(t: Template, values: Record<string, unknown>, stack: { id?: string, slug: string, nodeId: string }, stored: { key: string, value: string, secret: boolean }[] = [], internal: readonly string[] = []) {
   const resolved = resolveTemplateValues(t, values, new Set(stored.filter(v => v.secret).map(v => v.key)))
   if (resolved.issues.length) {
     throw createError({ statusCode: 422, statusMessage: 'Invalid settings', data: { code: 'invalid_values', issues: resolved.issues } })
   }
-  const allocations = await allocatePorts(stack, resolved.ports)
-  const input = [...resolved.vars, ...allocations.map(a => ({ key: a.key, value: String(a.port), secret: false }))]
+  // Internal ports claim no host port: the value stays (the override drops the ports entry that uses it).
+  const allocations = await allocatePorts(stack, resolved.ports.filter(r => !internal.includes(r.key)))
+  const unpublished = resolved.ports.filter(r => internal.includes(r.key)).map(r => ({ key: r.key, value: r.requested ? String(r.requested) : '', secret: false }))
+  const input = [...resolved.vars, ...unpublished, ...allocations.map(a => ({ key: a.key, value: String(a.port), secret: false }))]
   return { vars: mergeVars(stored, input), allocations }
+}
+
+/** 422 unless every shared network name exists. */
+export async function assertNetworksExist(names: string[]) {
+  const known = new Set((await usePrisma().network.findMany({ where: { name: { in: names } } })).map(n => n.name))
+  const unknown = names.filter(n => !known.has(n))
+  if (unknown.length) throw createError({ statusCode: 422, statusMessage: `Unknown network: ${unknown.join(', ')}`, data: { code: 'unknown_network' } })
 }
 
 /** Changing secret vars needs stack:secrets on top of the edit scope. */

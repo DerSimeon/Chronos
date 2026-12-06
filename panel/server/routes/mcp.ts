@@ -173,17 +173,19 @@ function mcpServer(api: Api) {
   // Templates only: raw compose (linter, unsafe, arbitrary images and mounts) stays a human decision in the UI.
   server.registerTool('create_stack', {
     title: 'Create stack from template',
-    description: 'Creates a stack from a template (slug and variable keys from list_templates). Ports left out are picked free. extraPorts adds more ports to the main service (host port = container port), e.g. for a map or voice plugin. Does not start it: use deploy up. Templates with secret variables need the stack:secrets scope.',
+    description: 'Creates a stack from a template (slug and variable keys from list_templates). Ports left out are picked free. extraPorts adds more ports to the main service (host port = container port), e.g. for a map or voice plugin. internalPorts lists port variables to publish on no host port (e.g. a database only other stacks use). networks joins shared networks (needs network:write); stacks on one reach this stack by its slug on the container port. Does not start it: use deploy up. Templates with secret variables need the stack:secrets scope.',
     inputSchema: {
       template: z.string().describe('Template slug'),
       name: z.string().trim().min(1).max(64),
       values: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}).describe('Variable key -> value'),
-      extraPorts: z.array(extraPortArg).max(20).default([])
+      extraPorts: z.array(extraPortArg).max(20).default([]),
+      internalPorts: z.array(z.string()).max(20).default([]).describe('Port variable keys (type port) that get no host port'),
+      networks: z.array(z.string()).max(20).default([]).describe('Shared network names to join')
     },
     annotations: additive
-  }, tool(async ({ template, name, values, extraPorts }: { template: string, name: string, values: Record<string, string | number | boolean>, extraPorts: ExtraPortArg[] }) => {
-    const s = await api<StackDto & { ports?: unknown }>('/api/v1/stacks', { method: 'POST', body: { template, name, values, extraPorts } })
-    return json({ id: s.id, slug: s.slug, name: s.name, ports: s.ports })
+  }, tool(async ({ template, name, values, extraPorts, internalPorts, networks }: { template: string, name: string, values: Record<string, string | number | boolean>, extraPorts: ExtraPortArg[], internalPorts: string[], networks: string[] }) => {
+    const s = await api<StackDto & { ports?: unknown, internalPorts: string[], networks: string[] }>('/api/v1/stacks', { method: 'POST', body: { template, name, values, extraPorts, internalPorts, networks } })
+    return json({ id: s.id, slug: s.slug, name: s.name, ports: s.ports, internalPorts: s.internalPorts, networks: s.networks })
   }))
 
   server.registerTool('power', {

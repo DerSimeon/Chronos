@@ -45,9 +45,20 @@ export interface Stack {
   memoryLimitMb: number | null
   resourceOptions: ResourceOptions
   ports?: StackPort[]
+  /** Template port variables published to no host port */
+  internalPorts: string[]
+  /** Shared networks the stack's services join */
+  networks: string[]
   createdAt: string
   updatedAt: string
   vars?: StackVar[]
+}
+
+export interface Network {
+  name: string
+  dockerName: string
+  createdAt: string
+  stacks: { id: string, slug: string, name: string, primaryService: string | null }[]
 }
 
 export interface Container {

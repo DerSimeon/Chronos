@@ -21,7 +21,8 @@ const variableSchema = z.object({
   /** secret: generate a random value when left empty */
   generate: z.boolean().default(false),
   /** secret: token = 24 URL-safe characters; key32 = 32 random bytes in standard base64 (encryption keys) */
-  generateFormat: z.enum(['token', 'key32']).default('token')
+  /** password: like token, but always has a lower, upper, digit and symbol (apps with a strength policy, e.g. OpenObserve) */
+  generateFormat: z.enum(['token', 'key32', 'password']).default('token')
 })
 
 export const templateSchema = z.object({
@@ -77,6 +78,16 @@ export interface PortRequest {
  * Turns form input into stack variables. Secrets without input keep their stored value
  * (value undefined, see mergeVars). Ports are returned as requests for the allocator.
  */
+/** A generated secret. Base64url only: no $ (compose interpolation), quotes or spaces. */
+export function generateSecret(format: 'token' | 'key32' | 'password') {
+  if (format === 'key32') return randomBytes(32).toString('base64')
+  for (;;) {
+    const s = randomBytes(18).toString('base64url')
+    // About half of all tokens lack - or _; drawing again keeps the value uniform among the ones that pass.
+    if (format === 'token' || (/[a-z]/.test(s) && /[A-Z]/.test(s) && /\d/.test(s) && /[-_]/.test(s))) return s
+  }
+}
+
 export function resolveTemplateValues(t: Template, input: Record<string, unknown>, storedSecretKeys: ReadonlySet<string> = new Set()) {
   const issues: { path: string, message: string }[] = []
   const vars: { key: string, value?: string, secret: boolean }[] = []
@@ -91,7 +102,7 @@ export function resolveTemplateValues(t: Template, input: Record<string, unknown
         if (given && v.pattern && !new RegExp(v.pattern).test(String(raw))) fail(v.key, 'Invalid format')
         else if (given) vars.push({ key: v.key, value: String(raw), secret: true })
         else if (storedSecretKeys.has(v.key)) vars.push({ key: v.key, secret: true })
-        else if (v.generate) vars.push({ key: v.key, value: v.generateFormat === 'key32' ? randomBytes(32).toString('base64') : randomBytes(18).toString('base64url'), secret: true })
+        else if (v.generate) vars.push({ key: v.key, value: generateSecret(v.generateFormat), secret: true })
         else if (v.required) fail(v.key, 'Required')
         else vars.push({ key: v.key, value: '', secret: true })
         break

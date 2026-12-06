@@ -5,6 +5,7 @@ export const SCOPES = [
   'backup:read', 'backup:create', 'backup:restore', 'backup:delete',
   'template:read', 'template:write',
   'node:read',
+  'network:read', 'network:write',
   'admin:users', 'admin:tokens', 'admin:audit', 'admin:offsite'
 ] as const
 

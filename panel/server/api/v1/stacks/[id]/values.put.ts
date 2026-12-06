@@ -11,7 +11,7 @@ export default defineEventHandler(async (event) => {
   const secretKeys = template.variables.filter(v => v.type === 'secret').map(v => v.key)
   if (secretKeys.some(k => values[k] !== undefined && values[k] !== '')) await requireScope(event, 'stack:secrets', stack.id)
 
-  const { vars, allocations } = await buildTemplateVars(template, values, stack, stack.vars)
+  const { vars, allocations } = await buildTemplateVars(template, values, stack, stack.vars, stack.internalPorts)
   await validateCompose(composeProject({ slug: stack.slug, vars }), stack.compose, stack.unsafe)
 
   const db = usePrisma()

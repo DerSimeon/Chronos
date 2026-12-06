@@ -48,7 +48,25 @@ export function createLocalDriver(): NodeDriver {
     },
     offsite: { init: offsiteInit, push: offsitePush, pull: offsitePull, forget: offsiteForget },
     secrets: { configured: secretsConfigured, hostDir: secretsHostDir, write: writeSecretFiles, clear: clearSecretFiles },
-    files: { list: listDir, read: readFile, write: writeFile, mkdir: makeDir, move, remove, stat: statPath, open: openFile }
+    files: { list: listDir, read: readFile, write: writeFile, mkdir: makeDir, move, remove, stat: statPath, open: openFile },
+    networks: {
+      async ensure(name) {
+        // Internal: containers talk to each other on it, but it has no route out (stacks keep their own default network for that).
+        await docker.createNetwork({ Name: name, Driver: 'bridge', Internal: true, Labels: { 'chronos.network': name }, CheckDuplicate: true })
+          .catch((e: { statusCode?: number }) => { if (e.statusCode !== 409) throw e })
+      },
+      async remove(name) {
+        try {
+          await docker.getNetwork(name).remove()
+          return 'removed'
+        } catch (e) {
+          const code = (e as { statusCode?: number }).statusCode
+          if (code === 404) return 'removed'
+          if (code === 403 || code === 409) return 'in_use'
+          throw e
+        }
+      }
+    }
   }
 }
 

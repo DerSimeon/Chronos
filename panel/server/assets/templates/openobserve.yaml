@@ -14,9 +14,11 @@ variables:
     pattern: '^[^@\s]+@[^@\s]+$'
   - key: ROOT_PASSWORD
     label: Admin password
-    description: Leave empty to generate one.
+    description: 8-128 characters with a lowercase and uppercase letter, a digit and a symbol. Leave empty to generate one. Read only on first start; change it in OpenObserve after that.
     type: secret
     generate: true
+    generateFormat: password
+    pattern: '^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,128}$'
   - key: HTTP_PORT
     label: Web UI / API port
     type: port
