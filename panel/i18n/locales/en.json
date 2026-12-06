@@ -62,6 +62,7 @@
   },
   "common": {
     "save": "Save",
+    "saveClose": "Save & close",
     "cancel": "Cancel",
     "delete": "Delete",
     "create": "Create",

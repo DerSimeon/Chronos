@@ -76,10 +76,11 @@ const secretItems = computed(() => {
 })
 const notListed = computed(() => !!editing.value && editing.value.text.includes('${secret:') && !!secrets.value && !secrets.value.files.some(f => f.path === editing.value!.path))
 
-async function save() {
+async function save(close = false) {
   const f = editing.value!
   const ok = await call(() => $fetch(`${base}/content`, { method: 'PUT', query: { path: f.path }, body: f.text, headers: { 'content-type': 'application/octet-stream' } }), t('files.saved', { path: f.path }))
   if (ok) f.original = f.text
+  if (ok && close) editing.value = null
 }
 
 // Upload: raw body per file, streamed to disk by the server.
@@ -297,12 +298,19 @@ const columns = computed<TableColumn<Entry>[]>(() => [
               variant="outline"
             />
           </UDropdownMenu>
-          <UButton
-            v-if="canWrite"
-            :label="t('common.save')"
-            :disabled="editing?.text === editing?.original"
-            @click="save"
-          />
+          <UFieldGroup v-if="canWrite">
+            <UButton
+              :label="t('common.save')"
+              :disabled="editing?.text === editing?.original"
+              @click="save()"
+            />
+            <UButton
+              :label="t('common.saveClose')"
+              variant="soft"
+              :disabled="editing?.text === editing?.original"
+              @click="save(true)"
+            />
+          </UFieldGroup>
         </div>
       </template>
     </UModal>

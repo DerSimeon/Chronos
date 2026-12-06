@@ -20,7 +20,10 @@ async function share(key: string, stackIds: string[]) {
 }
 
 const files = ref<{ path: string, writable: boolean }[]>([])
-watch(() => data.value?.files, f => (files.value = (f ?? []).map(x => ({ ...x }))), { immediate: true })
+// A live refresh replaces the list only while it has no unsaved edits.
+watch(() => data.value?.files, (f, old) => {
+  if (JSON.stringify(files.value) === JSON.stringify(old ?? [])) files.value = (f ?? []).map(x => ({ ...x }))
+}, { immediate: true })
 const newPath = ref('')
 const filesDirty = computed(() => JSON.stringify(files.value) !== JSON.stringify(data.value?.files ?? []))
 function addFile() {

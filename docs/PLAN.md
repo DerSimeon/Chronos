@@ -134,6 +134,7 @@ No escalation: creating or editing a role, an invite, a user (role, stack access
 | `/stacks/:id/ps` | GET (services, state, ports, health) | stack:read |
 | `/node/stats` | GET (host CPU %, cores, memory, data-root disk; read from /proc, so the whole machine even inside the container) | node:read |
 | `/status` | GET (containers of every visible stack, keyed by stack id; one Docker call, drives the strip board and system bar) | stack:read |
+| `/events` | GET, SSE (empty `change` message after every successful non-GET audited write; the UI refetches its loaded data) | browser session |
 | `/usage` | GET `{[stackId]: {cpu: number[], mem: number[]}}`: CPU % (100 = one core) and memory bytes, sampled by the panel every 15 s, last 10 minutes, in memory (restart = empty) | stack:read |
 | `/stacks/:id/services/:svc/{start,stop,restart,kill}` | POST | server:power |
 | `/stacks/:id/kill` | POST: `compose kill` for every service (synchronous) | server:power |

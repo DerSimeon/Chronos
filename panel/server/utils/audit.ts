@@ -30,4 +30,6 @@ export async function audit(event: H3Event | null, e: AuditInput) {
       detail: (mcp ? { ...e.detail, via: 'mcp' } : e.detail) as object | undefined
     }
   })
+  // GETs that audit (downloads, OAuth callbacks) change nothing a page shows; skipping them also means a refetch can never trigger another.
+  if ((e.result ?? 'ok') === 'ok' && event?.method !== 'GET') notifyChange()
 }

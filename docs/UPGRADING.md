@@ -73,7 +73,7 @@ From 1.2.1, `docker compose up` refuses to start without `CHRONOS_MASTER_KEY` in
 
 From 1.3.0, a raw compose file may not name a `chr-*` network other than the stack's own (`chr-<slug>_*`). Stacks that joined another stack's network by hand keep running, but their next compose save is rejected: move them onto a shared network on the Networks page instead.
 
-From 1.3.1, the Velocity, PostgreSQL, Valkey, OpenObserve and Silofs templates run their containers as `user: "1000:1000"`, so the panel can edit their files. Stacks created earlier keep their compose file and still write files as root (Velocity, OpenObserve) or uid 70/999 (PostgreSQL, Valkey). To switch one over, stop it, add `user: "1000:1000"` to the service in its compose file, hand the existing files to uid 1000 on the host, then start it:
+From 1.4.0, the Velocity, PostgreSQL, Valkey, OpenObserve and Silofs templates run their containers as `user: "1000:1000"`, so the panel can edit their files. Stacks created earlier keep their compose file and still write files as root (Velocity, OpenObserve) or uid 70/999 (PostgreSQL, Valkey). To switch one over, stop it, add `user: "1000:1000"` to the service in its compose file, hand the existing files to uid 1000 on the host, then start it:
 
 ```sh
 chown -R 1000:1000 /srv/chronos/data/stacks/<slug>/volumes   # your CHRONOS_DATA_ROOT

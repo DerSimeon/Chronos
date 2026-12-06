@@ -69,6 +69,24 @@ test('files tab lists the bind directory', async () => {
   await expect(page.getByText('data', { exact: true }).first()).toBeVisible()
 })
 
+test('edit a file: Save keeps the editor open, Save & close closes it', async () => {
+  await page.getByRole('button', { name: 'New file' }).click()
+  await page.getByRole('dialog', { name: 'New file' }).getByRole('textbox').fill('notes.txt')
+  await page.getByRole('button', { name: 'OK' }).click()
+  await page.getByRole('button', { name: 'notes.txt' }).click()
+  const editor = page.getByRole('dialog', { name: 'notes.txt' })
+  await editor.getByRole('textbox').fill('one')
+  await editor.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Saved notes.txt').first()).toBeVisible()
+  await expect(editor).toBeVisible()
+  await editor.getByRole('textbox').fill('two')
+  await editor.getByRole('button', { name: 'Save & close' }).click()
+  await expect(editor).toBeHidden()
+  await page.getByRole('button', { name: 'notes.txt' }).click()
+  await expect(editor.getByRole('textbox')).toHaveValue('two')
+  await page.keyboard.press('Escape')
+})
+
 test('back up files and see it listed', async () => {
   await page.getByRole('tab', { name: 'Backups' }).click()
   await expect(page.getByText('No backups')).toBeVisible()

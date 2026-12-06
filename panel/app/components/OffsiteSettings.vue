@@ -4,7 +4,12 @@ const { t } = useI18n()
 const toast = useToast()
 const { data, refresh } = await useFetch<{ configured: boolean, repository?: string, accessKeyId?: string, region?: string | null }>('/api/v1/offsite', { key: 'offsite' })
 const form = reactive({ repository: '', accessKeyId: '', secretAccessKey: '', password: '', region: '' })
-watchEffect(() => Object.assign(form, { repository: data.value?.repository ?? '', accessKeyId: data.value?.accessKeyId ?? '', region: data.value?.region ?? '' }))
+const stored = (d: typeof data.value) => ({ repository: d?.repository ?? '', accessKeyId: d?.accessKeyId ?? '', region: d?.region ?? '' })
+// A live refresh replaces the fields only while they have no unsaved edits.
+watch(data, (d, old) => {
+  const prev = stored(old)
+  if (form.repository === prev.repository && form.accessKeyId === prev.accessKeyId && form.region === prev.region) Object.assign(form, stored(d))
+}, { immediate: true })
 const busy = ref<'save' | 'test' | 'remove' | null>(null)
 const removeOpen = ref(false)
 
