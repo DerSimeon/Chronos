@@ -66,6 +66,8 @@ compose: |
     postgres:
       image: postgres:18-alpine
       restart: unless-stopped
+      # Runs as the panel user so the files stay editable in Chronos.
+      user: "1000:1000"
       environment:
         POSTGRES_USER: ${POSTGRES_USER}
         POSTGRES_DB: ${POSTGRES_DB}

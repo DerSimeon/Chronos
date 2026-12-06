@@ -33,6 +33,8 @@ compose: |
     valkey:
       image: valkey/valkey:8-alpine
       restart: unless-stopped
+      # Runs as the panel user so the files stay editable in Chronos.
+      user: "1000:1000"
       environment:
         VALKEY_PASSWORD: ${VALKEY_PASSWORD}
         REDISCLI_AUTH: ${VALKEY_PASSWORD}

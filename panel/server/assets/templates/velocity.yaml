@@ -25,14 +25,14 @@ compose: |
     proxy:
       image: itzg/mc-proxy:latest
       restart: unless-stopped
+      # mc-proxy ignores UID/GID and would run as root; run as the panel user so the files stay editable.
+      user: "1000:1000"
       stdin_open: true
       tty: true
       stop_grace_period: 30s
       environment:
         TYPE: VELOCITY
         MEMORY: ${MEMORY}
-        UID: 1000
-        GID: 1000
       ports:
         - "${PROXY_PORT}:25577"
       volumes:
