@@ -4,10 +4,18 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    # Not evaluated for tag pushes, so releases always build.
+    paths-ignore: ['docs/**', '**/*.md']
   pull_request:
+    paths-ignore: ['docs/**', '**/*.md']
 
 permissions:
   contents: read
+
+# main and a release tag on the same commit run one after the other: the second finds the image layers cached.
+concurrency:
+  group: ci-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   check:
@@ -60,6 +68,11 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bunx vitest run test/int
+      # Browsers keyed on the lockfile (it pins Playwright); install still adds the system packages.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('panel/bun.lock') }}
       - name: Browser e2e
         working-directory: panel
         env:
@@ -81,11 +94,28 @@ jobs:
         working-directory: deploy
         run: docker compose logs --tail 200
 
+  # Builds both architectures while check and smoke run; pushes nothing. Fills the layer cache that `image` reuses.
+  build:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: panel
+          platforms: linux/amd64,linux/arm64
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
   # Tested images only: ghcr.io/<owner>/chronos, :latest from main, :x.y.z / :x.y from v* tags, :sha-<short> always.
+  # Same commit as check and smoke; every layer is a cache hit from `build`, so this mostly pushes.
   image:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    needs: [check, smoke]
+    needs: [check, smoke, build]
     permissions:
       contents: read
       packages: write
@@ -107,7 +137,7 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha
-      # ponytail: arm64 builds under QEMU (slow); native arm64 runners if build time matters.
+      # The JS build runs on the runner's CPU (--platform=$BUILDPLATFORM); only the small runtime stage is arm64 under QEMU.
       - uses: docker/build-push-action@v7
         with:
           context: panel
@@ -116,4 +146,3 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max

@@ -1,9 +1,16 @@
-FROM oven/bun:1.4 AS build
+# Built on the runner's own CPU, not under QEMU: .output is plain JS + wasm (Prisma 7's query compiler), the same for
+# every architecture. Only the runtime stage below is per-arch.
+FROM --platform=$BUILDPLATFORM oven/bun:1.4 AS build
 WORKDIR /app
 # prisma.config.ts requires DATABASE_URL even for `prisma generate`; never used to connect.
 ENV DATABASE_URL=postgresql://build:build@localhost:5432/build
+# Dependencies in their own layer: a source-only change reuses it. Scripts run below, once the sources are there.
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile --ignore-scripts
 COPY . .
-RUN bun install --frozen-lockfile && bun run build
+# Fails if a native addon or a platform package ever lands in .output: that build would only run on the build CPU.
+RUN bun run postinstall && bun run build \
+ && ! find .output \( -name '*.node' -o -path '*linux-x64*' -o -path '*linux-arm64*' \) | grep .
 
 FROM oven/bun:1.4-slim
 ARG TARGETARCH
