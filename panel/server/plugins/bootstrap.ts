@@ -1,11 +1,16 @@
-export default defineNitroPlugin(async () => {
+// Not async: Nitro calls plugins without awaiting them, so a throw inside an async plugin is only
+// logged as an unhandled rejection and the server keeps running. Config checks must throw synchronously.
+export default defineNitroPlugin(() => {
   if ((process.env.NUXT_APP_SECRET ?? '').length < 32) {
     throw new Error('[chronos] NUXT_APP_SECRET must be set to at least 32 characters (openssl rand -base64 32).')
   }
   assertMasterKey()
   const methods = authMethods() // validates CHRONOS_AUTH_METHODS + Discord credentials, fails fast
   console.info(`[chronos] Login methods: ${Object.entries(methods).filter(([, on]) => on).map(([m]) => m).join(', ')}`)
+  void bootstrap()
+})
 
+async function bootstrap() {
   const db = usePrisma()
   await db.node.upsert({ where: { id: 'local' }, create: { id: 'local', name: 'local' }, update: {} })
   await failOrphanedJobs()
@@ -23,4 +28,4 @@ export default defineNitroPlugin(async () => {
   if (discordId) await setDiscordIdentity(user.id, discordId)
   await audit(null, { action: 'user.bootstrap', actor: { type: 'system' }, resourceType: 'user', resourceId: user.id, detail: { username, discordId } })
   console.info(`[chronos] Created initial admin "${username}".`)
-})
+}

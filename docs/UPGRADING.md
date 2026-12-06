@@ -69,6 +69,8 @@ curl -fsSL $base/.env.example | diff .env - # lines only in the example (">") ar
 
 Copy new settings into `.env` and fill them in. A `git pull` updates the compose file for source installs, but `.env` still needs the same comparison against `.env.example`.
 
+From 1.2.1, `docker compose up` refuses to start without `CHRONOS_MASTER_KEY` in `.env`, and the panel exits at startup if the key is not 32 bytes of base64. Earlier versions started anyway and failed on the first secret. If yours has no key yet, add one (`openssl rand -base64 32`) and store a copy offline.
+
 ## Rolling back
 
 Without database migrations in between, set `CHRONOS_VERSION` back (or `git checkout` the old tag) and run the upgrade commands again.

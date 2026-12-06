@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 
 const PREFIX = 'enc:v1:'
 
-function masterKey() {
+export function masterKey() {
   const key = Buffer.from(process.env.CHRONOS_MASTER_KEY ?? '', 'base64')
   if (key.length !== 32) throw new Error('[chronos] CHRONOS_MASTER_KEY must be 32 bytes, base64 (openssl rand -base64 32)')
   return key

@@ -4,6 +4,7 @@ import { BlockList, isIP } from 'node:net'
 import * as z from 'zod'
 import type { H3Event } from 'h3'
 import { AGENT_ELEVATED, SCOPES, type Scope } from '../../shared/utils/scopes'
+import { masterKey } from './crypto'
 import { hashToken } from './tokens'
 
 /**
@@ -38,7 +39,7 @@ export interface OAuthClient { name: string, redirectUris: string[] }
 const CLIENT_PREFIX = 'mcp_'
 
 function clientKey() {
-  return Buffer.from(hkdfSync('sha256', Buffer.from(process.env.CHRONOS_MASTER_KEY ?? '', 'base64'), '', 'chronos oauth client id', 32))
+  return Buffer.from(hkdfSync('sha256', masterKey(), '', 'chronos oauth client id', 32))
 }
 
 export function encodeClientId(c: OAuthClient) {
