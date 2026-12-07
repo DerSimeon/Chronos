@@ -31,7 +31,7 @@ async function call(fn: () => Promise<unknown>, success?: string) {
     toast.add({ title: t('files.failed'), description: errorMessage(e), color: 'error' })
     return false
   } finally {
-    await Promise.all([refresh(), refreshStaged()])
+    await Promise.all([refresh(), props.staging ? refreshStaged() : undefined])
   }
 }
 
