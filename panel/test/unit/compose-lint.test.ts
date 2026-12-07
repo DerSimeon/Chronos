@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { bindSources, isInside, lintNormalizedCompose, lintRawCompose, publishedPorts } from '../../server/utils/compose-lint'
+import { bindSources, exposesStaged, isInside, lintNormalizedCompose, lintRawCompose, publishedPorts } from '../../server/utils/compose-lint'
 
 const root = path.resolve('/srv/chronos/data/stacks/demo')
 const protectedNets = ['chronos_default', 'chronos_docker-proxy']
@@ -57,10 +57,26 @@ describe('lintNormalizedCompose', () => {
     ['own prefix lookalike', { ...svc({}), networks: { s: { name: 'chr-demo-x_default' } } }, ['networks.s']],
     ['volume driver_opts bind', { ...svc({}), volumes: { v: { driver_opts: { type: 'none', o: 'bind', device: '/etc' } } } }, ['volumes.v.driver_opts']],
     ['config file outside', { ...svc({}), configs: { c: { file: path.resolve('/etc/passwd') } } }, ['configs.c.file']],
-    ['secret file inside', { ...svc({}), secrets: { s: { file: path.join(root, 'secret.txt') } } }, []]
+    ['secret file inside', { ...svc({}), secrets: { s: { file: path.join(root, 'secret.txt') } } }, []],
+    ['bind stack root', svc(bind(root)), ['services.app.volumes[0]']],
+    ['bind staged', svc(bind(path.join(root, 'staged'))), ['services.app.volumes[0]']],
+    ['bind inside staged', svc(bind(path.join(root, 'staged', 'x'))), ['services.app.volumes[0]']],
+    ['bind volumes/data', svc(bind(path.join(root, 'volumes', 'data'))), []],
+    ['bind stagedx', svc(bind(path.join(root, 'stagedx'))), []],
+    ['config file in staged', { ...svc({}), configs: { c: { file: path.join(root, 'staged', 'x') } } }, ['configs.c.file']]
   ])('%s', (_name, cfg, want) => {
     expect(lint(cfg)).toEqual(want)
   })
+})
+
+describe('exposesStaged', () => {
+  it.each([
+    [root, true],
+    [path.join(root, 'staged'), true],
+    [path.join(root, 'staged', 'x'), true],
+    [path.join(root, 'volumes', 'data'), false],
+    [path.join(root, 'stagedx'), false]
+  ])('%s -> %s', (p, want) => expect(exposesStaged(root, p)).toBe(want))
 })
 
 describe('isInside', () => {

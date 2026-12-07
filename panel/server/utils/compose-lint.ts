@@ -21,6 +21,12 @@ export function isInside(root: string, p: string) {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
 }
 
+/** Would mounting `source` give a container the stack's `staged/` folder (the stack root itself or anything in staged/)? */
+export function exposesStaged(stackRoot: string, source: string) {
+  const root = path.resolve(stackRoot)
+  return path.resolve(source) === root || isInside(path.join(root, 'staged'), source)
+}
+
 /**
  * Checks on the YAML as written, BEFORE `docker compose config` runs: that command itself would read
  * env_file / include / extends files from the panel's filesystem (e.g. /proc/1/environ).
@@ -121,6 +127,7 @@ export function lintNormalizedCompose(config: unknown, stackRoot: string, protec
       const src = String(vol.source ?? '')
       if (/docker\.sock$/.test(src)) add(`${at}.volumes[${i}]`, 'mounting the Docker socket is not allowed')
       else if (!isInside(stackRoot, src)) add(`${at}.volumes[${i}]`, `bind mount ${src} is outside the stack directory; use ./relative paths`)
+      else if (exposesStaged(stackRoot, src)) add(`${at}.volumes[${i}]`, `bind mount ${src} would expose the stack's staged files`)
     }
   }
 
@@ -139,9 +146,9 @@ export function lintNormalizedCompose(config: unknown, stackRoot: string, protec
   }
   for (const kind of ['configs', 'secrets'] as const) {
     for (const [name, item] of entries(config[kind])) {
-      if (isObj(item) && typeof item.file === 'string' && !isInside(stackRoot, item.file)) {
-        add(`${kind}.${name}.file`, `${kind} file ${item.file} is outside the stack directory`)
-      }
+      if (!isObj(item) || typeof item.file !== 'string') continue
+      if (!isInside(stackRoot, item.file)) add(`${kind}.${name}.file`, `${kind} file ${item.file} is outside the stack directory`)
+      else if (exposesStaged(stackRoot, item.file)) add(`${kind}.${name}.file`, `${kind} file ${item.file} would expose the stack's staged files`)
     }
   }
   return issues
