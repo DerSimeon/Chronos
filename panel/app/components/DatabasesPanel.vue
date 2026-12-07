@@ -93,7 +93,7 @@ const copy = (s: string) => navigator.clipboard.writeText(s)
           class="font-mono text-xs text-muted"
         >→ {{ tg.slug }} ({{ tg.envName }})</span>
         <UButton
-          v-if="canEdit"
+          v-if="canEdit && l.mode !== 'other'"
           icon="i-lucide-trash-2"
           color="neutral"
           variant="ghost"

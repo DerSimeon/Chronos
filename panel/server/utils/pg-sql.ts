@@ -41,7 +41,11 @@ function setVar(name: string, value: string) {
 export const ident = (name: string) => `"${name.replace(/"/g, '""')}"`
 
 /** Psql error output (and anything else headed for logs) without password literals. */
-export const scrubPg = (s: string) => s.replace(/PASSWORD\s+'[^']*'/gi, 'PASSWORD \'***\'')
+export const scrubPg = (s: string) => s
+  .replace(/PASSWORD\s+E?'[^']*'?/gi, 'PASSWORD \'***\'')
+  // error context (LINE n: ...) can cut a statement anywhere: drop verifiers on their own too
+  .replace(/SCRAM-SHA-256\$[^\s']*/g, '***')
+  .replace(/md5[0-9a-f]{32}/g, '***')
 
 /** Schema mode: role + schema named after it in the stack's database (the default search_path "$user" finds it). */
 export function createSchemaLoginSql(name: string, verifier: string) {
@@ -119,20 +123,66 @@ export function loginsOf(inv: PgInventory, home: string): PgLogin[] {
 }
 
 /**
- * roles.sql for pg backups: non-superuser roles (no pg_*, not the bootstrap superuser) with their password
- * verifiers. Not pg_dumpall -g: that would also reset the superuser's password to the old one. Re-runnable:
- * an existing role is kept and gets the attributes and password from the backup. Memberships are not carried.
+ * Roles for pg backups, as data (manifest.json): non-superuser roles (no pg_*, not the bootstrap superuser) with
+ * their password verifiers. Not pg_dumpall -g: that would also reset the superuser's password to the old one.
+ * Never SQL text: a restore runs as superuser, so the panel rebuilds the statements (restoreRolesSql) from checked
+ * fields. Memberships are not carried.
  */
-export const rolesDumpSql = `SELECT format(
-  E'DO $d$BEGIN CREATE ROLE %I; EXCEPTION WHEN duplicate_object THEN NULL; END$d$;\\nALTER ROLE %I WITH %s %s %s %s CONNECTION LIMIT %s PASSWORD %s;',
-  rolname, rolname,
-  CASE WHEN rolcanlogin THEN 'LOGIN' ELSE 'NOLOGIN' END,
-  CASE WHEN rolcreatedb THEN 'CREATEDB' ELSE 'NOCREATEDB' END,
-  CASE WHEN rolcreaterole THEN 'CREATEROLE' ELSE 'NOCREATEROLE' END,
-  CASE WHEN rolinherit THEN 'INHERIT' ELSE 'NOINHERIT' END,
-  rolconnlimit,
-  coalesce(quote_literal(rolpassword), 'NULL'))
-FROM pg_authid WHERE NOT rolsuper AND rolname !~ '^pg_' AND oid <> 10 ORDER BY rolname;`
+export const rolesDumpSql = `SELECT coalesce(json_agg(json_build_object(
+  'name', rolname, 'login', rolcanlogin, 'createdb', rolcreatedb, 'createrole', rolcreaterole,
+  'inherit', rolinherit, 'connlimit', rolconnlimit, 'password', rolpassword) ORDER BY rolname), '[]')
+FROM pg_authid WHERE NOT rolsuper AND rolname !~ '^pg_' AND oid <> 10;`
+
+export const backupRoleSchema = z.object({
+  name: z.string(),
+  login: z.boolean(),
+  createdb: z.boolean(),
+  createrole: z.boolean(),
+  inherit: z.boolean(),
+  connlimit: z.number().int().min(-1).max(1_000_000),
+  password: z.string().nullable()
+})
+export type BackupRole = z.infer<typeof backupRoleSchema>
+
+/** Role names and stored passwords a restore will apply; anything else is skipped and logged. */
+const SAFE_ROLE = /^[A-Za-z0-9_.@-]{1,63}$/
+const VERIFIER = /^(SCRAM-SHA-256\$\d{1,7}:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+|md5[0-9a-f]{32})$/
+
+/**
+ * The script that brings backed-up roles back (missing ones created, all get attributes and password from the
+ * backup), plus the names it skipped. Nothing from the archive is used as SQL: names are checked and quoted,
+ * verifiers checked and passed as psql variables. `existing` = roles already in the cluster.
+ */
+export function restoreRolesSql(roles: readonly BackupRole[], existing: readonly string[]) {
+  const lines: string[] = []
+  const skipped: string[] = []
+  roles.forEach((r, i) => {
+    if (!SAFE_ROLE.test(r.name) || r.name.startsWith('pg_')) return skipped.push(r.name)
+    const u = ident(r.name)
+    if (!existing.includes(r.name)) lines.push(`CREATE ROLE ${u};`)
+    const attrs = [r.login ? 'LOGIN' : 'NOLOGIN', r.createdb ? 'CREATEDB' : 'NOCREATEDB', r.createrole ? 'CREATEROLE' : 'NOCREATEROLE', r.inherit ? 'INHERIT' : 'NOINHERIT', `CONNECTION LIMIT ${r.connlimit}`]
+    if (r.password && VERIFIER.test(r.password)) {
+      lines.push(setVar(`pw${i}`, r.password), `ALTER ROLE ${u} WITH ${attrs.join(' ')} PASSWORD :'pw${i}';`)
+    } else {
+      lines.push(`ALTER ROLE ${u} WITH ${attrs.join(' ')} PASSWORD NULL;`)
+    }
+  })
+  return { sql: lines.join('\n'), skipped }
+}
+
+/**
+ * Roles from a v1.12.0 backup's roles.sql, read as data: only lines in the exact shape that version wrote are
+ * taken (the DO blocks around them are ignored), so the file is never executed.
+ */
+export function parseLegacyRoles(text: string): BackupRole[] {
+  const re = /^ALTER ROLE ("(?:[^"]|"")+"|[a-z_][a-z0-9_$]*) WITH (NO)?LOGIN (NO)?CREATEDB (NO)?CREATEROLE (NO)?INHERIT CONNECTION LIMIT (-?\d+) PASSWORD (?:'([^']*)'|NULL);$/
+  return text.split('\n').flatMap((line) => {
+    const m = re.exec(line)
+    if (!m) return []
+    const name = m[1]!.startsWith('"') ? m[1]!.slice(1, -1).replace(/""/g, '"') : m[1]!
+    return [{ name, login: !m[2], createdb: !m[3], createrole: !m[4], inherit: !m[5], connlimit: Number(m[6]), password: m[7] ?? null }]
+  })
+}
 
 /** Databases a pg backup dumps (one name per line). */
 export const databasesSql = `SELECT datname FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY datname;`

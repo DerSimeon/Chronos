@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises'
 import type Docker from 'dockerode'
 import tarStream from 'tar-stream'
 import * as z from 'zod'
-import { databasesSql, rolesDumpSql, scrubPg } from '../../utils/pg-sql'
+import { backupRoleSchema, databasesSql, parseLegacyRoles, restoreRolesSql, rolesDumpSql, scrubPg, type BackupRole } from '../../utils/pg-sql'
 import { abs, execIn, writeHashed } from './backups'
 
 /**
@@ -25,24 +25,26 @@ export async function pgExec(docker: Docker, slug: string, service: string, user
   return Buffer.concat(chunks).toString().trim()
 }
 
-const manifestSchema = z.object({
-  format: z.literal('chronos-pg-1'),
-  databases: z.array(z.object({ name: z.string(), file: z.string().regex(/^db-\d+\.dump$/) }))
-})
+const databasesEntry = z.array(z.object({ name: z.string(), file: z.string().regex(/^db-\d+\.dump$/) })).max(10_000)
+/** chronos-pg-2 carries the roles as data; chronos-pg-1 (v1.12.0) had them in roles.sql, read by parseLegacyRoles. */
+const manifestSchema = z.discriminatedUnion('format', [
+  z.object({ format: z.literal('chronos-pg-2'), roles: z.array(backupRoleSchema).max(10_000), databases: databasesEntry }),
+  z.object({ format: z.literal('chronos-pg-1'), databases: databasesEntry })
+])
 
 /**
- * pg backup: a tar of manifest.json, roles.sql (non-superuser roles with password verifiers) and one
+ * pg backup: a tar of manifest.json (databases, non-superuser roles with password verifiers) and one
  * `pg_dump -Fc` per database. Dumps are staged next to the target first: a tar entry needs its size up front.
  */
 export async function pgDump(docker: Docker, slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void) {
   const q = (sql: string) => pgExec(docker, slug, service, user, db, sql)
   const databases = (await q(databasesSql)).split('\n').filter(Boolean)
-  const roles = await q(rolesDumpSql)
+  const roles = z.array(backupRoleSchema).parse(JSON.parse(await q(rolesDumpSql)))
   const parts = `${abs(rel)}.parts`
   await rm(parts, { recursive: true, force: true })
   await mkdir(parts, { recursive: true, mode: 0o700 })
   try {
-    const manifest: z.infer<typeof manifestSchema> = { format: 'chronos-pg-1', databases: [] }
+    const manifest = { format: 'chronos-pg-2' as const, roles, databases: [] as { name: string, file: string }[] }
     for (const [i, name] of databases.entries()) {
       const file = `db-${i}.dump`
       log(`pg_dump ${name}\n`)
@@ -58,14 +60,13 @@ export async function pgDump(docker: Docker, slug: string, service: string, user
       if (r.exitCode !== 0) throw new Error(`pg_dump ${name} exited with ${r.exitCode}`)
       manifest.databases.push({ name, file })
     }
-    log(`roles: ${roles ? roles.split('\n').filter(l => l.startsWith('ALTER ROLE')).length : 0}\n`)
+    log(`roles: ${roles.length}\n`)
 
     const pack = tarStream.pack()
     const done = writeHashed(rel, Readable.from(pack)) // tar-stream streams are streamx, not Node streams
     done.catch(() => {}) // awaited below; an early failure (disk full) must not be an unhandled rejection meanwhile
     const add = (name: string, data: string) => new Promise<void>((resolve, reject) => pack.entry({ name }, data, e => e ? reject(e) : resolve()))
     await add('manifest.json', JSON.stringify(manifest))
-    await add('roles.sql', roles ? `${roles}\n` : '')
     for (const d of manifest.databases) {
       const p = path.join(parts, d.file)
       const entry = pack.entry({ name: d.file, size: (await stat(p)).size })
@@ -88,16 +89,24 @@ async function legacyRestore(docker: Docker, slug: string, service: string, user
   if (r.exitCode !== 0) throw new Error(`pg_restore exited with ${r.exitCode}`)
 }
 
+/** Small archive entries (manifest, legacy roles.sql) as text; a tampered archive can't make the panel buffer more than 16 MiB. */
 async function readAll(s: AsyncIterable<unknown>) {
   const chunks: Buffer[] = []
-  for await (const c of s) chunks.push(c as Buffer)
+  let size = 0
+  for await (const c of s) {
+    size += (c as Buffer).length
+    if (size > 16 * 1024 ** 2) throw new Error('Backup entry too large')
+    chunks.push(c as Buffer)
+  }
   return Buffer.concat(chunks).toString()
 }
 
 /**
- * Roles first (so owners exist), then each database: an existing one is restored in place with
- * `--clean --if-exists` (no DROP DATABASE: open connections don't block it), a missing one is created from the dump.
- * Owners are kept.
+ * Roles first (so owners exist), then each database in two passes: the structure as superuser (`--schema-only`:
+ * `--clean --if-exists` in place, so open connections don't block it, or `--create` when the database is missing),
+ * then the data with each table loaded as its owner (`--use-set-session-authorization`; triggers are switched off
+ * as the superuser). Owners are kept. Loading as the superuser would run a login's CHECK or default expressions
+ * with superuser rights and let that login make itself a superuser.
  */
 export async function pgRestore(docker: Docker, slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void) {
   const fh = await open(abs(rel), 'r')
@@ -106,39 +115,59 @@ export async function pgRestore(docker: Docker, slug: string, service: string, u
   if (head.toString() === 'PGDMP') return legacyRestore(docker, slug, service, user, db, rel, log)
 
   const existing = new Set((await pgExec(docker, slug, service, user, db, 'SELECT datname FROM pg_database;')).split('\n'))
+  const applyRoles = async (roles: BackupRole[]) => {
+    if (!roles.length) return
+    const have = (await pgExec(docker, slug, service, user, db, 'SELECT rolname FROM pg_roles;')).split('\n')
+    const { sql, skipped } = restoreRolesSql(roles, have)
+    if (skipped.length) log(`skipped ${skipped.length} roles with unsupported names\n`)
+    log(`restoring ${roles.length - skipped.length} roles\n`)
+    if (sql) await pgExec(docker, slug, service, user, db, sql)
+  }
+  const restore = async (name: string, args: string[], file: string) => {
+    const r = await execIn(docker, slug, service, ['pg_restore', '-U', user, ...args], { stdin: createReadStream(file) })
+    if (r.stderr) log(`${r.stderr}\n`)
+    if (r.exitCode !== 0) throw new Error(`pg_restore ${name} exited with ${r.exitCode}`)
+  }
+
+  // Each dump is read twice (structure, then data): staged next to the backup first.
+  const parts = `${abs(rel)}.restore`
+  await rm(parts, { recursive: true, force: true })
+  await mkdir(parts, { recursive: true, mode: 0o700 })
   const extract = tarStream.extract()
   const src = createReadStream(abs(rel))
   src.on('error', e => extract.destroy(e)) // pipe() doesn't forward read errors: the loop below would hang
   src.pipe(extract)
-  let manifest: z.infer<typeof manifestSchema> | null = null
-  for await (const entry of extract) {
-    const name = entry.header.name
-    if (name === 'manifest.json') {
-      manifest = manifestSchema.parse(JSON.parse(await readAll(entry)))
-      continue
-    }
-    if (!manifest) throw new Error('Backup has no manifest')
-    if (name === 'roles.sql') {
-      const sql = await readAll(entry)
-      if (sql.trim()) {
-        log('restoring roles\n')
-        await pgExec(docker, slug, service, user, db, sql)
+  try {
+    let manifest: z.infer<typeof manifestSchema> | null = null
+    for await (const entry of extract) {
+      const name = entry.header.name
+      if (name === 'manifest.json') {
+        manifest = manifestSchema.parse(JSON.parse(await readAll(entry)))
+        if (manifest.format === 'chronos-pg-2') await applyRoles(manifest.roles)
+        continue
       }
-      continue
+      if (!manifest) throw new Error('Backup has no manifest')
+      if (name === 'roles.sql') {
+        // v1.12.0 archives: read as data, never executed.
+        if (manifest.format === 'chronos-pg-1') await applyRoles(parseLegacyRoles(await readAll(entry)))
+        else entry.resume()
+        continue
+      }
+      const d = manifest.databases.find(x => x.file === name)
+      if (!d) {
+        entry.resume()
+        continue
+      }
+      const file = path.join(parts, d.file)
+      await pipeline(Readable.from(entry), createWriteStream(file, { mode: 0o600 }))
+      const inPlace = existing.has(d.name)
+      log(inPlace ? `pg_restore --clean into ${d.name}\n` : `pg_restore --create ${d.name}\n`)
+      await restore(d.name, ['--schema-only', ...(inPlace ? ['--clean', '--if-exists', '-d', dbArg(d.name)] : ['--create', '-d', dbArg(db)])], file)
+      await restore(d.name, ['--data-only', '--use-set-session-authorization', '--disable-triggers', `--superuser=${user}`, '-d', dbArg(d.name)], file)
+      await rm(file, { force: true })
     }
-    const d = manifest.databases.find(x => x.file === name)
-    if (!d) {
-      entry.resume()
-      continue
-    }
-    const inPlace = existing.has(d.name)
-    log(inPlace ? `pg_restore --clean into ${d.name}\n` : `pg_restore --create ${d.name}\n`)
-    const args = inPlace ? ['--clean', '--if-exists', '-d', dbArg(d.name)] : ['--create', '-d', dbArg(db)]
-    const r = await execIn(docker, slug, service, ['pg_restore', '-U', user, ...args], { stdin: Readable.from(entry) })
-    if (r.stderr) log(`${r.stderr}\n`)
-    if (r.exitCode !== 0) {
-      src.destroy()
-      throw new Error(`pg_restore ${d.name} exited with ${r.exitCode}`)
-    }
+  } finally {
+    src.destroy()
+    await rm(parts, { recursive: true, force: true })
   }
 }

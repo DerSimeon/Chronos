@@ -169,6 +169,7 @@ const columns = computed<TableColumn<Backup>[]>(() => [
           class="flex justify-end gap-1.5"
         >
           <UButton
+            v-if="b.kind !== 'pg' || can('database:read')"
             :href="`${base}/${b.id}`"
             external
             download

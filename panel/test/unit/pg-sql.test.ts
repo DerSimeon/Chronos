@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  connectionUrl, createDatabaseSql, DB_VAR, rollbackLoginSql, createRoleSql, createSchemaLoginSql, deleteLoginSql, generatePgPassword, ident,
+  connectionUrl, createDatabaseSql, DB_VAR, parseLegacyRoles, restoreRolesSql, rollbackLoginSql, createRoleSql, createSchemaLoginSql, deleteLoginSql, generatePgPassword, ident,
   loginsOf, loginVar, pairNetwork, pgNameIssue, pgPasswordSchema, scramVerifier, scrubPg
 } from '../../server/utils/pg-sql'
 import { NETWORK_NAME } from '../../server/utils/network-rules'
@@ -151,4 +151,53 @@ describe('CHRONOS_DB_ vars survive variable saves', () => {
       expect(DB_VAR.test(key)).toBe(reserved)
       expect(varSchema.safeParse({ key, value: 'x' }).success).toBe(!reserved)
     })
+})
+
+describe('backup roles are data, never SQL', () => {
+  const v = 'SCRAM-SHA-256$4096:c2FsdA==$a2V5:c2Vy'
+  const role = (name: string, password: string | null = v) => ({ name, login: true, createdb: false, createrole: false, inherit: true, connlimit: -1, password })
+  it('creates missing roles, updates existing ones, passes verifiers as psql variables', () => {
+    const { sql, skipped } = restoreRolesSql([role('app1'), role('app2', null)], ['app2'])
+    expect(skipped).toEqual([])
+    expect(sql).toBe([
+      'CREATE ROLE "app1";',
+      `\\set pw0 '${v}'`,
+      'ALTER ROLE "app1" WITH LOGIN NOCREATEDB NOCREATEROLE INHERIT CONNECTION LIMIT -1 PASSWORD :\'pw0\';',
+      'ALTER ROLE "app2" WITH LOGIN NOCREATEDB NOCREATEROLE INHERIT CONNECTION LIMIT -1 PASSWORD NULL;'
+    ].join('\n'))
+  })
+  it.each(['x$d$\\! sh -c evil #', 'a"b', 'line\nbreak', 'pg_signal_backend', '', 'x'.repeat(64)])('skips role name %j', (name) => {
+    const r = restoreRolesSql([role(name)], [])
+    expect(r.skipped).toEqual([name])
+    expect(r.sql).toBe('')
+  })
+  it.each([`x'; DROP TABLE t; --`, 'SCRAM-SHA-256$4096:a$b:c\'d', 'plain-password'])('drops a password that is not a verifier: %j', (pw) => {
+    const { sql } = restoreRolesSql([role('app1', pw)], ['app1'])
+    expect(sql).toContain('PASSWORD NULL')
+    expect(sql).not.toContain(pw)
+  })
+  it('reads v1.12.0 roles.sql as data and ignores anything else in it', () => {
+    const text = [
+      'DO $d$BEGIN CREATE ROLE app1; EXCEPTION WHEN duplicate_object THEN NULL; END$d$;',
+      `ALTER ROLE app1 WITH LOGIN NOCREATEDB NOCREATEROLE INHERIT CONNECTION LIMIT -1 PASSWORD '${v}';`,
+      'ALTER ROLE "we""ird" WITH NOLOGIN CREATEDB NOCREATEROLE NOINHERIT CONNECTION LIMIT 5 PASSWORD NULL;',
+      '\\! touch /tmp/pwned',
+      'ALTER ROLE app1 SUPERUSER;'
+    ].join('\n')
+    expect(parseLegacyRoles(text)).toEqual([
+      { name: 'app1', login: true, createdb: false, createrole: false, inherit: true, connlimit: -1, password: v },
+      { name: 'we"ird', login: false, createdb: true, createrole: false, inherit: false, connlimit: 5, password: null }
+    ])
+  })
+})
+
+describe('scrubPg catches verifiers anywhere', () => {
+  it.each([
+    'LINE 1: ...ITH LOGIN PASSWORD \'SCRAM-SHA-256$4096:c2FsdA==$a2V5:c2Vy',
+    '...SCRAM-SHA-256$4096:c2FsdA==$a2V5:c2Vy\';',
+    'ALTER ROLE x ENCRYPTED PASSWORD E\'secret-ish\'',
+    'PASSWORD \'md5d41d8cd98f00b204e9800998ecf8427e\''
+  ])('%j', (input) => {
+    expect(scrubPg(input)).not.toMatch(/c2Vy|secret-ish|d41d8cd98f/)
+  })
 })

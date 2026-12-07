@@ -12,6 +12,10 @@ export default defineEventHandler(async (event) => {
   const role = inv.roles.find(r => r.name === name)
   if (!role) throw createError({ statusCode: 404, statusMessage: 'Login not found', data: { code: 'not_found' } })
   if (role.superuser || name === pg.user) throw createError({ statusCode: 409, statusMessage: 'The superuser cannot be deleted here', data: { code: 'protected' } })
+  // Only logins set up like the panel does (own schema or own database): other roles belong to someone else.
+  if (loginsOf(inv, pg.db).find(l => l.name === name)?.mode === 'other') {
+    throw createError({ statusCode: 409, statusMessage: 'This role was not created by Chronos', data: { code: 'protected' } })
+  }
   const key = loginVar(name)
   // Removing the URL secret and other stacks' env from it is a secret change.
   if (stack.vars.some(v => v.key === key)) await requireScope(event, 'stack:secrets', stack.id)

@@ -111,11 +111,22 @@ describe.skipIf(!RUN)('postgres logins + backups (real container)', { timeout: 2
     expect(loginsOf(inv, DB).map(l => [l.name, l.mode])).toEqual([['app1', 'schema'], ['app2', 'database'], ['app3', 'schema']])
   })
 
+  it('plants attacks for the restore: a CHECK that tries to make its owner superuser, a role name with psql meta-commands', async () => {
+    const fn = 'create function app1.f(int) returns bool language plpgsql as $$begin if current_setting(\'is_superuser\') = \'on\' then execute \'alter role app1 superuser\'; end if; return true; end$$'
+    expect((await as(c, 'app1', pw1, DB, `${fn}; create table app1.trap(x int check (app1.f(x))); insert into app1.trap values (1)`)).code).toBe(0)
+    await exec('CREATE ROLE "x$d$\\! touch /tmp/pwned #" NOLOGIN;')
+  })
+
   it('backup + fresh volume + restore keeps logins, passwords, owners and the current superuser password', async () => {
     await pg.pgDump(docker, slug, 'db', SUPER, DB, `${slug}/b.pg.tar`, () => {})
     await c.remove({ force: true })
     c = await startPg()
-    await pg.pgRestore(docker, slug, 'db', SUPER, DB, `${slug}/b.pg.tar`, () => {})
+    const log: string[] = []
+    await pg.pgRestore(docker, slug, 'db', SUPER, DB, `${slug}/b.pg.tar`, s => log.push(s))
+    expect(await exec('select rolsuper from pg_roles where rolname = \'app1\'')).toBe('f')
+    expect((await sh(c, ['test', '-e', '/tmp/pwned'])).code).not.toBe(0)
+    expect(log.join('')).toContain('skipped 1 roles')
+    expect((await as(c, 'app1', pw1, DB, 'select count(*) from app1.trap')).out).toBe('1')
     expect((await as(c, 'app1', pw1, DB, 'select x from t1')).out).toBe('1')
     expect((await as(c, 'app1', pw1, DB, 'select tableowner from pg_tables where tablename = \'t1\'')).out).toBe('app1')
     expect((await as(c, 'app2', pw2, 'app2', 'select tableowner from pg_tables where tablename = \'t2\'')).out).toBe('app2')
