@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -126,20 +125,48 @@ describe.skipIf(!URL_)('staged deploys', { timeout: 300_000 }, () => {
     expect((await api('GET', `/stacks/${tpl}/staged`)).json.count).toBe(0)
   })
 
-  it('restart the primary service while a backup job runs: 409 busy', async () => {
-    await stage(tpl, 'data/y.txt', 'y')
-    // Incompressible live data makes the backup take seconds, so it still holds the stack's job lock when the restart is issued.
-    const big = Buffer.from(Array.from({ length: 64 }, () => randomBytes(1 << 20))).toString('base64')
-    for (const n of [1, 2, 3, 4]) expect((await api('PUT', `/stacks/${tpl}/files/content?path=big${n}.bin`, undefined, big)).status).toBeLessThan(300)
-    const backup = await api('POST', `/stacks/${tpl}/backups`, { kind: 'files' })
-    expect(backup.status).toBe(202)
-    // Any other service is refused too (the check runs before compose, so the name need not exist).
-    const [r, side] = await Promise.all([api('POST', `/stacks/${tpl}/services/valkey/restart`), api('POST', `/stacks/${tpl}/services/sidecar/start`)])
-    for (const x of [r, side]) {
-      expect(x.status, JSON.stringify(x.json)).toBe(409)
-      expect(x.json.data?.code).toBe('busy')
-    }
-    await job(backup)
+  it('a job holding the stack: primary restart and any service start are 409 busy, staged stays staged', async () => {
+    // Eject the template stack (primary service stays `valkey`) and give it a `gate` service its primary waits on: the gate is
+    // healthy only once volumes/data/go exists, so `up` blocks on it and holds the stack's job lock until the test releases it.
+    expect((await api('POST', `/stacks/${tpl}/eject`)).status).toBe(200)
+    const compose = [
+      'services:',
+      '  gate:',
+      '    image: alpine:3',
+      '    command: ["sh", "-c", "while true; do sleep 1; done"]',
+      '    volumes:',
+      '      - ./volumes/data:/data',
+      '    healthcheck:',
+      '      test: ["CMD", "test", "-f", "/data/go"]',
+      '      interval: 1s',
+      '      retries: 600',
+      '  valkey:',
+      '    image: alpine:3',
+      '    command: ["sh", "-c", "while true; do sleep 1; done"]',
+      '    volumes:',
+      '      - ./volumes/data:/data',
+      '    depends_on:',
+      '      gate:',
+      '        condition: service_healthy',
+      ''
+    ].join('\n')
+    const saved = await api('PATCH', `/stacks/${tpl}`, { compose })
+    expect(saved.status, JSON.stringify(saved.json)).toBe(200)
+    expect((await live(tpl, 'data/go')).status).toBe(404)
+    const up = await api('POST', `/stacks/${tpl}/up`)
+    expect(up.status, JSON.stringify(up.json)).toBe(202)
+    // The lock is taken before the 202 is returned and the job cannot finish before data/go exists.
+    const restart = await api('POST', `/stacks/${tpl}/services/valkey/restart`)
+    expect(restart.status, JSON.stringify(restart.json)).toBe(409)
+    expect(restart.json.data?.code).toBe('busy')
+    const side = await api('POST', `/stacks/${tpl}/services/gate/start`)
+    expect(side.status, JSON.stringify(side.json)).toBe(409)
+    expect(side.json.data?.code).toBe('busy')
+    // Staged after the job's own staged check (nothing was staged then), so the job does not apply it.
+    expect((await stage(tpl, 'data/y.txt', 'y')).status).toBeLessThan(300)
+    expect((await api('GET', `/stacks/${tpl}/staged`)).json.count).toBe(1)
+    expect((await api('PUT', `/stacks/${tpl}/files/content?path=${q('data/go')}`, undefined, '1')).status).toBeLessThan(300)
+    expect((await job(up)).status).toBe('success')
     expect((await api('GET', `/stacks/${tpl}/staged`)).json.count).toBe(1)
     await api('DELETE', `/stacks/${tpl}/staged`)
   })
