@@ -509,6 +509,12 @@ const composeLines = computed(() => composeText.value.split('\n').length)
               @saved="(s) => (stack = s)"
             />
 
+            <EnvPanel
+              v-if="stack"
+              :stack="stack"
+              @saved="(s) => (stack = s)"
+            />
+
             <NetworksPanel
               v-if="stack && can('network:read')"
               :stack="stack"

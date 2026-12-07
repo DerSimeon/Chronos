@@ -799,5 +799,18 @@
     "members": "Stacks in diesem Netzwerk",
     "noMembers": "Noch keine Stacks. Füge sie auf der Seite des Stacks hinzu.",
     "how": "Ein geteiltes Netzwerk verbindet Container verschiedener Stacks. Es hat keine Route ins Internet oder zum Host; dafür behält jeder Stack sein eigenes Netzwerk. Kombiniert mit internen Ports bleibt eine Datenbank vom Host fern."
+  },
+  "env": {
+    "panelTitle": "Umgebung",
+    "empty": "Keine eigenen Variablen.",
+    "service": "Dienst",
+    "name": "Name",
+    "value": "Wert",
+    "remove": "Entfernen",
+    "notInCompose": "Nicht in Compose",
+    "add": "Variable hinzufügen",
+    "save": "Speichern",
+    "applyHint": "Gilt ab dem nächsten Start oder Neustart.",
+    "hint": "Einfache Umgebungsvariablen für die Container; sie überschreiben die der Vorlage. Gilt ab dem nächsten Start oder Neustart. Für Tokens und Passwörter Secret-Env verwenden."
   }
 }

@@ -51,6 +51,10 @@ export interface Stack {
   internalPorts: string[]
   /** Shared networks the stack's services join */
   networks: string[]
+  /** Custom plain env per service */
+  env: Record<string, Record<string, string>>
+  /** Service names in the compose file */
+  services: string[]
   createdAt: string
   updatedAt: string
   vars?: StackVar[]

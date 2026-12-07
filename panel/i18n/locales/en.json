@@ -799,5 +799,18 @@
     "members": "Stacks on this network",
     "noMembers": "No stacks yet. Add one on the stack's page.",
     "how": "A shared network connects containers of different stacks. It has no route to the internet or the host; stacks keep their own network for that. Pair it with internal-only ports to keep a database off the host."
+  },
+  "env": {
+    "panelTitle": "Environment",
+    "empty": "No custom variables.",
+    "service": "Service",
+    "name": "Name",
+    "value": "Value",
+    "remove": "Remove",
+    "notInCompose": "Not in compose",
+    "add": "Add variable",
+    "save": "Save",
+    "applyHint": "Applies on the next start or restart.",
+    "hint": "Plain env vars for the containers; they override the template's. Applies on the next start or restart. Use secret env for tokens and passwords."
   }
 }
