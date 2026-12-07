@@ -106,3 +106,7 @@ Before December 2026, `deploy/` had three compose files: `docker-compose.yml`, `
 The project name stays `chronos`, so containers, the database volume and the secrets volume are reused.
 
 **Developers:** `bun run dev:infra` now starts the root `docker-compose.yml` as project `chronos-dev`, with a fresh database volume. First stop the old dev containers, which still hold ports 5432 and 12375: `cd deploy && docker compose stop postgres socket-proxy`. Then run `bun run dev:infra` and `bunx prisma migrate deploy`. `DEV_DATA_ROOT` and `DOCKER_GID` now go in a `.env` next to the root compose file (optional; defaults `/srv/chronos/data` and `0`).
+
+## Staged deploys
+
+Staging defaults to off for existing stacks; turn it on per stack (Configuration) where CI stages files (e.g. haven-dev, haven-prod). The Paper and Velocity templates create new stacks with staging on.

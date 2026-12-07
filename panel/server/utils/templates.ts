@@ -35,6 +35,8 @@ export const templateSchema = z.object({
   primaryService: z.string().optional(),
   /** Primary service accepts console input (needs stdin_open + tty). */
   console: z.boolean().default(false),
+  /** New stacks start with staged deploys on. */
+  staging: z.boolean().default(false),
   variables: z.array(variableSchema),
   /** Shortcuts in the file manager, relative to the stack's volumes/ dir. */
   configFiles: z.array(z.object({ path: z.string(), label: z.string() })).default([]),

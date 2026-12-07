@@ -40,6 +40,7 @@ export interface Stack {
   name: string
   compose: string
   unsafe: boolean
+  staging: boolean
   templateSlug: string | null
   primaryService: string | null
   cpuLimit: number | null

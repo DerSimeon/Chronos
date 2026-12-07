@@ -67,7 +67,7 @@ export default defineEventHandler(async (event) => {
 
   const stack = await db.stack.create({
     data: {
-      slug, name: input.name, nodeId, compose, unsafe: input.unsafe, internalPorts: template ? input.internalPorts : [], networks,
+      slug, name: input.name, nodeId, compose, unsafe: input.unsafe, staging: template?.staging ?? false, internalPorts: template ? input.internalPorts : [], networks,
       templateSlug: template?.slug, primaryService: template?.primaryService,
       vars: { create: vars },
       ports: { create: allocations.map(a => ({ nodeId, port: a.port, protocol: a.protocol, varKey: a.key, kind: a.kind, purpose: a.purpose ?? '' })) }

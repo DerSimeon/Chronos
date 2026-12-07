@@ -124,6 +124,16 @@ describe.skipIf(!URL_)('smoke', { timeout: 300_000 }, () => {
     for (const a of ['stack.create', 'stack.up', 'backup.create', 'backup.restore', 'schedule.create', 'stack.resources']) expect(mine).toContain(a)
   })
 
+  it('staging: paper stack starts with staging on; off works while nothing is staged', async () => {
+    const c = await api('POST', '/stacks', { name: `Smoke paper ${slug}`, template: 'paper', values: { EULA: true } })
+    expect(c.status, JSON.stringify(c.json)).toBe(201)
+    expect(c.json.staging).toBe(true)
+    const off = await api('PUT', `/stacks/${c.json.id}/staging`, { enabled: false })
+    expect(off.status, JSON.stringify(off.json)).toBe(200)
+    expect(off.json.staging).toBe(false)
+    expect((await api('DELETE', `/stacks/${c.json.id}?purge=true`)).status).toBeLessThan(300)
+  })
+
   it('cleanup: purge the stack', async () => {
     expect((await api('DELETE', `/stacks/${stackId}?purge=true`)).status).toBeLessThan(300)
   })

@@ -6,6 +6,7 @@ version: 1
 icon: i-lucide-network
 primaryService: proxy
 console: true
+staging: true
 variables:
   - key: MEMORY
     label: Memory

@@ -6,6 +6,7 @@ version: 1
 icon: i-lucide-pickaxe
 primaryService: server
 console: true
+staging: true
 variables:
   - key: EULA
     label: Accept the Minecraft EULA

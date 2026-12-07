@@ -88,7 +88,7 @@ type StackRow = Omit<StackWithVars, 'vars'> & { vars?: StackWithVars['vars'], po
 
 export function toStackDto(s: StackRow) {
   return {
-    id: s.id, slug: s.slug, name: s.name, nodeId: s.nodeId, compose: s.compose, unsafe: s.unsafe,
+    id: s.id, slug: s.slug, name: s.name, nodeId: s.nodeId, compose: s.compose, unsafe: s.unsafe, staging: s.staging,
     templateSlug: s.templateSlug, primaryService: s.primaryService, cpuLimit: s.cpuLimit, memoryLimitMb: s.memoryLimitMb, resourceOptions: optionsOf(s), createdAt: s.createdAt, updatedAt: s.updatedAt,
     ...(s.vars ? { vars: s.vars.map(toVarDto) } : {}),
     ...(s.ports ? { ports: s.ports.map(p => ({ key: p.varKey, port: p.port, protocol: p.protocol, kind: p.kind, purpose: p.purpose })) } : {}),

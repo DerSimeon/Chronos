@@ -1,0 +1,1 @@
+ALTER TABLE "Stack" ADD COLUMN "staging" BOOLEAN NOT NULL DEFAULT false;

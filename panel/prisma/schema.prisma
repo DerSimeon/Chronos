@@ -176,6 +176,8 @@ model Stack {
   compose   String
   /// Skips the compose linter. Only settable with stack:unsafe.
   unsafe    Boolean    @default(false)
+  /// Staged deploys: files CI puts in staged/ are applied on the next deploy.
+  staging   Boolean    @default(false)
   /// Built-in template this stack was created from; null = raw compose (or ejected).
   templateSlug   String?
   /// Service that gets the console / is "the server".

@@ -110,3 +110,10 @@ describe('backup.files.exclude', () => {
     expect(templateSchema.parse({ slug: 'x', name: 'x', kind: 'service', version: 1, variables: [], compose: '' }).backup).toEqual({ files: { exclude: [], before: [], after: [] } })
   })
 })
+
+describe('staging flag', () => {
+  it.each(['paper', 'velocity'])('%s.yaml has staging on', (slug) => {
+    expect(builtins.find(([f]) => f === `${slug}.yaml`)![1].staging).toBe(true)
+  })
+  it('defaults to off when the template omits it', () => expect(t.staging).toBe(false))
+})
