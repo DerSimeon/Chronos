@@ -12,8 +12,11 @@ const body = z.object({
 export default defineEventHandler(async (event) => {
   const stack = await loadStack(event, 'stack:secrets')
   const { env } = await readValidatedBody(event, body.parse)
+  const custom = stack.primaryService ? envOf(stack)[stack.primaryService] ?? {} : {}
   const issues = env.flatMap((e, i) => {
-    const issue = secretEnvNameIssue(e.name, stack.vars.map(v => v.key)) ?? (parseSecretRef(e.ref) ? null : 'Reference must be <stack>/<VAR>')
+    const issue = secretEnvNameIssue(e.name, stack.vars.map(v => v.key))
+      ?? (e.name in custom ? 'Already set as custom env' : null)
+      ?? (parseSecretRef(e.ref) ? null : 'Reference must be <stack>/<VAR>')
     return issue ? [{ path: `env.${i}`, message: `${e.name}: ${issue}` }] : []
   })
   if (issues.length) throw createError({ statusCode: 422, statusMessage: issues[0]!.message, data: { code: 'invalid_env', issues } })

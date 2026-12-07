@@ -129,7 +129,7 @@ No escalation: creating or editing a role, an invite, a user (role, stack access
 | `/stacks/:id/secrets` | GET `{slug, configured, own: [{key, sharedWith}], shared: [{slug, name, key}], files: [{path, writable}], env: [{name, ref}]}` (names only) | stack:read |
 | `/stacks/:id/secrets/shares` | PUT `{key, stackIds}` (which stacks may use this stack's secret var `key`) | stack:secrets |
 | `/stacks/:id/secrets/files` | PUT `{files: [{path, writable}]}` (files under volumes/ rendered on start) | stack:secrets |
-| `/stacks/:id/secrets/env` | PUT `{env: [{name, ref}]}`: env vars of the primary service filled from a secret (`ref` = `<stack>/<VAR>`, own or shared) on Up. The override (`chronos.secrets.yml`) lists only the names; values reach `compose up` as child env. 422 for reserved names (`PATH`, `COMPOSE_*`, `DOCKER_*`...) or names of stack variables; 409 `no_primary` / `secret_files` if a ref isn't usable | stack:secrets |
+| `/stacks/:id/secrets/env` | PUT `{env: [{name, ref}]}`: env vars of the primary service filled from a secret (`ref` = `<stack>/<VAR>`, own or shared) on Up. The override (`chronos.secrets.yml`) lists only the names; values reach `compose up` as child env. 422 for reserved names (`PATH`, `COMPOSE_*`, `DOCKER_*`...) or names of stack variables or custom env on the primary; 409 `no_primary` / `secret_files` if a ref isn't usable | stack:secrets |
 | `/stacks/:id/eject` | POST: detaches from the template. Compose keeps its `${VAR}` references and values become plain stack variables (secrets stay sealed rather than being written into compose text) | stack:edit |
 | `/stacks/:id/{up,down,pull,redeploy}` | POST | stack:deploy |
 | `/stacks/:id/ps` | GET (services, state, ports, health) | stack:read |
@@ -154,6 +154,7 @@ No escalation: creating or editing a role, an invite, a user (role, stack access
 | `/stacks/:id/schedules[/:sid]` | GET / POST PATCH DELETE | schedule:read / schedule:write |
 | `/stacks/:id/schedules/:sid/run` | POST (202 JobRun, 409 if busy) | schedule:run |
 | `/stacks/:id/runs`, `/runs/:id` | GET (job history; a run's output) | stack:read |
+| `/stacks/:id/env` | PUT `{env: {service: {NAME: value}}}`: custom plain env per compose service (replaces the map), merged last into `chronos.override.yml` (wins over template env and JVM_OPTS; `$` escaped). 422 `invalid_env` for bad names, `CHRONOS_PORT_n`, names already secret env on the primary, unknown services, >100 vars, values >4096 chars. Applies on the next start. Stack DTOs carry `env` and `services` | stack:edit |
 | `/stacks/:id/resources` | PUT `{cpus, memoryMb, options?}` (null = unlimited; options = memoryReservationMb, swapMb, oomKillDisable, cpuShares, restart, stopSignal, stopGraceSeconds, logMaxSizeMb, logMaxFiles, jvmOpts; omitted = keep) | stack:edit |
 | `/stacks/:id/backups` | GET (`{items, kinds, offsite}`; `offsite` = a repository is set up) / POST (`{kind, offsite?}`, 202 JobRun) | backup:read / backup:create |
 | `/stacks/:id/backups/:bid` | GET download / DELETE / PATCH pin | backup:read / backup:delete |
