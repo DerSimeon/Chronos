@@ -17,7 +17,7 @@ export async function deployWork(stack: DeployStack, action: string): Promise<Jo
   await node.writeCompose(stack.slug, stack.compose, stackOverride(stack))
   if (action === 'up' || action === 'redeploy') {
     const cfg = await node.composeConfig(project, stack.compose)
-    if (cfg.ok) await node.ensureBindDirs(stack.slug, bindSources(cfg.config))
+    if (cfg.ok) await prepareBinds(stack, cfg.config)
     // external in the override: compose refuses to start if one was removed outside the panel
     for (const n of stack.networks) await node.networks.ensure(dockerNetwork(n))
   }

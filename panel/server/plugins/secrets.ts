@@ -15,6 +15,7 @@ async function refill() {
     const mine = containers.filter(c => c.project === `chr-${stack.slug}`)
     if (!mine.length) continue // never started (or down): the next Up renders
     try {
+      await prepareBinds(stack)
       await renderSecretFiles(stack)
     } catch (e) {
       console.error(`[chronos] Secret files of ${stack.slug}: ${(e as Error).message}`)

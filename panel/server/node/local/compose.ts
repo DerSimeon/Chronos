@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { ComposeProject } from '../driver'
+import { PathDenied, type ComposeProject } from '../driver'
+import { pathParts, walk } from './files'
 
 const OUTPUT_LIMIT = 64 * 1024
 
@@ -125,13 +126,34 @@ export async function checkStorage() {
 /**
  * Creates missing bind-mount sources as the panel user. Otherwise Docker creates them as root
  * and the panel can no longer manage files there. Paths outside the stack directory are ignored.
+ * Walks from the stack dir one component at a time without following links (like the file manager): a symlink
+ * anywhere on the way, or a non-directory before the last component, is PathDenied (message: the source relative
+ * to the stack dir). The last component may be a directory or a regular file (file bind).
+ * ponytail: check-then-mount; a container that is already running (another service with a nested bind) can swap a
+ * component for a link between this check and Docker's mount. Callers check again with the stack stopped where they
+ * can. Upgrade path: hand Docker a pre-opened path (mount by fd, /proc/self/fd/<n>) instead of the plain source.
  */
 export async function ensureBindDirs(slug: string, sources: string[]) {
   const root = stackDir(slug)
   for (const src of sources) {
     const rel = path.relative(root, path.resolve(src))
     if (rel.startsWith('..') || path.isAbsolute(rel)) continue
-    await mkdir(src, { recursive: true })
+    const parts = pathParts(rel)
+    const shown = parts.join('/')
+    const name = parts.pop()
+    if (!name) continue // the stack dir itself
+    const dir = await walk(root, parts, shown, true).catch((e) => {
+      throw (e as NodeJS.ErrnoException).code === 'ENOTDIR' ? new PathDenied(shown) : e
+    })
+    try {
+      await mkdir(dir.at(name)).catch((e) => {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+      })
+      const st = await lstat(dir.at(name))
+      if (!st.isDirectory() && !st.isFile()) throw new PathDenied(shown)
+    } finally {
+      await dir.close()
+    }
   }
 }
 

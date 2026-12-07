@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { PathDenied } from '../../server/node/driver'
 import { bindSources, exposesStaged } from '../../server/utils/compose-lint'
 import type { StagedPlan } from '../../server/utils/staged-rules'
 
@@ -7,6 +8,7 @@ let calls: string[] = []
 let plan: StagedPlan
 let config: unknown = { services: { app: { volumes: [{ type: 'bind', source: '/data/stacks/s/volumes/data' }] } } }
 let applyError: Error | null = null
+let bindError: Error | null = null
 let containers: { project: string, service: string, state: string }[] = []
 const audits: unknown[] = []
 
@@ -14,6 +16,10 @@ const node = {
   stackDir: (slug: string) => `/data/stacks/${slug}`,
   projectContainers: async () => containers,
   composeConfig: vi.fn(async () => ({ ok: true as const, config })),
+  ensureBindDirs: vi.fn(async () => {
+    calls.push('binds')
+    if (bindError) throw bindError
+  }),
   compose: vi.fn(async (_p: unknown, args: string[]) => {
     calls.push(`compose ${args.join(' ')}`)
     return { exitCode: 0, output: '' }
@@ -59,6 +65,7 @@ beforeEach(() => {
   calls = []
   plan = replacePlan
   applyError = null
+  bindError = null
   containers = [{ project: 'chr-s', service: 'app', state: 'running' }, { project: 'chr-other', service: 'gone', state: 'running' }]
   audits.length = 0
   config = { services: { app: { volumes: [{ type: 'bind', source: '/data/stacks/s/volumes/data' }] } } }
@@ -67,7 +74,7 @@ beforeEach(() => {
 describe('startWithStaged', () => {
   it('staged files: check, stop, apply, render, start; one audit entry', async () => {
     expect(await startWithStaged(stack, noLog, start)).toBe(0)
-    expect(calls).toEqual(['check', 'compose stop', 'apply', 'renderSecretFiles', 'start {"SECRET":"x"} stopped'])
+    expect(calls).toEqual(['check', 'binds', 'compose stop', 'apply', 'binds', 'renderSecretFiles', 'start {"SECRET":"x"} stopped'])
     expect(audits).toEqual([expect.objectContaining({ action: 'stack.staged.apply', result: 'ok', detail: { replaced: ['data/plugins/a.jar'], deleted: ['data/plugins/b.jar'] } })])
   })
 
@@ -77,7 +84,7 @@ describe('startWithStaged', () => {
   ])('%s: render and start only', async (_n, s, p, pre) => {
     plan = p
     expect(await startWithStaged(s, noLog, start)).toBe(0)
-    expect(calls).toEqual([...pre, 'renderSecretFiles', 'start {"SECRET":"x"}'])
+    expect(calls).toEqual([...pre, 'binds', 'renderSecretFiles', 'start {"SECRET":"x"}'])
     expect(audits).toEqual([])
   })
 
@@ -118,17 +125,39 @@ describe('startWithStaged', () => {
     expect(calls).toEqual(['check'])
   })
 
+  it('bind source through a link: 409 bind_link before any stop', async () => {
+    bindError = new PathDenied('volumes/data')
+    await expect(startWithStaged(stack, noLog, start)).rejects.toMatchObject({
+      statusCode: 409, data: { code: 'bind_link' }, statusMessage: 'Bind mount volumes/data goes through a symbolic link'
+    })
+    expect(calls).toEqual(['check', 'binds'])
+  })
+
+  it('nothing staged, bind source through a link: 409 bind_link, nothing started', async () => {
+    plan = { replace: [], remove: [], conflicts: [] }
+    bindError = new PathDenied('volumes/data')
+    await expect(startWithStaged(stack, noLog, start)).rejects.toMatchObject({ statusCode: 409, data: { code: 'bind_link' } })
+    expect(calls).toEqual(['check', 'binds'])
+  })
+
+  it('nothing staged, compose config failing: starts as before (compose reports the error)', async () => {
+    plan = { replace: [], remove: [], conflicts: [] }
+    node.composeConfig.mockResolvedValueOnce({ ok: false, error: 'bad' } as never)
+    expect(await startWithStaged(stack, noLog, start)).toBe(0)
+    expect(calls).toEqual(['check', 'renderSecretFiles', 'start {"SECRET":"x"}'])
+  })
+
   it('apply failing: error propagates, stack stays stopped, audited as error', async () => {
     applyError = new Error('disk full')
     await expect(startWithStaged(stack, noLog, start)).rejects.toThrow('disk full')
-    expect(calls).toEqual(['check', 'compose stop', 'apply'])
+    expect(calls).toEqual(['check', 'binds', 'compose stop', 'apply'])
     expect(audits).toEqual([expect.objectContaining({ action: 'stack.staged.apply', result: 'error' })])
   })
 
   it('stop failing: returns its exit code, nothing applied', async () => {
     node.compose.mockResolvedValueOnce({ exitCode: 3, output: '' })
     expect(await startWithStaged(stack, noLog, start)).toBe(3)
-    expect(calls).toEqual(['check'])
+    expect(calls).toEqual(['check', 'binds'])
   })
 
   it('hasStaged', async () => {

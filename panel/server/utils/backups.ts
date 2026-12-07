@@ -157,6 +157,7 @@ export function restoreWork(stack: BackupStack, backup: { path: string, kind: st
     log(`restoring ${backup.path}\n`)
     await node.backups.restoreFiles(stack.slug, backup.path, (await backupSpec(stack)).files.exclude, log)
     if (!wasRunning) return 0
+    await prepareBinds(stack) // the archive may hold links where bind sources go
     await renderSecretFiles(stack, log) // the restored files may reference other secrets
     log('$ docker compose start\n')
     return (await node.compose(project, ['start'], log)).exitCode

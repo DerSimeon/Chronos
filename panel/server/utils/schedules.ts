@@ -129,6 +129,7 @@ async function scheduleWork(stack: Stack, action: ScheduleAction, params: Schedu
       return log => startWithStaged(stack, log, (_vars, stopped) => run(log, stopped ? ['start'] : args))
     }
     return async (log) => {
+      await prepareBinds(stack)
       await renderSecretFiles(stack, log)
       return run(log, args)
     }

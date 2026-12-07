@@ -20,7 +20,10 @@ export interface NodeDriver {
   compose(project: ComposeProject, args: string[], onOutput?: (chunk: string) => void): Promise<{ exitCode: number, output: string }>
   /** Follows service logs line by line until the returned stop() is called or the process exits. */
   composeLogs(project: ComposeProject, service: string, opts: { tail: number, follow: boolean, since?: Date }, onLine: (line: string) => void, onEnd: () => void): () => void
-  /** Creates missing bind-mount source dirs (inside the stack dir) as the panel user before `up`. */
+  /**
+   * Creates missing bind-mount source dirs (inside the stack dir) as the panel user before any start. Never follows
+   * links: a symlink on the way (or a non-directory before the last component) throws PathDenied(<source rel. to the stack dir>).
+   */
   ensureBindDirs(slug: string, sources: string[]): Promise<void>
   /** Deletes DATA_ROOT/stacks/<slug> (purge), including files owned by container uids. */
   removeStackDir(slug: string): Promise<void>

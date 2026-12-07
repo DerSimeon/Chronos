@@ -81,7 +81,7 @@ export async function openDir(p: string, rel: string): Promise<Dir> {
 }
 
 /** Walks `parts` from root one directory at a time, each step relative to the last (create: mkdir missing ones). */
-async function walk(root: string, parts: string[], rel: string, create = false): Promise<Dir> {
+export async function walk(root: string, parts: string[], rel: string, create = false): Promise<Dir> {
   await mkdir(root, { recursive: true })
   let dir = await openDir(root, rel)
   try {

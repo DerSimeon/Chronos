@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { PathDenied } from '../node/driver'
 import type { StagedPlan } from './staged-rules'
 
 /** Staged-deploy helpers. Refuses staged operations on a stack with staging off. */
@@ -22,9 +23,32 @@ export async function hasStaged(stack: StagedStack): Promise<boolean> {
   return !!(await stagedPlan(stack))
 }
 
+type BindStack = Parameters<typeof composeProject>[0] & { nodeId: string, compose: string }
+
+/**
+ * Creates missing bind sources of the stack (ensureBindDirs, never through links); a link in one is 409 bind_link.
+ * Every Chronos start runs this first. Without `config` it runs `docker compose config`; if that fails it checks
+ * nothing, since compose refuses to start on the same error.
+ */
+export async function prepareBinds(stack: BindStack, config?: unknown): Promise<void> {
+  const node = useNode(stack.nodeId)
+  if (config === undefined) {
+    const cfg = await node.composeConfig(composeProject(stack), stack.compose)
+    if (!cfg.ok) return
+    config = cfg.config
+  }
+  try {
+    await node.ensureBindDirs(stack.slug, bindSources(config))
+  } catch (e) {
+    if (!(e instanceof PathDenied)) throw e
+    throw createError({ statusCode: 409, statusMessage: `Bind mount ${e.message} goes through a symbolic link`, data: { code: 'bind_link' } })
+  }
+}
+
 /**
  * Before the stop: refuses when a bind source of the stack's compose shows the containers staged/ (or the whole
- * stack dir), or when an orphan container of the project runs (`compose stop` would leave it running).
+ * stack dir), goes through a symlink (prepareBinds), or when an orphan container of the project runs (`compose stop`
+ * would leave it running). Returns the normalized config.
  */
 async function assertSafeToApply(stack: StagedStack) {
   const node = useNode(stack.nodeId)
@@ -39,12 +63,14 @@ async function assertSafeToApply(stack: StagedStack) {
   if (orphan) {
     throw createError({ statusCode: 409, statusMessage: `Staged files cannot be applied: orphan container ${orphan.service} is running; run Up to remove it`, data: { code: 'staged_conflict' } })
   }
+  await prepareBinds(stack, cfg.config)
+  return cfg.config
 }
 
 /**
- * Runs `start` with staged files applied: check → compose stop → apply → renderSecretFiles → start(vars, true).
- * Files in volumes/ change only here, with the stack stopped. Empty/disabled staging: renderSecretFiles →
- * start(vars, false), exactly as today. Returns start's exit code (or stop's, if stop fails).
+ * Runs `start` with staged files applied: check → compose stop → apply → prepareBinds → renderSecretFiles →
+ * start(vars, true). Files in volumes/ change only here, with the stack stopped. Empty/disabled staging:
+ * prepareBinds → renderSecretFiles → start(vars, false). Returns start's exit code (or stop's, if stop fails).
  * A failed apply throws and leaves the stack stopped; what was applied stays applied, the rest stays staged.
  */
 export async function startWithStaged(stack: StagedStack, log: (s: string) => void,
@@ -54,7 +80,7 @@ export async function startWithStaged(stack: StagedStack, log: (s: string) => vo
     if (plan.conflicts.length) {
       throw createError({ statusCode: 409, statusMessage: 'Staged files cannot be applied: ' + plan.conflicts.join('; '), data: { code: 'staged_conflict' } })
     }
-    await assertSafeToApply(stack)
+    const config = await assertSafeToApply(stack)
     const node = useNode(stack.nodeId)
     log('$ docker compose stop\n')
     const stop = await node.compose(composeProject(stack), ['stop'], log)
@@ -69,6 +95,10 @@ export async function startWithStaged(stack: StagedStack, log: (s: string) => vo
       throw e
     }
     await audit(event ?? null, { ...entry, result: 'ok' })
+    // Again with the stack stopped: no container of it can swap a component between this check and the mount.
+    await prepareBinds(stack, config)
+  } else {
+    await prepareBinds(stack)
   }
   return start(await renderSecretFiles(stack, log), !!plan)
 }

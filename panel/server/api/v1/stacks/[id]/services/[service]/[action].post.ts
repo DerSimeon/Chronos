@@ -18,7 +18,7 @@ export default defineEventHandler(async (event) => {
       r = { exitCode: await withStackLock(stack.id, () => startWithStaged(stack, log, async (_vars, stopped) =>
         (await node.compose(composeProject(stack), stopped ? ['start'] : [action, service], log)).exitCode, event)), output }
     } catch (e) {
-      if (e && typeof e === 'object' && 'statusCode' in e) throw e // 409 staged_conflict / staged_exposed / busy
+      if (e && typeof e === 'object' && 'statusCode' in e) throw e // 409 staged_conflict / staged_exposed / bind_link / busy
       // The apply failed with the stack stopped: say so and which files went through (output).
       await audit(event, { action: `service.${action}`, result: 'error', resourceType: 'stack', resourceId: stack.id, detail: { service, staged: 'apply_failed' } })
       throw createError({ statusCode: 502, statusMessage: 'Applying staged files failed', data: { code: 'staged_apply_failed', output } })
@@ -27,6 +27,7 @@ export default defineEventHandler(async (event) => {
     if (action === 'start' || action === 'restart') {
       // Not while a job (or a staged apply) holds the stack: a sidecar started mid-apply would see half-moved files.
       if (isBusy(stack.id)) throw createError({ statusCode: 409, statusMessage: 'Another operation is running for this stack', data: { code: 'busy' } })
+      await prepareBinds(stack)
       await renderSecretFiles(stack)
     }
     r = await node.compose(composeProject(stack), [action, service])
