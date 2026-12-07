@@ -111,7 +111,7 @@ export async function restoreFiles(slug: string, rel: string, keep: string[], lo
 }
 
 /** Runs a command in the service's running container. stdin (optional) is piped in and closed; stdout goes to `stdout`. */
-async function execIn(docker: Docker, slug: string, service: string, cmd: string[], io: { stdin?: Readable, stdout?: PassThrough }) {
+export async function execIn(docker: Docker, slug: string, service: string, cmd: string[], io: { stdin?: Readable, stdout?: PassThrough }) {
   const info = await findContainer(docker, slug, service)
   if (!info || info.State !== 'running') throw new Error(`Service ${service} is not running`)
   const exec = await docker.getContainer(info.Id).exec({ Cmd: cmd, AttachStdout: true, AttachStderr: true, AttachStdin: !!io.stdin, Tty: false })
@@ -123,7 +123,8 @@ async function execIn(docker: Docker, slug: string, service: string, cmd: string
     stderr = (stderr + b.toString()).slice(-8192)
   })
   docker.modem.demuxStream(stream, out, err)
-  // Half-close after the input: the process reads EOF on stdin.
+  // Half-close after the input: the process reads EOF on stdin. (On Bun, the panel's runtime; under Node the
+  // output after EOF can get lost.)
   if (io.stdin) io.stdin.pipe(stream)
   await new Promise<void>((resolve, reject) => {
     stream.on('end', resolve)
@@ -131,28 +132,13 @@ async function execIn(docker: Docker, slug: string, service: string, cmd: string
     stream.on('error', reject)
   })
   out.end()
-  const { ExitCode } = await exec.inspect()
-  return { exitCode: ExitCode ?? 1, stderr: stderr.trim() }
-}
-
-export async function pgDump(docker: Docker, slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void) {
-  const out = new PassThrough()
-  const [result, r] = await Promise.all([
-    writeHashed(rel, out),
-    execIn(docker, slug, service, ['pg_dump', '-Fc', '-U', user, db], { stdout: out })
-  ])
-  if (r.stderr) log(`${r.stderr}\n`)
-  if (r.exitCode !== 0) {
-    await rm(abs(rel), { force: true })
-    throw new Error(`pg_dump exited with ${r.exitCode}`)
+  // Under Node the stream can end a moment before the process does (ExitCode still null).
+  let state = await exec.inspect()
+  for (let i = 0; state.Running && i < 50; i++) {
+    await new Promise(r => setTimeout(r, 100))
+    state = await exec.inspect()
   }
-  return result
-}
-
-export async function pgRestore(docker: Docker, slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void) {
-  const r = await execIn(docker, slug, service, ['pg_restore', '--clean', '--if-exists', '--no-owner', '-U', user, '-d', db], { stdin: createReadStream(abs(rel)) })
-  if (r.stderr) log(`${r.stderr}\n`)
-  if (r.exitCode !== 0) throw new Error(`pg_restore exited with ${r.exitCode}`)
+  return { exitCode: state.ExitCode ?? 1, stderr: stderr.trim() }
 }
 
 export async function readBackup(rel: string) {

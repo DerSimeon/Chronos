@@ -5,7 +5,8 @@ import { containerUsage, listProjectContainers, publishedPorts, sendInput, strea
 import { extractArchive } from './archive'
 import { listDir, makeDir, move, openFile, readFile, remove, statPath, writeChunk, writeFile } from './files'
 import { hostStats } from './host'
-import { abs as backupAbs, backupFiles, pgDump, pgRestore, readBackup, removeBackup, restoreFiles } from './backups'
+import { abs as backupAbs, backupFiles, readBackup, removeBackup, restoreFiles } from './backups'
+import { pgDump, pgExec, pgRestore } from './pg'
 import { offsiteForget, offsiteInit, offsitePull, offsitePush } from './offsite'
 import { stagedApply, stagedCheck, stagedClear } from './staged'
 import { clearSecretFiles, secretsConfigured, secretsHostDir, writeSecretFiles } from './secrets'
@@ -48,6 +49,7 @@ export function createLocalDriver(): NodeDriver {
       exists: rel => stat(backupAbs(rel)).then(() => true, () => false),
       remove: removeBackup
     },
+    pg: { exec: (slug, service, user, db, script) => pgExec(docker, slug, service, user, db, script) },
     offsite: { init: offsiteInit, push: offsitePush, pull: offsitePull, forget: offsiteForget },
     secrets: { configured: secretsConfigured, hostDir: secretsHostDir, write: writeSecretFiles, clear: clearSecretFiles },
     staged: { check: stagedCheck, apply: stagedApply, clear: stagedClear },

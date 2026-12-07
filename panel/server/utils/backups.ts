@@ -21,7 +21,7 @@ export async function backupSpec(stack: { templateSlug: string | null }) {
 }
 
 /** pg target with user/db resolved from the stack's variables, or null when the stack has none. */
-async function pgTarget(stack: BackupStack) {
+export async function pgTarget(stack: BackupStack) {
   const pg = (await backupSpec(stack)).pg
   if (!pg) return null
   const vars = composeProject(stack).vars
@@ -76,7 +76,7 @@ export function backupWork(stack: BackupStack, kind: BackupKind, o: { scheduleId
     const db = usePrisma()
     const node = useNode(stack.nodeId)
     const spec = await backupSpec(stack)
-    const ext = kind === 'files' ? 'tar.gz' : 'dump'
+    const ext = kind === 'files' ? 'tar.gz' : 'pg.tar'
     const id = randomUUID()
     // The id suffix keeps two backups in the same second apart.
     const row = await db.backup.create({ data: { id, stackId: stack.id, scheduleId: o.scheduleId, jobRunId: runId, kind, path: `${stack.slug}/${stamp()}-${kind}-${id.slice(0, 8)}.${ext}` } })
@@ -93,7 +93,7 @@ export function backupWork(stack: BackupStack, kind: BackupKind, o: { scheduleId
       } else {
         const pg = await pgTarget(stack)
         if (!pg) throw new Error('This stack has no database to dump')
-        log(`pg_dump ${pg.db} on ${pg.service}\n`)
+        log(`pg backup on ${pg.service}: roles and every database\n`)
         r = await node.backups.pgDump(stack.slug, pg.service, pg.user, pg.db, row.path, log)
       }
       await db.backup.update({ where: { id: row.id }, data: { status: 'ok', sizeBytes: r.sizeBytes, sha256: r.sha256 } })
@@ -143,7 +143,7 @@ export function restoreWork(stack: BackupStack, backup: { path: string, kind: st
     if (backup.kind === 'pg') {
       const pg = await pgTarget(stack)
       if (!pg) throw new Error('This stack has no database to restore into')
-      log(`pg_restore --clean into ${pg.db} on ${pg.service}\n`)
+      log(`pg restore on ${pg.service}\n`)
       await node.backups.pgRestore(stack.slug, pg.service, pg.user, pg.db, backup.path, log)
       return 0
     }

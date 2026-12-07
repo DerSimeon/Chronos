@@ -1,0 +1,141 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { PassThrough } from 'node:stream'
+import Docker from 'dockerode'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import {
+  createDatabaseSql, createRoleSql, createSchemaLoginSql, deleteLoginSql, inventorySchema, inventorySql, loginsOf, rollbackLoginSql, scramVerifier
+} from '../../server/utils/pg-sql'
+
+/**
+ * M9 against a real postgres:18-alpine (CHRONOS_PG_IT=1, Docker reachable through the default socket or DOCKER_HOST). Run it on Bun like the panel:
+ *   CHRONOS_PG_IT=1 bun --bun vitest run test/int/pg.test.ts
+ * The container carries compose labels so the driver finds it like a stack service.
+ */
+const RUN = !!process.env.CHRONOS_PG_IT
+const root = mkdtempSync(path.join(tmpdir(), 'chronos-pg-'))
+process.env.CHRONOS_BACKUP_ROOT = root
+const slug = `pgit-${Date.now().toString(36)}`
+const docker = new Docker()
+const SUPER = 'app'
+const DB = 'app'
+
+async function startPg() {
+  const c = await docker.createContainer({
+    Image: 'postgres:18-alpine',
+    Env: [`POSTGRES_USER=${SUPER}`, `POSTGRES_DB=${DB}`, 'POSTGRES_PASSWORD=superpw'],
+    Labels: { 'com.docker.compose.project': `chr-${slug}`, 'com.docker.compose.service': 'db' }
+  })
+  await c.start()
+  // pg_isready answers during the init run too; wait for the final server (init restarts it).
+  for (let i = 0; i < 60; i++) {
+    const r = await sh(c, ['psql', '-U', SUPER, '-d', DB, '-h', '127.0.0.1', '-Atc', 'select 1'], 'PGPASSWORD=superpw').catch(() => null)
+    if (r?.code === 0) return c
+    await new Promise(r => setTimeout(r, 1000))
+  }
+  throw new Error('postgres did not start')
+}
+
+/** Runs argv in the container; returns exit code and output. */
+async function sh(c: Docker.Container, cmd: string[], env?: string) {
+  const exec = await c.exec({ Cmd: cmd, AttachStdout: true, AttachStderr: true, Env: env ? [env] : [] })
+  const stream = await exec.start({ hijack: true, stdin: false })
+  let out = ''
+  const sink = new PassThrough()
+  sink.on('data', (b: Buffer) => (out += b.toString()))
+  docker.modem.demuxStream(stream, sink, sink)
+  await new Promise(r => stream.on('end', r))
+  return { code: (await exec.inspect()).ExitCode, out: out.trim() }
+}
+
+/** Logs in over the container's own address: the image trusts the socket and loopback, everything else is scram-sha-256. */
+async function as(c: Docker.Container, user: string, pw: string, db: string, sql: string) {
+  const ip = Object.values((await c.inspect()).NetworkSettings.Networks)[0]!.IPAddress
+  return sh(c, ['psql', '-q', '-h', ip, '-U', user, '-d', db, '-v', 'ON_ERROR_STOP=1', '-Atc', sql], `PGPASSWORD=${pw}`)
+}
+
+describe.skipIf(!RUN)('postgres logins + backups (real container)', { timeout: 240_000 }, () => {
+  let c: Docker.Container
+  let pg: typeof import('../../server/node/local/pg')
+  const exec = (script: string, db = DB) => pg.pgExec(docker, slug, 'db', SUPER, db, script)
+  const pw1 = 'pa\'ss\\wo:rd@/1 x'
+  const pw2 = 'second-password-2'
+
+  beforeAll(async () => {
+    pg = await import('../../server/node/local/pg')
+    c = await startPg()
+  })
+  afterAll(async () => {
+    await c?.remove({ force: true }).catch(() => {})
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it('creates a schema login whose SCRAM verifier accepts the password', async () => {
+    await exec(createSchemaLoginSql('app1', scramVerifier(pw1)))
+    expect((await as(c, 'app1', pw1, DB, 'create table t1(x int); insert into t1 values (1); select current_schema()')).out).toBe('app1')
+    expect((await as(c, 'app1', 'wrong-password', DB, 'select 1')).code).not.toBe(0)
+  })
+
+  it('isolates logins: no CREATE in public, no access to another schema or database', async () => {
+    await exec(createRoleSql('app2', scramVerifier(pw2)))
+    await exec(createDatabaseSql('app2'))
+    expect((await as(c, 'app2', pw2, 'app2', 'create table t2(x int); select 1')).code).toBe(0)
+    expect((await as(c, 'app1', pw1, DB, 'create table public.nope(x int)')).out).toMatch(/permission denied/)
+    expect((await as(c, 'app1', pw1, 'app2', 'select 1')).out).toMatch(/permission denied/)
+    await exec(createSchemaLoginSql('app3', scramVerifier(pw2)))
+    expect((await as(c, 'app3', pw2, DB, 'select * from app1.t1')).out).toMatch(/permission denied/)
+  })
+
+  it('a failed create leaves no password in the server log or the error', async () => {
+    const err = await exec(createSchemaLoginSql('app1', scramVerifier('plain-secret-xyz'))).catch((e: Error) => e.message)
+    expect(err).toMatch(/already exists/)
+    expect(err).not.toContain('plain-secret-xyz')
+    const logs = (await c.logs({ stdout: true, stderr: true })).toString()
+    expect(logs).not.toContain('plain-secret-xyz')
+    expect(logs).not.toContain(pw1)
+  })
+
+  it('rollback removes a just-created login in both modes', async () => {
+    await exec(createSchemaLoginSql('tmp1', scramVerifier(pw2)))
+    await exec(createRoleSql('tmp2', scramVerifier(pw2)))
+    await exec(createDatabaseSql('tmp2'))
+    await exec(rollbackLoginSql('tmp1', 'schema'))
+    await exec(rollbackLoginSql('tmp2', 'database'))
+    expect(await exec('select count(*) from pg_roles where rolname in (\'tmp1\', \'tmp2\')')).toBe('0')
+    expect(await exec('select count(*) from pg_database where datname = \'tmp2\'')).toBe('0')
+  })
+
+  it('inventory sees both logins', async () => {
+    const inv = inventorySchema.parse(JSON.parse(await exec(inventorySql)))
+    expect(loginsOf(inv, DB).map(l => [l.name, l.mode])).toEqual([['app1', 'schema'], ['app2', 'database'], ['app3', 'schema']])
+  })
+
+  it('backup + fresh volume + restore keeps logins, passwords, owners and the current superuser password', async () => {
+    await pg.pgDump(docker, slug, 'db', SUPER, DB, `${slug}/b.pg.tar`, () => {})
+    await c.remove({ force: true })
+    c = await startPg()
+    await pg.pgRestore(docker, slug, 'db', SUPER, DB, `${slug}/b.pg.tar`, () => {})
+    expect((await as(c, 'app1', pw1, DB, 'select x from t1')).out).toBe('1')
+    expect((await as(c, 'app1', pw1, DB, 'select tableowner from pg_tables where tablename = \'t1\'')).out).toBe('app1')
+    expect((await as(c, 'app2', pw2, 'app2', 'select tableowner from pg_tables where tablename = \'t2\'')).out).toBe('app2')
+    expect((await as(c, SUPER, 'superpw', DB, 'select 1')).out).toBe('1')
+  })
+
+  it('restores in place while another session is connected', async () => {
+    const held = as(c, 'app2', pw2, 'app2', 'select pg_sleep(4)')
+    await new Promise(r => setTimeout(r, 1000))
+    await pg.pgRestore(docker, slug, 'db', SUPER, DB, `${slug}/b.pg.tar`, () => {})
+    await held
+    expect((await as(c, 'app1', pw1, DB, 'select count(*) from t1')).out).toBe('1')
+  })
+
+  it('delete keeps the data and hands it to the superuser', async () => {
+    const dbs = inventorySchema.parse(JSON.parse(await exec(inventorySql))).databases.filter(d => d.connectable).map(d => d.name)
+    await exec(deleteLoginSql('app2', SUPER, dbs))
+    await exec(deleteLoginSql('app1', SUPER, dbs))
+    expect((await as(c, 'app1', pw1, DB, 'select 1')).code).not.toBe(0)
+    expect(await exec('select tableowner from pg_tables where tablename = \'t1\'')).toBe(SUPER)
+    expect(await exec('select datdba::regrole::text from pg_database where datname = \'app2\'')).toBe(SUPER)
+  })
+})

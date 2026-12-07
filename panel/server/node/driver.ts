@@ -44,13 +44,18 @@ export interface NodeDriver {
     files(slug: string, rel: string, exclude: string[], log: (s: string) => void): Promise<BackupResult>
     /** Swaps volumes/ for the archive's content; `keep` paths are carried over from the current data. */
     restoreFiles(slug: string, rel: string, keep: string[], log: (s: string) => void): Promise<void>
-    /** `pg_dump -Fc` inside the running service. */
+    /** Tar of non-superuser roles plus one `pg_dump -Fc` per database, run inside the service as `user` (connected to `db`). */
     pgDump(slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void): Promise<BackupResult>
-    /** `pg_restore --clean --if-exists` inside the running service, dump on stdin. */
+    /** Roles, then each database in place (`--clean --if-exists`, owners kept) or created when missing; old single-database dumps as before. */
     pgRestore(slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void): Promise<void>
     read(rel: string): Promise<{ size: number, stream: NodeJS.ReadableStream }>
     exists(rel: string): Promise<boolean>
     remove(rel: string): Promise<void>
+  }
+  /** Postgres inside a stack's service (local socket, the image's trust rule): the panel holds no database password. */
+  pg: {
+    /** psql script on stdin, ON_ERROR_STOP; returns stdout (-At). Errors carry psql's stderr with password literals scrubbed. */
+    exec(slug: string, service: string, user: string, db: string, script: string): Promise<string>
   }
   /** Off-site copies in a restic repository (S3). Credentials reach restic only through its environment. */
   offsite: {

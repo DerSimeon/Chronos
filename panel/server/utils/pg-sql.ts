@@ -1,0 +1,150 @@
+import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto'
+import * as z from 'zod'
+
+/**
+ * Pure rules for Postgres login management (M9): names, passwords, SCRAM verifiers and the psql scripts that run
+ * inside the stack's database container. No Nitro imports, so unit tests load this directly.
+ */
+
+export const PG_NAME = /^[a-z_][a-z0-9_]{0,62}$/
+const RESERVED = new Set(['postgres', 'public', 'information_schema', 'template0', 'template1', 'pg_database_owner'])
+
+/** Why `name` can't be a new login/schema/database name, or null. `taken` = existing roles, databases, the superuser. */
+export function pgNameIssue(name: string, taken: readonly string[] = []): string | null {
+  if (!PG_NAME.test(name)) return 'Lowercase letters, digits and _ only, not starting with a digit, at most 63'
+  if (RESERVED.has(name) || name.startsWith('pg_')) return 'Reserved name'
+  if (taken.includes(name)) return 'Already exists'
+  return null
+}
+
+/** Printable ASCII only: SASLprep leaves it unchanged, so the verifier the panel computes is the one Postgres checks. */
+export const pgPasswordSchema = z.string().min(8).max(128).regex(/^[\x20-\x7E]+$/, 'Printable ASCII only')
+
+export const generatePgPassword = () => randomBytes(32).toString('base64url')
+
+/** SCRAM-SHA-256 verifier as Postgres stores it (RFC 5802/7677); Postgres takes it as-is in `PASSWORD '...'`. */
+export function scramVerifier(password: string, salt = randomBytes(16), iterations = 4096) {
+  const salted = pbkdf2Sync(password, salt, iterations, 32, 'sha256')
+  const clientKey = createHmac('sha256', salted).update('Client Key').digest()
+  const storedKey = createHash('sha256').update(clientKey).digest()
+  const serverKey = createHmac('sha256', salted).update('Server Key').digest()
+  return `SCRAM-SHA-256$${iterations}:${salt.toString('base64')}$${storedKey.toString('base64')}:${serverKey.toString('base64')}`
+}
+
+/** psql `\set` value: single-quoted; anything that could end it or the line is refused (verifiers never contain these). */
+function setVar(name: string, value: string) {
+  if (/['\\\n\r\0]/.test(value)) throw new Error(`Unsafe value for ${name}`)
+  return `\\set ${name} '${value}'`
+}
+
+/** Identifiers are validated by the callers; quoting is a second guard. */
+export const ident = (name: string) => `"${name.replace(/"/g, '""')}"`
+
+/** Psql error output (and anything else headed for logs) without password literals. */
+export const scrubPg = (s: string) => s.replace(/PASSWORD\s+'[^']*'/gi, 'PASSWORD \'***\'')
+
+/** Schema mode: role + schema named after it in the stack's database (the default search_path "$user" finds it). */
+export function createSchemaLoginSql(name: string, verifier: string) {
+  const u = ident(name)
+  return [
+    setVar('pw', verifier),
+    'BEGIN;',
+    `CREATE ROLE ${u} LOGIN PASSWORD :'pw';`,
+    `CREATE SCHEMA ${u} AUTHORIZATION ${u};`,
+    // Default since PG 15; explicit so older images isolate logins the same way.
+    'REVOKE CREATE ON SCHEMA public FROM PUBLIC;',
+    'COMMIT;'
+  ].join('\n')
+}
+
+/** Database mode, step 1 (CREATE DATABASE can't share a transaction with it). */
+export function createRoleSql(name: string, verifier: string) {
+  return [setVar('pw', verifier), `CREATE ROLE ${ident(name)} LOGIN PASSWORD :'pw';`].join('\n')
+}
+
+/** Database mode, step 2: a database owned by the role that nobody else may connect to. */
+export function createDatabaseSql(name: string) {
+  const u = ident(name)
+  return [`CREATE DATABASE ${u} OWNER ${u};`, `REVOKE CONNECT ON DATABASE ${u} FROM PUBLIC;`].join('\n')
+}
+
+export const dropRoleSql = (name: string) => `DROP ROLE IF EXISTS ${ident(name)};`
+
+/** Undo a login that was just created (its schema/database is new and empty). One statement at a time: DROP DATABASE can't be in a transaction. */
+export function rollbackLoginSql(name: string, mode: 'schema' | 'database') {
+  const u = ident(name)
+  return [mode === 'schema' ? `DROP SCHEMA IF EXISTS ${u} CASCADE;` : `DROP DATABASE IF EXISTS ${u};`, `DROP ROLE IF EXISTS ${u};`].join('\n')
+}
+
+/**
+ * Delete login: hand everything the role owns in each database to the superuser, drop its grants, then the role.
+ * Data stays. Databases with names psql's \c can't take safely are skipped (DROP ROLE then names what is left).
+ */
+export function deleteLoginSql(name: string, superuser: string, databases: readonly string[]) {
+  const u = ident(name)
+  const lines: string[] = []
+  for (const d of databases.filter(d => /^[A-Za-z0-9_-]+$/.test(d))) {
+    lines.push(`\\c ${ident(d)}`, 'BEGIN;', `REASSIGN OWNED BY ${u} TO ${ident(superuser)};`, `DROP OWNED BY ${u};`, 'COMMIT;')
+  }
+  lines.push(`DROP ROLE ${u};`) // roles are cluster-wide: any database will do
+  return lines.join('\n')
+}
+
+/** One JSON line: databases, non-system roles and schemas of the connected database. */
+export const inventorySql = `SELECT json_build_object(
+  'databases', (SELECT coalesce(json_agg(json_build_object('name', d.datname, 'owner', r.rolname, 'sizeBytes', pg_database_size(d.oid), 'connectable', d.datallowconn) ORDER BY d.datname), '[]')
+    FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba WHERE NOT d.datistemplate),
+  'roles', (SELECT coalesce(json_agg(json_build_object('name', rolname, 'login', rolcanlogin, 'superuser', rolsuper) ORDER BY rolname), '[]')
+    FROM pg_roles WHERE rolname !~ '^pg_'),
+  'schemas', (SELECT coalesce(json_agg(json_build_object('name', n.nspname, 'owner', r.rolname) ORDER BY n.nspname), '[]')
+    FROM pg_namespace n JOIN pg_roles r ON r.oid = n.nspowner WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema')
+);`
+
+export const inventorySchema = z.object({
+  databases: z.array(z.object({ name: z.string(), owner: z.string(), sizeBytes: z.number(), connectable: z.boolean() })),
+  roles: z.array(z.object({ name: z.string(), login: z.boolean(), superuser: z.boolean() })),
+  schemas: z.array(z.object({ name: z.string(), owner: z.string() }))
+})
+export type PgInventory = z.infer<typeof inventorySchema>
+
+export interface PgLogin { name: string, mode: 'schema' | 'database' | 'other', database: string }
+
+/** Non-superuser logins, and how each was set up: own database, own schema in `home`, or neither (made elsewhere). */
+export function loginsOf(inv: PgInventory, home: string): PgLogin[] {
+  return inv.roles.filter(r => r.login && !r.superuser).map((r) => {
+    if (inv.databases.some(d => d.name === r.name && d.owner === r.name)) return { name: r.name, mode: 'database' as const, database: r.name }
+    if (inv.schemas.some(s => s.name === r.name && s.owner === r.name)) return { name: r.name, mode: 'schema' as const, database: home }
+    return { name: r.name, mode: 'other' as const, database: home }
+  })
+}
+
+/**
+ * roles.sql for pg backups: non-superuser roles (no pg_*, not the bootstrap superuser) with their password
+ * verifiers. Not pg_dumpall -g: that would also reset the superuser's password to the old one. Re-runnable:
+ * an existing role is kept and gets the attributes and password from the backup. Memberships are not carried.
+ */
+export const rolesDumpSql = `SELECT format(
+  E'DO $d$BEGIN CREATE ROLE %I; EXCEPTION WHEN duplicate_object THEN NULL; END$d$;\\nALTER ROLE %I WITH %s %s %s %s CONNECTION LIMIT %s PASSWORD %s;',
+  rolname, rolname,
+  CASE WHEN rolcanlogin THEN 'LOGIN' ELSE 'NOLOGIN' END,
+  CASE WHEN rolcreatedb THEN 'CREATEDB' ELSE 'NOCREATEDB' END,
+  CASE WHEN rolcreaterole THEN 'CREATEROLE' ELSE 'NOCREATEROLE' END,
+  CASE WHEN rolinherit THEN 'INHERIT' ELSE 'NOINHERIT' END,
+  rolconnlimit,
+  coalesce(quote_literal(rolpassword), 'NULL'))
+FROM pg_authid WHERE NOT rolsuper AND rolname !~ '^pg_' AND oid <> 10 ORDER BY rolname;`
+
+/** Databases a pg backup dumps (one name per line). */
+export const databasesSql = `SELECT datname FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY datname;`
+
+/** Secret var on the database stack that holds a login's connection URL (names of this shape are reserved, see mergeVars). */
+export const DB_VAR_PREFIX = 'CHRONOS_DB_'
+export const DB_VAR = /^CHRONOS_DB_[A-Z0-9_]+_URL$/
+export const loginVar = (name: string) => `${DB_VAR_PREFIX}${name.toUpperCase()}_URL`
+
+export function connectionUrl(o: { user: string, password: string, host: string, port?: number, database: string }) {
+  return `postgres://${encodeURIComponent(o.user)}:${encodeURIComponent(o.password)}@${o.host}:${o.port ?? 5432}/${encodeURIComponent(o.database)}`
+}
+
+/** Shared network for one database stack + app stack pair (fits NETWORK_NAME). */
+export const pairNetwork = (dbStackId: string, targetStackId: string) => `pg-${dbStackId.slice(0, 8)}-${targetStackId.slice(0, 8)}`
