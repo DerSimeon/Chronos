@@ -6,8 +6,21 @@ export default defineEventHandler(async (event) => {
   if (!ACTIONS.has(action)) throw createError({ statusCode: 404, statusMessage: `Unknown action ${action}`, data: { code: 'not_found' } })
   const stack = await loadStack(event, 'server:power')
   const service = getServiceParam(event)
-  if (action === 'start' || action === 'restart') await renderSecretFiles(stack)
-  const r = await useNode(stack.nodeId).compose(composeProject(stack), [action, service])
+  const node = useNode(stack.nodeId)
+  let r: { exitCode: number, output: string }
+  if ((action === 'start' || action === 'restart') && service === stack.primaryService && await hasStaged(stack)) {
+    // Staged files: stop the whole stack, apply, start it again; under the job lock so no backup runs meanwhile.
+    let output = ''
+    const log = (s: string) => {
+      output += s
+    }
+    const exitCode = await withStackLock(stack.id, () => startWithStaged(stack, log, async (_vars, stopped) =>
+      (await node.compose(composeProject(stack), stopped ? ['start'] : [action, service], log)).exitCode, event))
+    r = { exitCode, output }
+  } else {
+    if (action === 'start' || action === 'restart') await renderSecretFiles(stack)
+    r = await node.compose(composeProject(stack), [action, service])
+  }
   await audit(event, {
     action: `service.${action}`, result: r.exitCode === 0 ? 'ok' : 'error', resourceType: 'stack', resourceId: stack.id,
     detail: { service, exitCode: r.exitCode }

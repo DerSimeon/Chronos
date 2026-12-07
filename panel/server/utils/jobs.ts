@@ -67,6 +67,17 @@ export async function runJob(o: JobOptions, work: JobWork) {
   return job
 }
 
+/** Runs fn holding the stack's job lock (the one runJob takes): 409 busy while a job or another holder has it. */
+export async function withStackLock<T>(stackId: string, fn: () => Promise<T>): Promise<T> {
+  if (busy.has(stackId)) throw createError({ statusCode: 409, statusMessage: 'Another operation is running for this stack', data: { code: 'busy' } })
+  busy.add(stackId)
+  try {
+    return await fn()
+  } finally {
+    busy.delete(stackId)
+  }
+}
+
 /** runJob for a request: the actor is the caller, a busy stack is a 409. */
 export async function startJob(event: H3Event, stackId: string, action: string, work: JobWork) {
   const p = await requirePrincipal(event)

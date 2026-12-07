@@ -10,6 +10,8 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 502, statusMessage: 'docker compose down failed', data: { code: 'compose_failed', output: down.output } })
   }
   await node.secrets.clear(stack.slug)
+  // Always, also without purge: a new stack with this slug must not apply the old staged files.
+  await node.staged.clear(stack.slug)
   if (purge) await node.removeStackDir(stack.slug)
   await usePrisma().stack.delete({ where: { id: stack.id } })
   await audit(event, { action: 'stack.delete', resourceType: 'stack', resourceId: stack.id, detail: { slug: stack.slug, purge } })

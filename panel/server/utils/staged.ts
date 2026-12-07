@@ -1,4 +1,64 @@
+import type { H3Event } from 'h3'
+import type { StagedPlan } from './staged-rules'
+
 /** Staged-deploy helpers. Refuses staged operations on a stack with staging off. */
 export function assertStaging(stack: { staging: boolean }): void {
   if (!stack.staging) throw createError({ statusCode: 409, statusMessage: 'Staging is off for this stack', data: { code: 'staging_disabled' } })
+}
+
+export type StagedStack = Parameters<typeof composeProject>[0] & Parameters<typeof renderSecretFiles>[0] & { staging: boolean }
+
+const pending = (p: StagedPlan) => p.replace.length > 0 || p.remove.length > 0
+
+/** The plan when staging is on and files wait to be applied, else null. */
+async function stagedPlan(stack: StagedStack) {
+  if (!stack.staging) return null
+  const plan = await useNode(stack.nodeId).staged.check(stack.slug)
+  return pending(plan) ? plan : null
+}
+
+export async function hasStaged(stack: StagedStack): Promise<boolean> {
+  return !!(await stagedPlan(stack))
+}
+
+/** Refuses when a bind source of the stack's compose shows the containers staged/ (or the whole stack dir). */
+async function assertNotExposed(stack: StagedStack) {
+  const node = useNode(stack.nodeId)
+  const cfg = await node.composeConfig(composeProject(stack), stack.compose)
+  const dir = node.stackDir(stack.slug)
+  if (!cfg.ok || bindSources(cfg.config).some(src => exposesStaged(dir, src))) {
+    throw createError({ statusCode: 409, statusMessage: 'Staged files are not applied: a bind mount may expose the staging area to the containers', data: { code: 'staged_exposed' } })
+  }
+}
+
+/**
+ * Runs `start` with staged files applied: check → compose stop → apply → renderSecretFiles → start(vars, true).
+ * Files in volumes/ change only here, with the stack stopped. Empty/disabled staging: renderSecretFiles →
+ * start(vars, false), exactly as today. Returns start's exit code (or stop's, if stop fails).
+ * A failed apply throws and leaves the stack stopped; what was applied stays applied, the rest stays staged.
+ */
+export async function startWithStaged(stack: StagedStack, log: (s: string) => void,
+  start: (vars: Record<string, string>, stopped: boolean) => Promise<number>, event?: H3Event): Promise<number> {
+  const plan = await stagedPlan(stack)
+  if (plan) {
+    if (plan.conflicts.length) {
+      throw createError({ statusCode: 409, statusMessage: 'Staged files cannot be applied: ' + plan.conflicts.join('; '), data: { code: 'staged_conflict' } })
+    }
+    await assertNotExposed(stack)
+    const node = useNode(stack.nodeId)
+    log('$ docker compose stop\n')
+    const stop = await node.compose(composeProject(stack), ['stop'], log)
+    if (stop.exitCode !== 0) return stop.exitCode
+    const entry = { action: 'stack.staged.apply', resourceType: 'stack', resourceId: stack.id, actor: event ? undefined : { type: 'system' },
+      detail: { replaced: plan.replace.map(f => f.path), deleted: plan.remove } }
+    try {
+      await node.staged.apply(stack.slug, plan, log)
+    } catch (e) {
+      log(`Applying staged files failed, the stack stays stopped: ${(e as Error).message}\n`)
+      await audit(event ?? null, { ...entry, result: 'error' })
+      throw e
+    }
+    await audit(event ?? null, { ...entry, result: 'ok' })
+  }
+  return start(await renderSecretFiles(stack, log), !!plan)
 }

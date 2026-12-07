@@ -119,11 +119,18 @@ async function scheduleWork(stack: Stack, action: ScheduleAction, params: Schedu
     return backupWork(stack, kind, { scheduleId, retention: params.retention, offsite: params.offsite })
   }
   if (action === 'restart') {
+    const args = ['restart', ...(params.service ? [params.service] : [])]
+    const run = async (log: (s: string) => void, a: string[]) => {
+      log(`$ docker compose ${a.join(' ')}\n`)
+      return (await node.compose(composeProject(stack), a, log)).exitCode
+    }
+    // Staged files apply on whole-stack restarts and restarts of the primary service (they target the shared volumes/).
+    if (!params.service || params.service === stack.primaryService) {
+      return log => startWithStaged(stack, log, (_vars, stopped) => run(log, stopped ? ['start'] : args))
+    }
     return async (log) => {
-      const args = ['restart', ...(params.service ? [params.service] : [])]
       await renderSecretFiles(stack, log)
-      log(`$ docker compose ${args.join(' ')}\n`)
-      return (await node.compose(composeProject(stack), args, log)).exitCode
+      return run(log, args)
     }
   }
   return async (log) => {
