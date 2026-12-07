@@ -155,15 +155,25 @@ describe.skipIf(!URL_)('staged deploys', { timeout: 300_000 }, () => {
     expect((await live(tpl, 'data/go')).status).toBe(404)
     const up = await api('POST', `/stacks/${tpl}/up`)
     expect(up.status, JSON.stringify(up.json)).toBe(202)
-    // The lock is taken before the 202 is returned and the job cannot finish before data/go exists.
+    // The lock is taken before the 202 is returned and the job cannot finish before data/go exists. Wait until the job has logged
+    // `$ docker compose up`, which it does strictly after its staged check (deploy.ts: running-branch check or startWithStaged), so a file
+    // staged from here on is never applied by it.
+    let started = false
+    for (let i = 0; i < 60 && !started; i++) {
+      started = String((await api('GET', `/runs/${up.json.id}`)).json.output).includes('$ docker compose up')
+      if (!started) await sleep(500)
+    }
+    expect(started, 'up job reached compose').toBe(true)
+    expect((await stage(tpl, 'data/y.txt', 'y')).status).toBeLessThan(300)
+    expect((await api('GET', `/stacks/${tpl}/staged`)).json.count).toBe(1)
+    // Staged + primary: takes the withStackLock path.
     const restart = await api('POST', `/stacks/${tpl}/services/valkey/restart`)
     expect(restart.status, JSON.stringify(restart.json)).toBe(409)
     expect(restart.json.data?.code).toBe('busy')
+    // Another service: the isBusy path.
     const side = await api('POST', `/stacks/${tpl}/services/gate/start`)
     expect(side.status, JSON.stringify(side.json)).toBe(409)
     expect(side.json.data?.code).toBe('busy')
-    // Staged after the job's own staged check (nothing was staged then), so the job does not apply it.
-    expect((await stage(tpl, 'data/y.txt', 'y')).status).toBeLessThan(300)
     expect((await api('GET', `/stacks/${tpl}/staged`)).json.count).toBe(1)
     expect((await api('PUT', `/stacks/${tpl}/files/content?path=${q('data/go')}`, undefined, '1')).status).toBeLessThan(300)
     expect((await job(up)).status).toBe('success')
