@@ -1,8 +1,8 @@
 slug: jda-bot
 name: Discord bot (Java)
-description: Runs a Discord bot jar (JDA or any other Java library) on Eclipse Temurin 25. Upload your fat jar into app/; the token reaches the bot as the env var DISCORD_TOKEN.
+description: Runs a Discord bot jar (JDA or any other Java library) on Eclipse Temurin 25. Upload your fat jar into app/; the token reaches the bot as the env var DISCORD_TOKEN, and DATA_DIR points at data/, which persists.
 kind: service
-version: 1
+version: 2
 icon: i-lucide-bot
 primaryService: bot
 console: false
@@ -38,7 +38,9 @@ compose: |
       environment:
         DISCORD_TOKEN: ${DISCORD_TOKEN}
         JAR: ${JAR}
+        DATA_DIR: /data
         JAVA_TOOL_OPTIONS: -Xmx${MEMORY}
       command: ["sh", "-c", "if [ ! -f \"$$JAR\" ]; then echo \"No $$JAR in app/ yet: upload the bot jar and restart.\"; exec sleep infinity; fi; exec java -jar \"$$JAR\""]
       volumes:
         - ./volumes/app:/app
+        - ./volumes/data:/data

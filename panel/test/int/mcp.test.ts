@@ -290,6 +290,20 @@ describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () 
     expect(read.result.contents[0].text, JSON.stringify(read)).toMatch(/^---\nname: chronos-files\n[\s\S]*upload_file/)
   })
 
+  it('set_env: merges into the main service, "" removes, replace starts over', async () => {
+    const p = pkce()
+    const code = await consent(p.challenge, ['stack:read', 'stack:edit'])
+    const t = await token({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: p.verifier, resource: `${URL_}/mcp` })
+    const bearer = t.json.access_token as string
+    const set = async (args: Record<string, unknown>) => JSON.parse((await tool(bearer, 'set_env', { stack: stackId, ...args })).content[0]!.text)
+    expect(await set({ env: { A: '1', B: 'x$y' } })).toEqual({ app: { A: '1', B: 'x$y' } })
+    expect(await set({ env: { A: '', C: '3' } })).toEqual({ app: { B: 'x$y', C: '3' } })
+    expect(await set({ env: { D: '4' }, replace: true })).toEqual({ app: { D: '4' } })
+    const bad = await tool(bearer, 'set_env', { stack: stackId, env: { 'BAD-NAME': '1' } })
+    expect(bad.isError).toBe(true)
+    expect(bad.content[0]!.text).toMatch(/^422/)
+  })
+
   it('refresh: rotates; presenting the old refresh token revokes the sign-in', async () => {
     const r = await token({ grant_type: 'refresh_token', refresh_token: refresh, client_id: clientId })
     expect(r.status, JSON.stringify(r.json)).toBe(200)

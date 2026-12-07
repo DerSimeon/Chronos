@@ -31,7 +31,7 @@ export default defineEventHandler(async (event) => {
 
 interface ApiOpts { method?: 'GET' | 'POST' | 'PUT' | 'DELETE', query?: Record<string, unknown>, body?: unknown, headers?: Record<string, string>, responseType?: 'text' | 'arrayBuffer' }
 type Api = <T>(path: string, opts?: ApiOpts) => Promise<T>
-interface StackDto { id: string, slug: string, name: string, compose?: string, staging?: boolean }
+interface StackDto { id: string, slug: string, name: string, compose?: string, staging?: boolean, primaryService?: string | null, env?: Record<string, Record<string, string>>, services?: string[] }
 interface Run { id: string, action: string, status: string, exitCode: number | null, output: string, finishedAt: string | null }
 
 const READ_MAX = 256 * 1024
@@ -321,6 +321,25 @@ function mcpServer(api: Api) {
     const s = await findStack(stack)
     const r = await api<{ ports: unknown }>(`/api/v1/stacks/${s.id}/ports/${port}`, { method: 'DELETE', query: { protocol } })
     return json(r.ports)
+  }))
+
+  server.registerTool('set_env', {
+    title: 'Set environment variables',
+    description: 'Sets plain env vars on one service of the stack (default: the main service). Merges into the current ones; an empty value removes a name; replace=true makes these the only ones. They override the template env and apply on the next restart or deploy up. Tokens and passwords belong in secret env (Secrets panel), not here.',
+    inputSchema: {
+      stack: stackArg,
+      service: z.string().optional().describe('Compose service; default the main service'),
+      env: z.record(z.string(), z.string()).describe('NAME -> value; "" removes NAME'),
+      replace: z.boolean().default(false)
+    },
+    annotations: additive
+  }, tool(async ({ stack, service, env, replace }: { stack: string, service?: string, env: Record<string, string>, replace: boolean }) => {
+    const s = await api<StackDto>(`/api/v1/stacks/${(await findStack(stack)).id}`)
+    const target = service ?? s.primaryService ?? s.services?.[0]
+    if (!target) throw Object.assign(new Error('The stack has no services'), { statusCode: 409 })
+    const merged = Object.fromEntries(Object.entries({ ...(replace ? {} : s.env?.[target]), ...env }).filter(([, v]) => v !== ''))
+    const r = await api<StackDto>(`/api/v1/stacks/${s.id}/env`, { method: 'PUT', body: { env: { ...s.env, [target]: merged } } })
+    return json(r.env)
   }))
 
   server.registerTool('create_backup', {
