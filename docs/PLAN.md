@@ -232,11 +232,11 @@ Goal: AI agents (Claude Code, Claude Desktop, other MCP clients) operate Chronos
 **Tools** (each one calls the same service code as the HTTP handlers, with `requireScope` / `loadStack` on the token's principal, and is audited with `via: 'mcp'`):
 | Tool | Scope | Notes |
 |---|---|---|
-| `list_stacks`, `stack_status` | stack:read | `/status` + usage history |
+| `list_stacks`, `stack_status` | stack:read | `/status` + usage history; `stack_status` adds the staged plan (`GET /staged`) when staging is on and the sign-in has server:files:read, else `staged: null` |
 | `service_logs` | stack:read | tail N lines, no follow |
 | `console_command` | server:console | returns the next lines of output |
 | `power` (start/stop/restart/kill), `deploy` (up/down/pull/redeploy) | server:power / stack:deploy | deploy starts a job and polls it; `destructiveHint` on stop/kill/down |
-| `read_file`, `list_files`, `write_file` | server:files:read / write | through `useNode().files`; text only, size cap; secret files show placeholders |
+| `read_file`, `list_files`, `write_file` | server:files:read / write | through `useNode().files`; text only, size cap; secret files show placeholders; `area: staged` reads/writes the staged files (staging on; an empty `<path>.del` marks a deletion) |
 | `list_backups`, `create_backup`, `restore_backup` | backup:* | restore marked destructive |
 | `list_schedules`, `run_schedule` | schedule:read / run | |
 | `list_templates`, `create_stack` | template:read / stack:create (+ stack:secrets for templates with secrets) | templates only, no raw compose (that stays in the UI); `extraPorts` adds ports to the primary service; does not start the stack. Added 2026-12-05 |

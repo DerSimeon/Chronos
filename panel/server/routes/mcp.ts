@@ -25,7 +25,7 @@ export default defineEventHandler(async (event) => {
 
 interface ApiOpts { method?: 'GET' | 'POST' | 'PUT' | 'DELETE', query?: Record<string, unknown>, body?: unknown, responseType?: 'text' | 'arrayBuffer' }
 type Api = <T>(path: string, opts?: ApiOpts) => Promise<T>
-interface StackDto { id: string, slug: string, name: string, compose?: string }
+interface StackDto { id: string, slug: string, name: string, compose?: string, staging?: boolean }
 interface Run { id: string, action: string, status: string, exitCode: number | null, output: string, finishedAt: string | null }
 
 const READ_MAX = 256 * 1024
@@ -40,6 +40,8 @@ const WRITE_MAX = 1024 * 1024
 // Under the 60 s request timeout MCP clients use by default; longer jobs hand back the run id.
 const JOB_WAIT_MS = 45_000
 const stackArg = z.string().describe('Stack name, slug or id')
+const areaArg = z.enum(['volumes', 'staged']).default('volumes')
+  .describe('volumes = live files; staged = files applied on the next start through Chronos (the stack needs staging on)')
 const extraPortArg = z.object({
   port: z.number().int().min(1).max(65535).optional().describe('Host port; left out = any free one'),
   protocol: z.enum(['tcp', 'udp']).default('tcp'),
@@ -102,13 +104,15 @@ function mcpServer(api: Api) {
 
   server.registerTool('stack_status', {
     title: 'Stack status',
-    description: 'Containers of one stack (state, status, ports) and its recent CPU/memory samples.',
+    description: 'Containers of one stack (state, status, ports), its recent CPU/memory samples and, with staging on, the staged files waiting for the next start (with any conflicts).',
     inputSchema: { stack: stackArg },
     annotations: readOnly
   }, tool(async ({ stack }: { stack: string }) => {
     const s = await findStack(stack)
     const usage = await api<Record<string, unknown>>('/api/v1/usage')
-    return json({ stack: brief(s), containers: await api(`/api/v1/stacks/${s.id}/ps`), usage: usage[s.id] ?? null })
+    // Staged files need server:files:read; a sign-in without it still gets the rest.
+    const staged = s.staging ? await api(`/api/v1/stacks/${s.id}/staged`).catch(() => null) : undefined
+    return json({ stack: brief(s), containers: await api(`/api/v1/stacks/${s.id}/ps`), usage: usage[s.id] ?? null, staged })
   }))
 
   server.registerTool('service_logs', {
@@ -123,22 +127,22 @@ function mcpServer(api: Api) {
 
   server.registerTool('list_files', {
     title: 'List files',
-    description: 'Entries of a directory under the stack\'s volumes/ folder ("" = the top).',
-    inputSchema: { stack: stackArg, path: z.string().default('') },
+    description: 'Entries of a directory under the stack\'s volumes/ folder ("" = the top), or of its staged files (area staged).',
+    inputSchema: { stack: stackArg, path: z.string().default(''), area: areaArg },
     annotations: readOnly
-  }, tool(async ({ stack, path }: { stack: string, path: string }) => {
+  }, tool(async ({ stack, path, area }: { stack: string, path: string, area: string }) => {
     const s = await findStack(stack)
-    return json(await api(`/api/v1/stacks/${s.id}/files`, { query: { path } }))
+    return json(await api(`/api/v1/stacks/${s.id}/files`, { query: { path, area } }))
   }))
 
   server.registerTool('read_file', {
     title: 'Read file',
-    description: `A text file under the stack's volumes/ folder (up to ${READ_MAX / 1024} KiB).`,
-    inputSchema: { stack: stackArg, path: z.string().min(1) },
+    description: `A text file under the stack's volumes/ folder, or a staged one (area staged) (up to ${READ_MAX / 1024} KiB).`,
+    inputSchema: { stack: stackArg, path: z.string().min(1), area: areaArg },
     annotations: readOnly
-  }, tool(async ({ stack, path }: { stack: string, path: string }) => {
+  }, tool(async ({ stack, path, area }: { stack: string, path: string, area: string }) => {
     const s = await findStack(stack)
-    const buf = Buffer.from(await api<ArrayBuffer>(`/api/v1/stacks/${s.id}/files/content`, { query: { path }, responseType: 'arrayBuffer' }))
+    const buf = Buffer.from(await api<ArrayBuffer>(`/api/v1/stacks/${s.id}/files/content`, { query: { path, area }, responseType: 'arrayBuffer' }))
     if (buf.subarray(0, 8000).includes(0)) return text(`(binary file, ${buf.length} bytes)`)
     return text(buf.length > READ_MAX ? `${buf.subarray(0, READ_MAX).toString('utf8')}\n… (cut at ${READ_MAX} of ${buf.length} bytes)` : buf.toString('utf8'))
   }))
@@ -229,13 +233,13 @@ function mcpServer(api: Api) {
 
   server.registerTool('write_file', {
     title: 'Write file',
-    description: `Creates or replaces a text file under the stack's volumes/ folder (up to ${WRITE_MAX / 1024} KiB). Restart the service for config changes to apply.`,
-    inputSchema: { stack: stackArg, path: z.string().min(1), content: z.string().max(WRITE_MAX) },
+    description: `Creates or replaces a text file under the stack's volumes/ folder (up to ${WRITE_MAX / 1024} KiB). Restart the service for config changes to apply. With area staged the file waits and replaces the live one on the next start through Chronos (deploy up/redeploy, restart of the primary service, a scheduled restart); an empty <path>.del in staged deletes the live file then. Use staged for files a running server must not see change.`,
+    inputSchema: { stack: stackArg, path: z.string().min(1), content: z.string().max(WRITE_MAX), area: areaArg },
     annotations: destructive
-  }, tool(async ({ stack, path, content }: { stack: string, path: string, content: string }) => {
+  }, tool(async ({ stack, path, content, area }: { stack: string, path: string, content: string, area: string }) => {
     const s = await findStack(stack)
-    const r = await api<{ bytes: number }>(`/api/v1/stacks/${s.id}/files/content`, { method: 'PUT', query: { path }, body: content })
-    return text(`Wrote ${r.bytes} bytes to ${path}`)
+    const r = await api<{ bytes: number }>(`/api/v1/stacks/${s.id}/files/content`, { method: 'PUT', query: { path, area }, body: content })
+    return text(`Wrote ${r.bytes} bytes to ${area === 'staged' ? 'staged ' : ''}${path}`)
   }))
 
   server.registerTool('add_port', {

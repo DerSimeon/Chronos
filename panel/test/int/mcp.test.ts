@@ -194,6 +194,37 @@ describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () 
     expect(clash.json.data.code).toBe('port_taken')
   })
 
+  it('files: area staged writes, reads and lists staged files; stack_status shows the plan', async () => {
+    const p = pkce()
+    const code = await consent(p.challenge, ['stack:read', 'server:files:read', 'server:files:write'])
+    const t = await token({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: p.verifier, resource: `${URL_}/mcp` })
+    const bearer = t.json.access_token as string
+    const tools = (await mcp(bearer, 'tools/list')).json.result.tools as { name: string, inputSchema: { properties: Record<string, unknown> } }[]
+    for (const name of ['write_file', 'read_file', 'list_files']) expect(Object.keys(tools.find(x => x.name === name)!.inputSchema.properties)).toContain('area')
+
+    // staging off: staged writes are refused, and stack_status has no staged key
+    expect((await tool(bearer, 'write_file', { stack: stackId, path: 'a.txt', content: 'hi', area: 'staged' })).content[0]!.text).toMatch(/^409/)
+    expect(JSON.parse((await tool(bearer, 'stack_status', { stack: stackId })).content[0]!.text)).not.toHaveProperty('staged')
+
+    expect((await session('PUT', `/api/v1/stacks/${stackId}/staging`, { enabled: true })).json.staging).toBe(true)
+    expect((await tool(bearer, 'write_file', { stack: stackId, path: 'b.txt', content: 'live' })).content[0]!.text).toBe('Wrote 4 bytes to b.txt')
+    expect((await tool(bearer, 'write_file', { stack: stackId, path: 'a.txt', content: 'hi', area: 'staged' })).content[0]!.text).toBe('Wrote 2 bytes to staged a.txt')
+    expect((await tool(bearer, 'write_file', { stack: stackId, path: 'b.txt.del', content: '', area: 'staged' })).isError).toBeFalsy()
+    expect((await tool(bearer, 'read_file', { stack: stackId, path: 'a.txt', area: 'staged' })).content[0]!.text).toBe('hi')
+    expect((await tool(bearer, 'read_file', { stack: stackId, path: 'a.txt' })).content[0]!.text).toMatch(/^404/) // not live yet
+    expect((await tool(bearer, 'list_files', { stack: stackId, area: 'staged' })).content[0]!.text).toContain('"a.txt"')
+
+    const status = JSON.parse((await tool(bearer, 'stack_status', { stack: stackId })).content[0]!.text)
+    expect(status.staged.count).toBe(2)
+    expect(status.staged.files).toEqual(expect.arrayContaining([{ path: 'a.txt', action: 'replace' }, { path: 'b.txt', action: 'delete' }]))
+    // a sign-in without server:files:read still gets the status, without the staged files
+    const plain = await tool(access, 'stack_status', { stack: stackId })
+    expect(plain.isError, plain.content[0]!.text).toBeFalsy()
+    expect(JSON.parse(plain.content[0]!.text).staged).toBeNull()
+
+    expect((await session('DELETE', `/api/v1/stacks/${stackId}/staged`)).status).toBeLessThan(300)
+  })
+
   it('refresh: rotates; presenting the old refresh token revokes the sign-in', async () => {
     const r = await token({ grant_type: 'refresh_token', refresh_token: refresh, client_id: clientId })
     expect(r.status, JSON.stringify(r.json)).toBe(200)
