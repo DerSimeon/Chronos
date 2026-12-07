@@ -252,8 +252,7 @@ const allScopes = (tk: Token) => props.allowedScopes.length > 0 && props.allowed
       :open="!!created"
       :title="t('tokens.createdTitle')"
       :description="t('tokens.createdHint')"
-      :dismissible="false"
-      :close="false"
+      @update:open="(o) => { if (!o) created = null }"
     >
       <template #body>
         <div class="flex items-center gap-2">

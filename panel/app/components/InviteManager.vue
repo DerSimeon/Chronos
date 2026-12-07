@@ -177,8 +177,7 @@ async function copy() {
       :open="!!created"
       :title="t('invites.createdTitle')"
       :description="t('invites.createdHint')"
-      :dismissible="false"
-      :close="false"
+      @update:open="(o) => { if (!o) created = null }"
     >
       <template #body>
         <div class="flex items-center gap-2">
