@@ -130,7 +130,7 @@ describe.skipIf(!URL_)('staged deploys', { timeout: 300_000 }, () => {
     await stage(tpl, 'data/y.txt', 'y')
     // Incompressible live data makes the backup take seconds, so it still holds the stack's job lock when the restart is issued.
     const big = Buffer.from(Array.from({ length: 64 }, () => randomBytes(1 << 20))).toString('base64')
-    expect((await api('PUT', `/stacks/${tpl}/files/content?path=big.bin`, undefined, big)).status).toBeLessThan(300)
+    for (const n of [1, 2, 3, 4]) expect((await api('PUT', `/stacks/${tpl}/files/content?path=big${n}.bin`, undefined, big)).status).toBeLessThan(300)
     const backup = await api('POST', `/stacks/${tpl}/backups`, { kind: 'files' })
     expect(backup.status).toBe(202)
     // Any other service is refused too (the check runs before compose, so the name need not exist).
