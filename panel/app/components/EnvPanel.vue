@@ -9,7 +9,10 @@ const toast = useToast()
 interface Row { service: string, name: string, value: string }
 const toRows = (env: Stack['env']): Row[] => Object.entries(env).flatMap(([service, vars]) => Object.entries(vars).map(([name, value]) => ({ service, name, value })))
 const rows = ref<Row[]>(toRows(props.stack.env))
-watch(() => props.stack.env, env => (rows.value = toRows(env)))
+// A live refresh or another panel's save replaces the rows only while they have no unsaved edits.
+watch(() => props.stack.env, (env, old) => {
+  if (JSON.stringify(rows.value) === JSON.stringify(toRows(old))) rows.value = toRows(env)
+})
 
 const defaultService = computed(() => props.stack.primaryService ?? props.stack.services[0] ?? '')
 // Stale services (removed from the compose) stay selectable so their rows can be seen and removed.
@@ -21,8 +24,10 @@ async function save() {
   for (const r of rows.value) if (r.name.trim()) (env[r.service] ??= {})[r.name.trim()] = r.value
   busy.value = true
   try {
-    emit('saved', await $fetch<Stack>(`/api/v1/stacks/${props.stack.id}/env`, { method: 'PUT', body: { env } }))
-    toast.add({ title: t('stack.settingsSaved'), description: t('env.applyHint'), color: 'success' })
+    const updated = await $fetch<Stack>(`/api/v1/stacks/${props.stack.id}/env`, { method: 'PUT', body: { env } })
+    rows.value = toRows(updated.env) // trimmed names, dropped empty rows: match what was stored
+    emit('saved', updated)
+    toast.add({ title: t('stack.settingsSaved'), description: t('stack.applyHint'), color: 'success' })
   } catch (e) {
     toast.add({ title: t('stack.saveFailed'), description: errorMessage(e), color: 'error' })
   } finally {

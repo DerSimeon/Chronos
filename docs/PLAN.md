@@ -154,7 +154,7 @@ No escalation: creating or editing a role, an invite, a user (role, stack access
 | `/stacks/:id/schedules[/:sid]` | GET / POST PATCH DELETE | schedule:read / schedule:write |
 | `/stacks/:id/schedules/:sid/run` | POST (202 JobRun, 409 if busy) | schedule:run |
 | `/stacks/:id/runs`, `/runs/:id` | GET (job history; a run's output) | stack:read |
-| `/stacks/:id/env` | PUT `{env: {service: {NAME: value}}}`: custom plain env per compose service (replaces the map), merged last into `chronos.override.yml` (wins over template env and JVM_OPTS; `$` escaped). 422 `invalid_env` for bad names, `CHRONOS_PORT_n`, names already secret env on the primary, unknown services, >100 vars, values >4096 chars. Applies on the next start. Stack DTOs carry `env` and `services` | stack:edit |
+| `/stacks/:id/env` | PUT `{env: {service: {NAME: value}}}`: custom plain env per compose service (replaces the map), merged last into `chronos.override.yml` (wins over template env and JVM_OPTS; `$` escaped). 422 `invalid_env` for bad names, `CHRONOS_PORT_n`, names already secret env on the primary, unknown services, >100 vars, values >4096 chars. Applies on the next Up / Redeploy (a restart keeps the container's env). Stack DTOs carry `env` and `services` | stack:edit |
 | `/stacks/:id/resources` | PUT `{cpus, memoryMb, options?}` (null = unlimited; options = memoryReservationMb, swapMb, oomKillDisable, cpuShares, restart, stopSignal, stopGraceSeconds, logMaxSizeMb, logMaxFiles, jvmOpts; omitted = keep) | stack:edit |
 | `/stacks/:id/backups` | GET (`{items, kinds, offsite}`; `offsite` = a repository is set up) / POST (`{kind, offsite?}`, 202 JobRun) | backup:read / backup:create |
 | `/stacks/:id/backups/:bid` | GET download / DELETE / PATCH pin | backup:read / backup:delete |

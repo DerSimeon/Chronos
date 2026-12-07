@@ -302,6 +302,10 @@ describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () 
     const bad = await tool(bearer, 'set_env', { stack: stackId, env: { 'BAD-NAME': '1' } })
     expect(bad.isError).toBe(true)
     expect(bad.content[0]!.text).toMatch(/^422/)
+    // The service with env leaves the compose: set_env on the new one still works and drops the stale map.
+    const patched = await session('PATCH', `/api/v1/stacks/${stackId}`, { compose: 'services:\n  web:\n    image: alpine:3\n' })
+    expect(patched.status, JSON.stringify(patched.json)).toBe(200)
+    expect(await set({ env: { E: '5' } })).toEqual({ web: { E: '5' } })
   })
 
   it('refresh: rotates; presenting the old refresh token revokes the sign-in', async () => {

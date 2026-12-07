@@ -30,7 +30,7 @@ test('add a custom env var and save it', async ({ baseURL }) => {
   await panel.getByRole('textbox', { name: 'Name' }).fill('DATA_DIR')
   await panel.getByRole('textbox', { name: 'Value' }).fill('/data')
   await panel.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByText('Applies on the next start or restart.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Run Up or Redeploy to apply.', { exact: true })).toBeVisible()
   await panel.screenshot({ path: 'test-results/env-panel.png' })
   const api = await adminApi(baseURL!)
   const s = await (await api.get(`/api/v1/stacks/${stackId}`)).json()

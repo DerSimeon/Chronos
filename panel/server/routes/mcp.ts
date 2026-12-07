@@ -325,7 +325,7 @@ function mcpServer(api: Api) {
 
   server.registerTool('set_env', {
     title: 'Set environment variables',
-    description: 'Sets plain env vars on one service of the stack (default: the main service). Merges into the current ones; an empty value removes a name; replace=true makes these the only ones. They override the template env and apply on the next restart or deploy up. Tokens and passwords belong in secret env (Secrets panel), not here.',
+    description: 'Sets plain env vars on one service of the stack (default: the main service). Merges into the current ones; an empty value removes a name; replace=true makes these the only ones. They override the template env and apply on the next deploy up or redeploy (a restart keeps the old values). Tokens and passwords belong in secret env (Secrets panel), not here.',
     inputSchema: {
       stack: stackArg,
       service: z.string().optional().describe('Compose service; default the main service'),
@@ -337,8 +337,10 @@ function mcpServer(api: Api) {
     const s = await api<StackDto>(`/api/v1/stacks/${(await findStack(stack)).id}`)
     const target = service ?? s.primaryService ?? s.services?.[0]
     if (!target) throw Object.assign(new Error('The stack has no services'), { statusCode: 409 })
+    // Maps of services no longer in the compose would make the save fail (422); they can't be applied anyway.
+    const current = Object.fromEntries(Object.entries(s.env ?? {}).filter(([svc]) => s.services?.includes(svc)))
     const merged = Object.fromEntries(Object.entries({ ...(replace ? {} : s.env?.[target]), ...env }).filter(([, v]) => v !== ''))
-    const r = await api<StackDto>(`/api/v1/stacks/${s.id}/env`, { method: 'PUT', body: { env: { ...s.env, [target]: merged } } })
+    const r = await api<StackDto>(`/api/v1/stacks/${s.id}/env`, { method: 'PUT', body: { env: { ...current, [target]: merged } } })
     return json(r.env)
   }))
 

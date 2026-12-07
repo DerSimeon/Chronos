@@ -810,7 +810,6 @@
     "notInCompose": "Nicht in Compose",
     "add": "Variable hinzufügen",
     "save": "Speichern",
-    "applyHint": "Gilt ab dem nächsten Start oder Neustart.",
-    "hint": "Einfache Umgebungsvariablen für die Container; sie überschreiben die der Vorlage. Gilt ab dem nächsten Start oder Neustart. Für Tokens und Passwörter Secret-Env verwenden."
+    "hint": "Einfache Umgebungsvariablen für die Container; sie überschreiben die der Vorlage. Mit Starten oder Neu ausrollen übernehmen (ein Neustart behält die alten Werte). Für Tokens und Passwörter Secret-Env verwenden."
   }
 }

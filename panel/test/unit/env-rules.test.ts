@@ -55,6 +55,12 @@ describe('resourceOverride env', () => {
     expect(out.bot.environment).toEqual({ JVM_OPTS: '-Xmx2G', CHRONOS_PORT_1: '9000', A: '1' })
     expect(out.db).toEqual({ environment: { B: 'x$$y' } })
   })
+  it('env values are always quoted strings (compose would read 1_000 or 0b101 as numbers)', () => {
+    const text = resourceOverride([], { cpus: null, memoryMb: null }, {}, null, [], undefined, { bot: { A: '1_000', B: '0b101', C: 'plain' } })
+    expect(text).toContain('A: "1_000"')
+    expect(text).toContain('B: "0b101"')
+    expect(text).toContain('C: "plain"')
+  })
   it('no env = unchanged output', () => {
     expect(parse(resourceOverride(['web'], { cpus: null, memoryMb: null }, {}, null, [], undefined, {}))).toEqual({ services: {} })
   })

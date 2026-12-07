@@ -1,4 +1,4 @@
-import { Document, parse, type YAMLSeq } from 'yaml'
+import { Document, Scalar, parse, type YAMLSeq } from 'yaml'
 import type { Layout } from './network-rules'
 import * as z from 'zod'
 
@@ -151,7 +151,9 @@ export function resourceOverride(targets: string[], l: Limits, o: ResourceOption
   for (const [name, nets] of Object.entries(layout.networks)) services[name] = { ...services[name], networks: nets }
   // Custom env (already filtered to existing services and $-escaped, see escapeEnv) goes last: it wins over JVM_OPTS.
   for (const [name, vars] of Object.entries(env)) {
-    services[name] = { ...services[name], environment: { ...(services[name]?.environment as object | undefined), ...vars } }
+    // Double-quoted: compose's YAML parser reads some unquoted strings (1_000, 0b101) as numbers.
+    const quoted = Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, Object.assign(new Scalar(v), { type: Scalar.QUOTE_DOUBLE })]))
+    services[name] = { ...services[name], environment: { ...(services[name]?.environment as object | undefined), ...quoted } }
   }
   const networks = Object.fromEntries(layout.external.map(n => [n, { external: true }]))
   const doc = new Document(layout.external.length ? { services, networks } : { services }, { aliasDuplicateObjects: false })

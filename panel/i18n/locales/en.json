@@ -810,7 +810,6 @@
     "notInCompose": "Not in compose",
     "add": "Add variable",
     "save": "Save",
-    "applyHint": "Applies on the next start or restart.",
-    "hint": "Plain env vars for the containers; they override the template's. Applies on the next start or restart. Use secret env for tokens and passwords."
+    "hint": "Plain env vars for the containers; they override the template's. Run Up or Redeploy to apply (a restart keeps the old values). Use secret env for tokens and passwords."
   }
 }

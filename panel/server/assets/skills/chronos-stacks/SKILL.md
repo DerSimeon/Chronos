@@ -21,8 +21,8 @@ Chronos is a self-hosted panel. Each **stack** is one Docker Compose project (`c
 - `power` start / stop / restart / kill one service. A restart through Chronos also applies staged files.
 - `deploy` acts on the whole stack: `up` (create/start), `pull`, `redeploy` (pull + up), `down` (containers go, files stay).
 - Ports: `add_port` / `remove_port` change extra ports of the main service; they apply on the next `deploy up` or `redeploy`.
-- Environment: `set_env` adds or changes plain env vars on a service (they override the template's) and applies on the
-  next restart. Never put tokens or passwords there: those go into secret env, which the user sets in the Secrets panel.
+- Environment: `set_env` adds or changes plain env vars on a service (they override the template's); they apply on the
+  next `deploy up` or `redeploy` (a restart keeps the old values). Never put tokens or passwords there: those go into secret env, which the user sets in the Secrets panel.
 - Before anything risky (plugin swaps, world changes, version upgrades): `create_backup` (files), then act.
   `restore_backup` replaces volumes/ with a backup and loses current data: only on the user's request.
 
