@@ -100,7 +100,7 @@ function serveSftp(sftp: SFTPWrapper, s: SftpSession, ip: string) {
     if (t === 'staged-root') throw Object.assign(new Error(), { code: 'EPERM' })
     return t
   }
-  const STAGED_ROOT_ATTRS: Attributes = { mode: 0o40755, uid: 1000, gid: 1000, size: 0, atime: 0, mtime: 0 }
+  const ROOT_ATTRS: Attributes = { mode: 0o40755, uid: 1000, gid: 1000, size: 0, atime: 0, mtime: 0 }
 
   /** Runs one request; errors become SFTP status codes, path escapes are audited like the web's. */
   const run = (id: number, op: string, paths: string[], fn: () => Promise<void>, needsWrite = false) => {
@@ -126,7 +126,9 @@ function serveSftp(sftp: SFTPWrapper, s: SftpSession, ip: string) {
 
   const statReq = (id: number, p: string) => run(id, 'stat', [p], async () => {
     const t = target(p)
-    if (t === 'staged-root') return void sftp.attrs(id, STAGED_ROOT_ATTRS)
+    // The two roots (volumes/ itself, the virtual /.staged) have no parent to stat them in. Clients stat a folder
+    // before changing into it, so `cd ..` up to / needs this.
+    if (t === 'staged-root' || (t.area === 'volumes' && t.rel === '')) return void sftp.attrs(id, ROOT_ATTRS)
     sftp.attrs(id, attrs(await files.stat(slug, t.rel, t.area)))
   })
   sftp.on('STAT', statReq)
