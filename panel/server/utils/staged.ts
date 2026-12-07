@@ -22,13 +22,21 @@ export async function hasStaged(stack: StagedStack): Promise<boolean> {
   return !!(await stagedPlan(stack))
 }
 
-/** Refuses when a bind source of the stack's compose shows the containers staged/ (or the whole stack dir). */
-async function assertNotExposed(stack: StagedStack) {
+/**
+ * Before the stop: refuses when a bind source of the stack's compose shows the containers staged/ (or the whole
+ * stack dir), or when an orphan container of the project runs (`compose stop` would leave it running).
+ */
+async function assertSafeToApply(stack: StagedStack) {
   const node = useNode(stack.nodeId)
   const cfg = await node.composeConfig(composeProject(stack), stack.compose)
   const dir = node.stackDir(stack.slug)
   if (!cfg.ok || bindSources(cfg.config).some(src => exposesStaged(dir, src))) {
     throw createError({ statusCode: 409, statusMessage: 'Staged files are not applied: a bind mount may expose the staging area to the containers', data: { code: 'staged_exposed' } })
+  }
+  const services = (cfg.config as { services?: Record<string, unknown> }).services ?? {}
+  const orphan = (await node.projectContainers()).find(c => c.project === `chr-${stack.slug}` && c.state === 'running' && !Object.hasOwn(services, c.service))
+  if (orphan) {
+    throw createError({ statusCode: 409, statusMessage: `Staged files cannot be applied: orphan container ${orphan.service} is running; run Up to remove it`, data: { code: 'staged_conflict' } })
   }
 }
 
@@ -45,7 +53,7 @@ export async function startWithStaged(stack: StagedStack, log: (s: string) => vo
     if (plan.conflicts.length) {
       throw createError({ statusCode: 409, statusMessage: 'Staged files cannot be applied: ' + plan.conflicts.join('; '), data: { code: 'staged_conflict' } })
     }
-    await assertNotExposed(stack)
+    await assertSafeToApply(stack)
     const node = useNode(stack.nodeId)
     log('$ docker compose stop\n')
     const stop = await node.compose(composeProject(stack), ['stop'], log)

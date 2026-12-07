@@ -14,9 +14,15 @@ export default defineEventHandler(async (event) => {
     const log = (s: string) => {
       output += s
     }
-    const exitCode = await withStackLock(stack.id, () => startWithStaged(stack, log, async (_vars, stopped) =>
-      (await node.compose(composeProject(stack), stopped ? ['start'] : [action, service], log)).exitCode, event))
-    r = { exitCode, output }
+    try {
+      r = { exitCode: await withStackLock(stack.id, () => startWithStaged(stack, log, async (_vars, stopped) =>
+        (await node.compose(composeProject(stack), stopped ? ['start'] : [action, service], log)).exitCode, event)), output }
+    } catch (e) {
+      if (e && typeof e === 'object' && 'statusCode' in e) throw e // 409 staged_conflict / staged_exposed / busy
+      // The apply failed with the stack stopped: say so and which files went through (output).
+      await audit(event, { action: `service.${action}`, result: 'error', resourceType: 'stack', resourceId: stack.id, detail: { service, staged: 'apply_failed' } })
+      throw createError({ statusCode: 502, statusMessage: 'Applying staged files failed', data: { code: 'staged_apply_failed', output } })
+    }
   } else {
     if (action === 'start' || action === 'restart') await renderSecretFiles(stack)
     r = await node.compose(composeProject(stack), [action, service])

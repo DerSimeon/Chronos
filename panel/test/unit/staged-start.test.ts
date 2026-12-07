@@ -7,10 +7,12 @@ let calls: string[] = []
 let plan: StagedPlan
 let config: unknown = { services: { app: { volumes: [{ type: 'bind', source: '/data/stacks/s/volumes/data' }] } } }
 let applyError: Error | null = null
+let containers: { project: string, service: string, state: string }[] = []
 const audits: unknown[] = []
 
 const node = {
   stackDir: (slug: string) => `/data/stacks/${slug}`,
+  projectContainers: async () => containers,
   composeConfig: vi.fn(async () => ({ ok: true as const, config })),
   compose: vi.fn(async (_p: unknown, args: string[]) => {
     calls.push(`compose ${args.join(' ')}`)
@@ -57,6 +59,7 @@ beforeEach(() => {
   calls = []
   plan = replacePlan
   applyError = null
+  containers = [{ project: 'chr-s', service: 'app', state: 'running' }, { project: 'chr-other', service: 'gone', state: 'running' }]
   audits.length = 0
   config = { services: { app: { volumes: [{ type: 'bind', source: '/data/stacks/s/volumes/data' }] } } }
 })
@@ -98,6 +101,14 @@ describe('startWithStaged', () => {
   ])('%s: 409 staged_exposed, nothing stopped', async (_n, c) => {
     config = c
     await expect(startWithStaged(stack, noLog, start)).rejects.toMatchObject({ statusCode: 409, data: { code: 'staged_exposed' } })
+    expect(calls).toEqual(['check'])
+  })
+
+  it('running orphan container of the project: 409 staged_conflict, nothing stopped', async () => {
+    containers.push({ project: 'chr-s', service: 'gone', state: 'running' }, { project: 'chr-s', service: 'old', state: 'exited' })
+    await expect(startWithStaged(stack, noLog, start)).rejects.toMatchObject({
+      statusCode: 409, data: { code: 'staged_conflict' }, statusMessage: 'Staged files cannot be applied: orphan container gone is running; run Up to remove it'
+    })
     expect(calls).toEqual(['check'])
   })
 
