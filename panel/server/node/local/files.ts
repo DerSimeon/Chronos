@@ -51,7 +51,7 @@ export function pathParts(rel: string): string[] {
   return norm.split('/').filter(s => s && s !== '.')
 }
 
-interface Dir {
+export interface Dir {
   /** Path that names the directory itself. */
   self: string
   /** Path that names <name> inside the directory (never re-resolves the directory's own path). */
@@ -62,7 +62,7 @@ interface Dir {
 const code = (e: unknown) => (e as NodeJS.ErrnoException).code
 
 /** Opens a directory without following a symlink at `p`; a symlink there is PathDenied. */
-async function openDir(p: string, rel: string): Promise<Dir> {
+export async function openDir(p: string, rel: string): Promise<Dir> {
   if (!PROC) {
     // ponytail: dev fallback (Windows), check-then-use; production runs on Linux and takes the branch below.
     const st = await lstat(p)
@@ -113,7 +113,7 @@ async function inDir<T>(slug: string, rel: string, fn: (dir: Dir) => Promise<T>,
 }
 
 /** Runs fn on the parent of `rel` and its last component. The root itself is not an entry. */
-async function inParent<T>(slug: string, rel: string, fn: (dir: Dir, name: string) => Promise<T>, create = false, area: FileArea = 'volumes') {
+export async function inParent<T>(slug: string, rel: string, fn: (dir: Dir, name: string) => Promise<T>, create = false, area: FileArea = 'volumes') {
   const parts = pathParts(rel)
   const name = parts.pop()
   if (!name) throw new PathDenied(rel)
@@ -136,7 +136,7 @@ async function openAt(dir: Dir, name: string, flags: number) {
   }
 }
 
-const tmpName = (name: string) => `.${name}.chronos-${process.pid}-${Date.now()}`
+export const tmpName = (name: string) => `.${name}.chronos-${process.pid}-${Date.now()}`
 const MAX_ENTRIES = 5000
 
 export async function listDir(slug: string, rel: string, area: FileArea = 'volumes'): Promise<FileEntry[]> {

@@ -1,3 +1,5 @@
+import type { StagedPlan } from '../utils/staged-rules'
+
 /**
  * Panel-to-node boundary. Everything that touches Docker or the host filesystem goes through this.
  * v1 has only LocalDriver; a remote agent later implements the same interface over HTTP/WS.
@@ -71,6 +73,15 @@ export interface NodeDriver {
     ensure(dockerName: string): Promise<void>
     /** Removes it (missing = done); 'in_use' while containers are still attached. */
     remove(dockerName: string): Promise<'removed' | 'in_use'>
+  }
+  /** Staged files (stacks/<slug>/staged/), applied onto volumes/ while the stack is stopped. */
+  staged: {
+    /** Walks staged/ (skips upload temps) and checks each target in volumes/ without creating anything. */
+    check(slug: string): Promise<StagedPlan>
+    /** Deletes first, then renames each staged file onto its target; EXDEV falls back to copy + rename. */
+    apply(slug: string, plan: StagedPlan, log: (s: string) => void): Promise<void>
+    /** rm -rf staged/ (discard, stack delete). */
+    clear(slug: string): Promise<void>
   }
   /** File manager, rooted at the stack's volumes/ or staged/ dir (area, default volumes). Paths are relative; escapes throw PathDenied. */
   files: {

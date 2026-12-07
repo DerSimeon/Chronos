@@ -6,6 +6,7 @@ import { listDir, makeDir, move, openFile, readFile, remove, statPath, writeFile
 import { hostStats } from './host'
 import { abs as backupAbs, backupFiles, pgDump, pgRestore, readBackup, removeBackup, restoreFiles } from './backups'
 import { offsiteForget, offsiteInit, offsitePull, offsitePush } from './offsite'
+import { stagedApply, stagedCheck, stagedClear } from './staged'
 import { clearSecretFiles, secretsConfigured, secretsHostDir, writeSecretFiles } from './secrets'
 import { checkStorage, compose, composeConfig, composeLogs, ensureBindDirs, removeStackDir, stackDir, writeCompose } from './compose'
 
@@ -48,6 +49,7 @@ export function createLocalDriver(): NodeDriver {
     },
     offsite: { init: offsiteInit, push: offsitePush, pull: offsitePull, forget: offsiteForget },
     secrets: { configured: secretsConfigured, hostDir: secretsHostDir, write: writeSecretFiles, clear: clearSecretFiles },
+    staged: { check: stagedCheck, apply: stagedApply, clear: stagedClear },
     files: { list: listDir, read: readFile, write: writeFile, mkdir: makeDir, move, remove, stat: statPath, open: openFile },
     networks: {
       async ensure(name) {

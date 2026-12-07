@@ -1,0 +1,147 @@
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { stagedApply, stagedCheck, stagedClear } from '../../server/node/local/staged'
+
+// Real temp dir: <base>/stacks/<slug>/{volumes,staged}; each case uses its own slug.
+const base = mkdtempSync(path.join(tmpdir(), 'chronos-staged-'))
+const prevRoot = process.env.CHRONOS_DATA_ROOT
+beforeAll(() => {
+  process.env.CHRONOS_DATA_ROOT = base
+})
+afterAll(() => {
+  process.env.CHRONOS_DATA_ROOT = prevRoot
+  rmSync(base, { recursive: true, force: true })
+})
+
+const vol = (slug: string, rel = '') => path.join(base, 'stacks', slug, 'volumes', rel)
+const stg = (slug: string, rel = '') => path.join(base, 'stacks', slug, 'staged', rel)
+function put(p: string, content = '') {
+  mkdirSync(path.dirname(p), { recursive: true })
+  writeFileSync(p, content)
+}
+const noLog = () => {}
+const ok = { conflicts: [] }
+
+describe('staged check + apply', () => {
+  it('replaces an existing file, keeps its mode, consumes the staged file', async () => {
+    put(vol('r', 'data/plugins/a-1.jar'), 'old')
+    chmodSync(vol('r', 'data/plugins/a-1.jar'), 0o664)
+    const mode = statSync(vol('r', 'data/plugins/a-1.jar')).mode & 0o777
+    put(stg('r', 'data/plugins/a-1.jar'), 'new!')
+    chmodSync(stg('r', 'data/plugins/a-1.jar'), 0o600)
+    const plan = await stagedCheck('r')
+    expect(plan).toEqual({ replace: [{ path: 'data/plugins/a-1.jar', size: 4 }], remove: [], conflicts: [] })
+    const lines: string[] = []
+    await stagedApply('r', plan, s => lines.push(s))
+    expect(readFileSync(vol('r', 'data/plugins/a-1.jar'), 'utf8')).toBe('new!')
+    expect(statSync(vol('r', 'data/plugins/a-1.jar')).mode & 0o777).toBe(mode)
+    expect(existsSync(stg('r', 'data/plugins/a-1.jar'))).toBe(false)
+    expect(lines).toEqual(['replace data/plugins/a-1.jar\n'])
+  })
+
+  it('creates a new file with its parent folders', async () => {
+    mkdirSync(vol('n', 'data'), { recursive: true })
+    put(stg('n', 'data/plugins/new/x.yml'), 'x: 1')
+    const plan = await stagedCheck('n')
+    expect(plan).toMatchObject({ replace: [{ path: 'data/plugins/new/x.yml', size: 4 }], ...ok })
+    // check never creates anything in the live files
+    expect(existsSync(vol('n', 'data/plugins'))).toBe(false)
+    await stagedApply('n', plan, noLog)
+    expect(readFileSync(vol('n', 'data/plugins/new/x.yml'), 'utf8')).toBe('x: 1')
+  })
+
+  it('deletes a target and its marker; a missing target is fine', async () => {
+    put(vol('d', 'data/plugins/a-0.jar'), 'old')
+    put(stg('d', 'data/plugins/a-0.jar.del'))
+    put(stg('d', 'data/plugins/gone.jar.del'))
+    const plan = await stagedCheck('d')
+    expect(plan).toEqual({ replace: [], remove: ['data/plugins/a-0.jar', 'data/plugins/gone.jar'], conflicts: [] })
+    const lines: string[] = []
+    await stagedApply('d', plan, s => lines.push(s))
+    expect(existsSync(vol('d', 'data/plugins/a-0.jar'))).toBe(false)
+    expect(existsSync(stg('d', 'data/plugins/a-0.jar.del'))).toBe(false)
+    expect(existsSync(stg('d', 'data/plugins/gone.jar.del'))).toBe(false)
+    expect(lines).toEqual(['delete data/plugins/a-0.jar\n', 'delete data/plugins/gone.jar\n'])
+  })
+
+  it('refuses a marker on a folder', async () => {
+    put(vol('f', 'data/world/level.dat'), 'lvl')
+    put(stg('f', 'data.del'))
+    expect((await stagedCheck('f')).conflicts).toEqual(['data: is a folder in the live files'])
+  })
+
+  it('refuses a staged file where the live files have a folder', async () => {
+    mkdirSync(vol('p', 'data/plugins'), { recursive: true })
+    put(stg('p', 'data/plugins'), 'not a folder')
+    expect((await stagedCheck('p')).conflicts).toEqual(['data/plugins: is a folder in the live files'])
+  })
+
+  it('refuses a staged file below a live file', async () => {
+    put(vol('q', 'data/plugins'), 'a file')
+    put(stg('q', 'data/plugins/a.jar'), 'x')
+    expect((await stagedCheck('q')).conflicts).toEqual(['data/plugins: is a file in the live files'])
+  })
+
+  it('reports planStaged conflicts (X and X.del) and a reserved .staged target', async () => {
+    put(stg('x', 'a.jar'), 'x')
+    put(stg('x', 'a.jar.del'))
+    put(stg('x', '.staged/b.jar'), 'x')
+    expect((await stagedCheck('x')).conflicts).toEqual(['a.jar', '.staged/b.jar: reserved name'])
+  })
+
+  it('refuses a symlink in staged', async () => {
+    mkdirSync(vol('l'), { recursive: true })
+    mkdirSync(stg('l'), { recursive: true })
+    symlinkSync(vol('l'), stg('l', 'link'), process.platform === 'win32' ? 'junction' : 'dir')
+    expect((await stagedCheck('l')).conflicts).toEqual(['link'])
+  })
+
+  it('leaves upload temps and files staged after the check alone', async () => {
+    put(vol('t', 'data/a.jar'), 'old')
+    put(stg('t', 'data/a.jar'), 'new')
+    put(stg('t', 'data/.b.jar.chronos-1-2'), 'partial')
+    const plan = await stagedCheck('t')
+    expect(plan).toEqual({ replace: [{ path: 'data/a.jar', size: 3 }], remove: [], conflicts: [] })
+    put(stg('t', 'data/late.jar'), 'late')
+    await stagedApply('t', plan, noLog)
+    expect(readFileSync(vol('t', 'data/a.jar'), 'utf8')).toBe('new')
+    expect(readFileSync(stg('t', 'data/.b.jar.chronos-1-2'), 'utf8')).toBe('partial')
+    expect(readFileSync(stg('t', 'data/late.jar'), 'utf8')).toBe('late')
+    expect(existsSync(vol('t', 'data/late.jar'))).toBe(false)
+  })
+
+  const rootless = process.platform === 'win32' || process.getuid?.() === 0
+  it.skipIf(rootless)('refuses an unwritable target parent', async () => {
+    put(vol('w', 'data/plugins/a.jar'), 'old')
+    put(stg('w', 'data/plugins/a.jar'), 'new')
+    chmodSync(vol('w', 'data/plugins'), 0o555)
+    try {
+      expect((await stagedCheck('w')).conflicts).toEqual(['data/plugins: not writable'])
+    } finally {
+      chmodSync(vol('w', 'data/plugins'), 0o755)
+    }
+  })
+
+  it('missing or empty staged/ is an empty plan; apply removes emptied folders', async () => {
+    const empty = { replace: [], remove: [], conflicts: [] }
+    expect(await stagedCheck('m')).toEqual(empty)
+    expect(existsSync(stg('m'))).toBe(false)
+    await stagedApply('m', empty, noLog)
+    mkdirSync(stg('e', 'data/plugins'), { recursive: true })
+    expect(await stagedCheck('e')).toEqual(empty)
+
+    put(stg('g', 'data/plugins/x.jar'), 'x')
+    mkdirSync(stg('g', 'other/empty'), { recursive: true })
+    await stagedApply('g', await stagedCheck('g'), noLog)
+    expect(readdirSync(stg('g'))).toEqual([])
+  })
+
+  it('clear removes staged/', async () => {
+    put(stg('c', 'data/x'), 'x')
+    await stagedClear('c')
+    expect(existsSync(stg('c'))).toBe(false)
+    await stagedClear('c')
+  })
+})
