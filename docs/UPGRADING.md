@@ -110,3 +110,11 @@ The project name stays `chronos`, so containers, the database volume and the sec
 ## Staged deploys
 
 Staging defaults to off for existing stacks; turn it on per stack (Configuration) where CI stages files (e.g. haven-dev, haven-prod). The Paper and Velocity templates create new stacks with staging on.
+
+## Database logins (M9)
+
+No manual steps. Things that change:
+
+- New Postgres backups are `.pg.tar` files: the roles plus one dump per database. Older `.dump` backups still restore as before.
+- Stack and template variables named `CHRONOS_DB_<NAME>_URL` are reserved for the Databases panel. A raw stack that already has one keeps it, hidden from the variable list; a custom template that declares one no longer loads until the variable is renamed.
+- The new scopes `database:read` and `database:write` go to admin only. Give them to other roles under Access → Roles.

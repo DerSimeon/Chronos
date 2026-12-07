@@ -344,9 +344,42 @@ function mcpServer(api: Api) {
     return json(r.env)
   }))
 
+  server.registerTool('list_databases', {
+    title: 'List databases',
+    description: 'Databases and logins of a Postgres stack (its template has a database): the mode of each login (own schema or own database) and the stacks it was handed to. The stack must be running.',
+    inputSchema: { stack: stackArg },
+    annotations: readOnly
+  }, tool(async ({ stack }: { stack: string }) => json(await api(`/api/v1/stacks/${(await findStack(stack)).id}/pg`))))
+
+  server.registerTool('create_db_login', {
+    title: 'Create database login',
+    description: 'Creates a Postgres login on a database stack and hands its connection URL to another stack as secret env (default DATABASE_URL). mode schema = a schema named after the login in the database of the stack; database = its own database. The password never leaves Chronos. Needs stack:secrets on both stacks (an elevated scope the user must have granted this sign-in). Both stacks join a shared network and need a deploy redeploy (listed in the answer) before the app sees the URL.',
+    inputSchema: {
+      stack: stackArg.describe('The database stack'),
+      name: z.string().describe('Login name: lowercase letters, digits, _'),
+      mode: z.enum(['schema', 'database']).default('schema'),
+      target: stackArg.describe('The stack that gets the URL'),
+      envName: z.string().default('DATABASE_URL')
+    },
+    annotations: additive
+  }, tool(async ({ stack, name, mode, target, envName }: { stack: string, name: string, mode: string, target: string, envName: string }) => {
+    const [s, tg] = [await findStack(stack), await findStack(target)]
+    return json(await api(`/api/v1/stacks/${s.id}/pg/logins`, { method: 'POST', body: { name, mode, targetStackId: tg.id, envName } }))
+  }))
+
+  server.registerTool('delete_db_login', {
+    title: 'Delete database login',
+    description: 'Drops a Postgres login. Its tables, schema and database stay (owned by the superuser); stacks using its URL lose that secret env.',
+    inputSchema: { stack: stackArg, name: z.string() },
+    annotations: destructive
+  }, tool(async ({ stack, name }: { stack: string, name: string }) => {
+    const s = await findStack(stack)
+    return json(await api(`/api/v1/stacks/${s.id}/pg/logins/${encodeURIComponent(name)}`, { method: 'DELETE' }))
+  }))
+
   server.registerTool('create_backup', {
     title: 'Create backup',
-    description: 'Backs up the stack: files (volumes/) or pg (database dump). Waits up to 45 s, then returns the run id for job_status.',
+    description: 'Backs up the stack: files (volumes/) or pg (roles plus a dump of every database). Waits up to 45 s, then returns the run id for job_status.',
     inputSchema: { stack: stackArg, kind: z.enum(BACKUP_KINDS).default('files') },
     annotations: additive
   }, tool(async ({ stack, kind }: { stack: string, kind: string }) => {

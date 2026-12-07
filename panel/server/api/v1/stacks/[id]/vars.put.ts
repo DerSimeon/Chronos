@@ -14,5 +14,5 @@ export default defineEventHandler(async (event) => {
   ])
   await pruneSecretShares(stack.id, vars)
   await audit(event, { action: 'stack.vars.update', resourceType: 'stack', resourceId: stack.id, detail: { keys: vars.map(v => v.key) } })
-  return vars.map(toVarDto)
+  return vars.filter(v => !isDbVar(v)).map(toVarDto)
 })

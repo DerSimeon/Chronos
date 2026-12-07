@@ -3,7 +3,7 @@ import * as z from 'zod'
 import { parse } from 'yaml'
 
 const variableSchema = z.object({
-  key: z.string().regex(/^[A-Z_][A-Z0-9_]*$/),
+  key: z.string().regex(/^[A-Z_][A-Z0-9_]*$/).refine(k => !/^CHRONOS_DB_[A-Z0-9_]+_URL$/.test(k), 'CHRONOS_DB_<NAME>_URL is reserved for database logins'),
   label: z.string(),
   description: z.string().optional(),
   type: z.enum(['string', 'number', 'boolean', 'select', 'port', 'secret']),

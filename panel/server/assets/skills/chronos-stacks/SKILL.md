@@ -1,6 +1,6 @@
 ---
 name: chronos-stacks
-description: How Chronos runs game servers and Docker Compose stacks, and how to operate them safely with its MCP tools (status, logs, console, power, deploy, ports, backups, schedules, jobs). Use before changing or restarting anything in Chronos.
+description: How Chronos runs game servers and Docker Compose stacks, and how to operate them safely with its MCP tools (status, logs, console, power, deploy, ports, databases, backups, schedules, jobs). Use before changing or restarting anything in Chronos.
 ---
 
 # Operating Chronos stacks
@@ -23,6 +23,9 @@ Chronos is a self-hosted panel. Each **stack** is one Docker Compose project (`c
 - Ports: `add_port` / `remove_port` change extra ports of the main service; they apply on the next `deploy up` or `redeploy`.
 - Environment: `set_env` adds or changes plain env vars on a service (they override the template's); they apply on the
   next `deploy up` or `redeploy` (a restart keeps the old values). Never put tokens or passwords there: those go into secret env, which the user sets in the Secrets panel.
+- Databases: on a Postgres stack, `list_databases` shows logins; `create_db_login` makes a login for an app stack and
+  puts its URL into that stack's secret env (no password reaches you). It needs the elevated stack:secrets scope: on a 403, ask the user to grant it. Then `deploy redeploy` both stacks it names.
+  `delete_db_login` keeps the data but cuts the app off: only on the user's request.
 - Before anything risky (plugin swaps, world changes, version upgrades): `create_backup` (files), then act.
   `restore_backup` replaces volumes/ with a backup and loses current data: only on the user's request.
 

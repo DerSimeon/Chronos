@@ -7,7 +7,8 @@ import type { ComposeProject } from '../node/driver'
 const RESERVED_VAR = /^(COMPOSE_|DOCKER_|BUILDKIT_)|^(PATH|HOME|SystemRoot|USERPROFILE|APPDATA|LOCALAPPDATA|TEMP|TMP|ProgramData)$/i
 
 export const varSchema = z.object({
-  key: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/, 'Letters, digits and _ only').refine(k => !RESERVED_VAR.test(k), 'Reserved name'),
+  key: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/, 'Letters, digits and _ only').refine(k => !RESERVED_VAR.test(k), 'Reserved name')
+    .refine(k => !DB_VAR.test(k), 'CHRONOS_DB_<NAME>_URL is reserved for database logins'),
   /** Omitted for an existing secret = keep the stored value. */
   value: z.string().max(64 * 1024).optional(),
   secret: z.boolean().default(false)
@@ -66,9 +67,12 @@ function lintError(issues: LintIssue[]) {
   return createError({ statusCode: 422, statusMessage: 'Compose file rejected', data: { code: 'compose_invalid', issues } })
 }
 
-/** Merges submitted vars with stored ones: secrets without a value keep their sealed value. */
+/**
+ * Merges submitted vars with stored ones: secrets without a value keep their sealed value. Database login URLs
+ * (CHRONOS_DB_<NAME>_URL, written by the Databases panel) are never part of the input and are always carried over.
+ */
 export function mergeVars(stored: { key: string, value: string, secret: boolean }[], input: z.infer<typeof varsSchema>) {
-  return input.map((v) => {
+  return [...input.map((v) => {
     const prev = stored.find(s => s.key === v.key)
     if (v.value === undefined) {
       if (!prev) throw createError({ statusCode: 422, statusMessage: `Variable ${v.key} needs a value`, data: { code: 'invalid_vars' } })
@@ -76,10 +80,13 @@ export function mergeVars(stored: { key: string, value: string, secret: boolean 
       return prev
     }
     return { key: v.key, value: v.secret ? seal(v.value) : v.value, secret: v.secret }
-  })
+  }), ...stored.filter(isDbVar)]
 }
 
-/** API shape: secrets masked. */
+/** A database login URL var: managed by the Databases panel, hidden from the variable lists. */
+export const isDbVar = (v: { key: string }) => DB_VAR.test(v.key)
+
+/** API shape: secrets masked. Callers drop isDbVar entries. */
 export function toVarDto(v: { key: string, value: string, secret: boolean }) {
   return v.secret ? { key: v.key, value: null, secret: true } : { key: v.key, value: v.value, secret: false }
 }
@@ -90,7 +97,7 @@ export function toStackDto(s: StackRow) {
   return {
     id: s.id, slug: s.slug, name: s.name, nodeId: s.nodeId, compose: s.compose, unsafe: s.unsafe, staging: s.staging,
     templateSlug: s.templateSlug, primaryService: s.primaryService, cpuLimit: s.cpuLimit, memoryLimitMb: s.memoryLimitMb, resourceOptions: optionsOf(s), createdAt: s.createdAt, updatedAt: s.updatedAt,
-    ...(s.vars ? { vars: s.vars.map(toVarDto) } : {}),
+    ...(s.vars ? { vars: s.vars.filter(v => !isDbVar(v)).map(toVarDto) } : {}),
     ...(s.ports ? { ports: s.ports.map(p => ({ key: p.varKey, port: p.port, protocol: p.protocol, kind: p.kind, purpose: p.purpose })) } : {}),
     internalPorts: s.internalPorts, networks: s.networks, env: envOf(s), services: composeServices(s.compose)
   }
@@ -121,6 +128,6 @@ export async function assertNetworksExist(names: string[]) {
 
 /** Changing secret vars needs stack:secrets on top of the edit scope. */
 export async function requireSecretScopeIfNeeded(event: H3Event, stackId: string | undefined, input: z.infer<typeof varsSchema>, stored: { key: string, secret: boolean }[] = []) {
-  const touchesSecret = input.some(v => v.secret && v.value !== undefined) || stored.some(s => s.secret && !input.some(v => v.key === s.key))
+  const touchesSecret = input.some(v => v.secret && v.value !== undefined) || stored.some(s => s.secret && !isDbVar(s) && !input.some(v => v.key === s.key))
   if (touchesSecret) await requireScope(event, 'stack:secrets', stackId)
 }

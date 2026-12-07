@@ -1,0 +1,134 @@
+import { PassThrough } from 'node:stream'
+import Docker from 'dockerode'
+import { describe, expect, it } from 'vitest'
+
+/**
+ * M9 through a running panel (CHRONOS_SMOKE_URL, CHRONOS_SMOKE_PASSWORD) plus Docker on this machine (CHRONOS_PG_IT=1):
+ * a postgres stack hands a login to a second postgres stack (the "app"), which then connects with $DATABASE_URL.
+ *   CHRONOS_PG_IT=1 CHRONOS_SMOKE_URL=... CHRONOS_SMOKE_PASSWORD=... bun --bun vitest run test/int/pg-api.test.ts
+ */
+const URL_ = process.env.CHRONOS_SMOKE_URL
+const B = `${URL_}/api/v1`
+const tag = Date.now().toString(36)
+let cookie = ''
+const docker = new Docker()
+
+async function api(method: string, p: string, body?: unknown) {
+  const r = await fetch(B + p, { method, headers: { cookie, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  const t = await r.text()
+  let json: any // eslint-disable-line @typescript-eslint/no-explicit-any
+  try {
+    json = JSON.parse(t)
+  } catch {
+    json = t
+  }
+  return { status: r.status, json }
+}
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+async function job(r: { status: number, json: { id: string } }) {
+  expect(r.status, JSON.stringify(r.json)).toBe(202)
+  for (let i = 0; i < 180; i++) {
+    const run = (await api('GET', `/runs/${r.json.id}`)).json
+    if (run.status !== 'running') return run
+    await sleep(1000)
+  }
+  throw new Error('job timed out')
+}
+
+/** sh -c in the stack's db container; waits until it runs. */
+async function shIn(slug: string, script: string) {
+  for (let i = 0; i < 60; i++) {
+    const [info] = await docker.listContainers({ filters: { label: [`com.docker.compose.project=chr-${slug}`, 'com.docker.compose.service=db'] } })
+    if (info) {
+      const exec = await docker.getContainer(info.Id).exec({ Cmd: ['sh', '-c', script], AttachStdout: true, AttachStderr: true })
+      const stream = await exec.start({ hijack: true, stdin: false })
+      let out = ''
+      const sink = new PassThrough()
+      sink.on('data', (b: Buffer) => (out += b.toString()))
+      docker.modem.demuxStream(stream, sink, sink)
+      await new Promise(r => stream.on('end', r))
+      const code = (await exec.inspect()).ExitCode
+      if (code === 0) return out.trim()
+      if (i > 50) return out.trim()
+    }
+    await sleep(1000)
+  }
+  throw new Error('container not ready')
+}
+
+describe.skipIf(!URL_ || !process.env.CHRONOS_PG_IT)('database logins via the API', { timeout: 400_000 }, () => {
+  const ids: string[] = []
+  let dbStack = { id: '', slug: '' }
+  let app = { id: '', slug: '' }
+
+  it('setup: a database stack and an app stack, both running', async () => {
+    const r = await fetch(`${B}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: process.env.CHRONOS_SMOKE_USER ?? 'admin', password: process.env.CHRONOS_SMOKE_PASSWORD }) })
+    expect(r.status).toBe(200)
+    cookie = r.headers.getSetCookie().map(c => c.split(';')[0]).join('; ')
+    for (const name of [`pgdb-${tag}`, `pgapp-${tag}`]) {
+      const s = await api('POST', '/stacks', { template: 'postgres', name, values: { POSTGRES_USER: 'app', POSTGRES_DB: 'app' } })
+      expect(s.status, JSON.stringify(s.json)).toBe(201)
+      ids.push(s.json.id)
+    }
+    dbStack = (await api('GET', `/stacks/${ids[0]}`)).json
+    app = (await api('GET', `/stacks/${ids[1]}`)).json
+    expect((await job(await api('POST', `/stacks/${dbStack.id}/up`))).status).toBe('success')
+    await shIn(dbStack.slug, 'pg_isready -U app -d app && psql -U app -d app -Atc "select 1"')
+    const pg = await api('GET', `/stacks/${dbStack.id}/pg`)
+    expect(pg.json).toMatchObject({ available: true, running: true, database: 'app', superuser: 'app', logins: [] })
+  })
+
+  it('refuses bad names', async () => {
+    for (const name of ['Robert\'); DROP TABLE x;--', 'pg_x', 'postgres', 'app', 'a'.repeat(64)]) {
+      const r = await api('POST', `/stacks/${dbStack.id}/pg/logins`, { name })
+      expect(r.status, name).toBe(422)
+    }
+  })
+
+  it('creates a schema login handed to the app stack; the app connects with it after a redeploy', async () => {
+    const r = await api('POST', `/stacks/${dbStack.id}/pg/logins`, { name: 'app1', targetStackId: app.id })
+    expect(r.status, JSON.stringify(r.json)).toBe(200)
+    expect(r.json.password).toBeUndefined()
+    expect(r.json.redeploy.sort()).toEqual([dbStack.slug, app.slug].sort())
+    const pg = await api('GET', `/stacks/${dbStack.id}/pg`)
+    expect(pg.json.logins).toEqual([{ name: 'app1', mode: 'schema', database: 'app', targets: [expect.objectContaining({ slug: app.slug, envName: 'DATABASE_URL' })] }])
+    // The URL var is hidden from the variable list.
+    expect((await api('GET', `/stacks/${dbStack.id}/vars`)).json.some((v: { key: string }) => v.key.startsWith('CHRONOS_DB_'))).toBe(false)
+
+    for (const s of [dbStack, app]) expect((await job(await api('POST', `/stacks/${s.id}/redeploy`))).status).toBe('success')
+    const out = await shIn(app.slug, 'psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -Atc "create table if not exists t(x int); select current_user || \'/\' || current_schema()"')
+    expect(out).toBe('app1/app1')
+    expect(await shIn(app.slug, 'psql "$DATABASE_URL" -Atc "create table public.nope(x int)" 2>&1; true')).toMatch(/permission denied/)
+  })
+
+  it('a settings save on the database stack keeps the hand-off', async () => {
+    const s = await api('PUT', `/stacks/${dbStack.id}/values`, { POSTGRES_USER: 'app', POSTGRES_DB: 'app' })
+    expect(s.status, JSON.stringify(s.json)).toBe(200)
+    const pg = await api('GET', `/stacks/${dbStack.id}/pg`)
+    expect(pg.json.logins[0].targets).toHaveLength(1)
+    const secrets = await api('GET', `/stacks/${app.id}/secrets`)
+    expect(secrets.json.shared.map((x: { key: string }) => x.key)).toContain('CHRONOS_DB_APP1_URL')
+  })
+
+  it('a database login without a target returns the password once', async () => {
+    const r = await api('POST', `/stacks/${dbStack.id}/pg/logins`, { name: 'app2', mode: 'database', password: 'pa\'ss\\w:rd@/x' })
+    expect(r.status, JSON.stringify(r.json)).toBe(200)
+    expect(r.json).toMatchObject({ name: 'app2', mode: 'database', database: 'app2', password: 'pa\'ss\\w:rd@/x' })
+    expect((await api('GET', `/stacks/${dbStack.id}/pg`)).json.logins.map((l: { name: string }) => l.name)).toEqual(['app1', 'app2'])
+  })
+
+  it('delete removes the login and the app\'s secret env, keeps the data', async () => {
+    const r = await api('DELETE', `/stacks/${dbStack.id}/pg/logins/app1`)
+    expect(r.status, JSON.stringify(r.json)).toBe(200)
+    expect(r.json.envRemoved).toBe(1)
+    expect((await api('GET', `/stacks/${app.id}/secrets`)).json.env).toEqual([])
+    expect(await shIn(dbStack.slug, 'psql -U app -d app -Atc "select tableowner from pg_tables where tablename = \'t\'"')).toBe('app')
+    expect((await api('DELETE', `/stacks/${dbStack.id}/pg/logins/app`)).status).toBe(409)
+  })
+
+  it('cleanup', async () => {
+    for (const id of ids) expect((await api('DELETE', `/stacks/${id}?purge=true`)).status).toBeLessThan(300)
+    const nets = (await api('GET', '/networks')).json as { name: string }[]
+    for (const n of nets.filter(x => x.name.startsWith(`pg-${dbStack.id.slice(0, 8)}`))) await api('DELETE', `/networks/${n.name}`)
+  })
+})
