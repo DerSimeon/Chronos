@@ -3,7 +3,7 @@ import { lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { PathDenied, type FileEntry, type FileHandle } from '../driver'
+import { PathDenied, type FileArea, type FileEntry, type FileHandle } from '../driver'
 import { stackDir } from './compose'
 
 /**
@@ -12,6 +12,21 @@ import { stackDir } from './compose'
  */
 export function filesRoot(slug: string) {
   return path.join(stackDir(slug), 'volumes')
+}
+
+/** Root of the staged area: files waiting to be applied onto volumes/. A sibling of volumes/, never inside it. */
+export function stagedRoot(slug: string) {
+  return path.join(stackDir(slug), 'staged')
+}
+
+/** Reserved top-level name in volumes/ (SFTP shows the staged area there), so nothing real can be created under it. */
+export const STAGED_DIR = '.staged'
+
+const rootOf = (slug: string, area: FileArea) => (area === 'staged' ? stagedRoot(slug) : filesRoot(slug))
+
+/** Creating or writing a path under volumes/.staged would collide with the SFTP view of the staged area. */
+function assertWritable(area: FileArea, rel: string) {
+  if (area === 'volumes' && pathParts(rel)[0] === STAGED_DIR) throw new PathDenied(rel)
 }
 
 const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL } = constants
@@ -88,8 +103,8 @@ async function walk(root: string, parts: string[], rel: string, create = false):
 }
 
 /** Runs fn on the directory `rel` names. */
-async function inDir<T>(slug: string, rel: string, fn: (dir: Dir) => Promise<T>, create = false) {
-  const dir = await walk(filesRoot(slug), pathParts(rel), rel, create)
+async function inDir<T>(slug: string, rel: string, fn: (dir: Dir) => Promise<T>, create = false, area: FileArea = 'volumes') {
+  const dir = await walk(rootOf(slug, area), pathParts(rel), rel, create)
   try {
     return await fn(dir)
   } finally {
@@ -98,11 +113,11 @@ async function inDir<T>(slug: string, rel: string, fn: (dir: Dir) => Promise<T>,
 }
 
 /** Runs fn on the parent of `rel` and its last component. The root itself is not an entry. */
-async function inParent<T>(slug: string, rel: string, fn: (dir: Dir, name: string) => Promise<T>, create = false) {
+async function inParent<T>(slug: string, rel: string, fn: (dir: Dir, name: string) => Promise<T>, create = false, area: FileArea = 'volumes') {
   const parts = pathParts(rel)
   const name = parts.pop()
   if (!name) throw new PathDenied(rel)
-  const dir = await walk(filesRoot(slug), parts, rel, create)
+  const dir = await walk(rootOf(slug, area), parts, rel, create)
   try {
     return await fn(dir, name)
   } finally {
@@ -124,7 +139,7 @@ async function openAt(dir: Dir, name: string, flags: number) {
 const tmpName = (name: string) => `.${name}.chronos-${process.pid}-${Date.now()}`
 const MAX_ENTRIES = 5000
 
-export async function listDir(slug: string, rel: string): Promise<FileEntry[]> {
+export async function listDir(slug: string, rel: string, area: FileArea = 'volumes'): Promise<FileEntry[]> {
   return inDir(slug, rel, async (dir) => {
     const names = (await readdir(dir.self)).slice(0, MAX_ENTRIES)
     const entries = await Promise.all(names.map(async (name) => {
@@ -134,7 +149,7 @@ export async function listDir(slug: string, rel: string): Promise<FileEntry[]> {
       return { name, type, size: st.size, modifiedAt: st.mtime.toISOString() } as FileEntry
     }))
     return entries.filter(e => e !== null).sort((a, b) => Number(b.type === 'dir') - Number(a.type === 'dir') || a.name.localeCompare(b.name))
-  })
+  }, false, area)
 }
 
 async function openRegular(dir: Dir, name: string) {
@@ -147,13 +162,14 @@ async function openRegular(dir: Dir, name: string) {
   return { fh, size: st.size }
 }
 
-export async function readFile(slug: string, rel: string) {
-  const { fh, size } = await inParent(slug, rel, openRegular)
+export async function readFile(slug: string, rel: string, area: FileArea = 'volumes') {
+  const { fh, size } = await inParent(slug, rel, openRegular, false, area)
   return { size, stream: fh.createReadStream() }
 }
 
 /** Streams into a temp file next to the target, then renames over it (atomic; a link at the target is replaced, never followed). */
-export async function writeFile(slug: string, rel: string, body: ReadableStream<Uint8Array>, maxBytes: number) {
+export async function writeFile(slug: string, rel: string, body: ReadableStream<Uint8Array>, maxBytes: number, area: FileArea = 'volumes') {
+  assertWritable(area, rel)
   return inParent(slug, rel, async (dir, name) => {
     const tmp = tmpName(name)
     const fh = await openAt(dir, tmp, O_WRONLY | O_CREAT | O_EXCL)
@@ -171,47 +187,49 @@ export async function writeFile(slug: string, rel: string, body: ReadableStream<
       throw e
     }
     return bytes
-  }, true)
+  }, true, area)
 }
 
-export async function makeDir(slug: string, rel: string) {
-  await inDir(slug, rel, async () => {}, true)
+export async function makeDir(slug: string, rel: string, area: FileArea = 'volumes') {
+  assertWritable(area, rel)
+  await inDir(slug, rel, async () => {}, true, area)
 }
 
-export async function move(slug: string, from: string, to: string) {
+export async function move(slug: string, from: string, to: string, area: FileArea = 'volumes') {
+  assertWritable(area, to)
   await inParent(slug, from, (src, srcName) => inParent(slug, to, async (dst, dstName) => {
     await lstat(dst.at(dstName)).then(() => {
       throw Object.assign(new Error('Target exists'), { code: 'EEXIST' })
     }, () => {})
     await rename(src.at(srcName), dst.at(dstName))
-  }))
+  }, false, area), false, area)
 }
 
-export async function remove(slug: string, rel: string) {
+export async function remove(slug: string, rel: string, area: FileArea = 'volumes') {
   await inParent(slug, rel, async (dir, name) => {
     await lstat(dir.at(name)) // 404 if missing
     // ponytail: rm's own recursion walks by path below this point; a container swapping a subdirectory for a
     // symlink mid-delete could redirect it. rm never follows links it sees, so the window is that swap only.
     await rm(dir.at(name), { recursive: true })
-  })
+  }, false, area)
 }
 
 /** One entry without following a final symlink. */
-export async function statPath(slug: string, rel: string): Promise<FileEntry> {
+export async function statPath(slug: string, rel: string, area: FileArea = 'volumes'): Promise<FileEntry> {
   return inParent(slug, rel, async (dir, name) => {
     const st = await lstat(dir.at(name))
     const type = st.isSymbolicLink() ? 'symlink' : st.isDirectory() ? 'dir' : 'file'
     return { name, type, size: st.size, modifiedAt: st.mtime.toISOString() }
-  })
+  }, false, area)
 }
 
 /**
  * Random-access handle (SFTP). 'w' writes a temp file next to the target and renames it over the
  * target on close, like writeFile: readers never see half a file and a link at the target is replaced.
  */
-export async function openFile(slug: string, rel: string, mode: 'r' | 'w', maxBytes: number): Promise<FileHandle> {
+export async function openFile(slug: string, rel: string, mode: 'r' | 'w', maxBytes: number, area: FileArea = 'volumes'): Promise<FileHandle> {
   if (mode === 'r') {
-    const { fh } = await inParent(slug, rel, openRegular)
+    const { fh } = await inParent(slug, rel, openRegular, false, area)
     return {
       async read(pos, len) {
         const buf = Buffer.alloc(len)
@@ -225,11 +243,12 @@ export async function openFile(slug: string, rel: string, mode: 'r' | 'w', maxBy
       }
     }
   }
+  assertWritable(area, rel)
   // Keep the parent open until close, so the final rename lands in the directory that was checked.
   const parts = pathParts(rel)
   const name = parts.pop()
   if (!name) throw new PathDenied(rel)
-  const dir = await walk(filesRoot(slug), parts, rel)
+  const dir = await walk(rootOf(slug, area), parts, rel)
   const tmp = tmpName(name)
   const fh = await openAt(dir, tmp, O_WRONLY | O_CREAT | O_EXCL).catch(async (e) => {
     await dir.close()

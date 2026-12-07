@@ -8,6 +8,7 @@ import { listDir, makeDir, move, openFile, pathParts, readFile, remove, statPath
 // Real temp dir: <base>/stacks/s/volumes is the files root, <base>/outside must never be reachable.
 const base = mkdtempSync(path.join(tmpdir(), 'chronos-guard-'))
 const root = path.join(base, 'stacks', 's', 'volumes')
+const staged = path.join(base, 'stacks', 's', 'staged')
 const outside = path.join(base, 'outside')
 const prevRoot = process.env.CHRONOS_DATA_ROOT
 // Junctions work on Windows without admin rights; plain dir symlinks elsewhere.
@@ -22,6 +23,8 @@ beforeAll(() => {
   writeFileSync(path.join(outside, 'secret'), 'secret')
   dirLink(outside, path.join(root, 'escape'))
   dirLink(path.join(root, 'data', 'world'), path.join(root, 'inner'))
+  mkdirSync(path.join(staged, 'data'), { recursive: true })
+  dirLink(outside, path.join(staged, 'escape'))
 })
 afterAll(() => {
   process.env.CHRONOS_DATA_ROOT = prevRoot
@@ -95,5 +98,35 @@ describe('file operations never follow symlinks', () => {
     await writeFile('s', 'trap', body('mine'), 100)
     expect(readFileSync(path.join(root, 'trap'), 'utf8')).toBe('mine')
     expect(readFileSync(path.join(outside, 'secret'), 'utf8')).toBe('secret')
+  })
+})
+
+describe('staged area', () => {
+  it('writes and lists under staged/, not volumes/', async () => {
+    await writeFile('s', 'data/plugins/a.jar', body('x'), 100, 'staged')
+    expect(readFileSync(path.join(staged, 'data', 'plugins', 'a.jar'), 'utf8')).toBe('x')
+    expect(() => readFileSync(path.join(root, 'data', 'plugins', 'a.jar'))).toThrow()
+    expect((await listDir('s', '', 'staged')).map(e => e.name)).toContain('data')
+    await denied(listDir('s', '../volumes', 'staged'))
+  })
+
+  it('refuses links inside staged/', async () => {
+    await denied(listDir('s', 'escape', 'staged'))
+    await denied(writeFile('s', 'escape/x', body('x'), 100, 'staged'))
+    await denied(openFile('s', 'escape/x', 'w', 100, 'staged'))
+  })
+
+  it('reserves .staged in volumes/ for anything that creates or writes', async () => {
+    await denied(makeDir('s', '.staged'))
+    await denied(makeDir('s', '.staged/sub'))
+    await denied(writeFile('s', '.staged/x', body('x'), 100))
+    await denied(move('s', 'data/server.properties', '.staged/p'))
+    await denied(openFile('s', '.staged/x', 'w', 100))
+  })
+
+  it('still lists a real volumes/.staged', async () => {
+    mkdirSync(path.join(root, '.staged'))
+    expect((await listDir('s', '')).map(e => e.name)).toContain('.staged')
+    rmSync(path.join(root, '.staged'), { recursive: true })
   })
 })

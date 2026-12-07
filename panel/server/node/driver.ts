@@ -72,20 +72,23 @@ export interface NodeDriver {
     /** Removes it (missing = done); 'in_use' while containers are still attached. */
     remove(dockerName: string): Promise<'removed' | 'in_use'>
   }
-  /** File manager, rooted at the stack's volumes/ dir. Paths are relative; escapes throw PathDenied. */
+  /** File manager, rooted at the stack's volumes/ or staged/ dir (area, default volumes). Paths are relative; escapes throw PathDenied. */
   files: {
-    list(slug: string, rel: string): Promise<FileEntry[]>
-    read(slug: string, rel: string): Promise<{ size: number, stream: NodeJS.ReadableStream }>
-    write(slug: string, rel: string, body: ReadableStream<Uint8Array>, maxBytes: number): Promise<number>
-    mkdir(slug: string, rel: string): Promise<void>
-    move(slug: string, from: string, to: string): Promise<void>
-    remove(slug: string, rel: string): Promise<void>
+    list(slug: string, rel: string, area?: FileArea): Promise<FileEntry[]>
+    read(slug: string, rel: string, area?: FileArea): Promise<{ size: number, stream: NodeJS.ReadableStream }>
+    write(slug: string, rel: string, body: ReadableStream<Uint8Array>, maxBytes: number, area?: FileArea): Promise<number>
+    mkdir(slug: string, rel: string, area?: FileArea): Promise<void>
+    move(slug: string, from: string, to: string, area?: FileArea): Promise<void>
+    remove(slug: string, rel: string, area?: FileArea): Promise<void>
     /** Like list() for one path; a final symlink is reported, not followed. */
-    stat(slug: string, rel: string): Promise<FileEntry>
+    stat(slug: string, rel: string, area?: FileArea): Promise<FileEntry>
     /** Random-access handle for SFTP. Writes land on close (temp file + rename). */
-    open(slug: string, rel: string, mode: 'r' | 'w', maxBytes: number): Promise<FileHandle>
+    open(slug: string, rel: string, mode: 'r' | 'w', maxBytes: number, area?: FileArea): Promise<FileHandle>
   }
 }
+
+/** Which tree the file ops address: the live volumes/ or the staged/ copy waiting to be applied. */
+export type FileArea = 'volumes' | 'staged'
 
 export interface BackupResult {
   sizeBytes: number
