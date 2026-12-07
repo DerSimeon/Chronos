@@ -30,7 +30,9 @@
     "nuxt-auth-utils": "^0.6.2",
     "ssh2": "^1",
     "tailwindcss": "^4.3.5",
+    "tar-stream": "^3.3.0",
     "yaml": "^2.9.1",
+    "yauzl": "^3.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -40,6 +42,8 @@
     "@types/dockerode": "^4.0.2",
     "@types/node": "^26.6.11",
     "@types/ssh2": "^1.15.6",
+    "@types/tar-stream": "^3.1.5",
+    "@types/yauzl": "^3.4.0",
     "@vitejs/devtools-oxc": "^0.9.1",
     "@vitejs/devtools-rolldown": "^0.8.3",
     "@vitejs/devtools-vite": "^0.8.3",

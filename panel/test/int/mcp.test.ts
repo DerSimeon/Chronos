@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
+import { tar, zip } from '../archive-fixtures'
 
 /**
  * Agent sign-in (OAuth 2.1 + PKCE) and /mcp tools against a running panel, like smoke.test.ts:
@@ -223,6 +225,38 @@ describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () 
     expect(JSON.parse(plain.content[0]!.text).staged).toBeNull()
 
     expect((await session('DELETE', `/api/v1/stacks/${stackId}/staged`)).status).toBeLessThan(300)
+  })
+
+  it('extract_archive: zip and tar.gz into live and staged files; bad paths refused before the job', async () => {
+    const p = pkce()
+    const code = await consent(p.challenge, ['stack:read', 'server:files:read', 'server:files:write'])
+    const t = await token({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: p.verifier, resource: `${URL_}/mcp` })
+    const bearer = t.json.access_token as string
+    const upload = (path: string, body: Buffer, area = 'volumes') =>
+      fetch(`${URL_}/api/v1/stacks/${stackId}/files/content?path=${encodeURIComponent(path)}&area=${area}`, { method: 'PUT', headers: { cookie, 'content-type': 'application/octet-stream' }, body })
+    await session('POST', `/api/v1/stacks/${stackId}/files/mkdir`, { path: 'packs' })
+    expect((await upload('packs/w.zip', zip([{ name: 'world/level.dat', data: 'lvl' }, { name: '../evil.txt', data: 'x' }]))).status).toBe(200)
+
+    const r = await tool(bearer, 'extract_archive', { stack: stackId, path: 'packs/w.zip' })
+    expect(r.isError, r.content[0]!.text).toBeFalsy()
+    expect(r.content[0]!.text).toMatch(/^extract: success[\s\S]*skip \.\.\/evil\.txt[\s\S]*1 files \(3 B\), 1 skipped/)
+    expect((await tool(bearer, 'read_file', { stack: stackId, path: 'packs/world/level.dat' })).content[0]!.text).toBe('lvl')
+    expect((await tool(bearer, 'read_file', { stack: stackId, path: 'evil.txt' })).content[0]!.text).toMatch(/^404/)
+
+    // staged (staging was turned on by the files test): archive and result both stay staged
+    expect((await upload('cfg.tar.gz', gzipSync(tar([{ name: 'plugins/a.yml', data: 'a: 1' }])), 'staged')).status).toBe(200)
+    const s = await tool(bearer, 'extract_archive', { stack: stackId, path: 'cfg.tar.gz', area: 'staged' })
+    expect(s.isError, s.content[0]!.text).toBeFalsy()
+    expect((await tool(bearer, 'read_file', { stack: stackId, path: 'plugins/a.yml', area: 'staged' })).content[0]!.text).toBe('a: 1')
+    expect((await tool(bearer, 'read_file', { stack: stackId, path: 'plugins/a.yml' })).content[0]!.text).toMatch(/^404/)
+    await session('DELETE', `/api/v1/stacks/${stackId}/staged`)
+
+    // refused synchronously: missing archive 404, target outside the stack 403, not a folder 400
+    expect((await session('POST', `/api/v1/stacks/${stackId}/files/extract`, { path: 'nope.zip' })).status).toBe(404)
+    expect((await session('POST', `/api/v1/stacks/${stackId}/files/extract`, { path: 'packs/w.zip', dest: '../x' })).status).toBe(403)
+    expect((await session('POST', `/api/v1/stacks/${stackId}/files/extract`, { path: 'packs/w.zip', dest: 'packs/w.zip' })).json.data.code).toBe('not_a_directory')
+    const audit = (await session('GET', '/api/v1/audit?limit=50')).json as { action: string }[]
+    expect(audit.map(a => a.action)).toContain('files.extract')
   })
 
   it('refresh: rotates; presenting the old refresh token revokes the sign-in', async () => {

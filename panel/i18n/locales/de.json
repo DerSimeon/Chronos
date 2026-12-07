@@ -238,7 +238,8 @@
     "backup_files": "Dateien sichern",
     "backup_pg": "pg_dump",
     "restore": "Wiederherstellen",
-    "backup_offsite": "Off-site senden"
+    "backup_offsite": "Off-site senden",
+    "extract": "Entpacken"
   },
   "run": {
     "running": "läuft",
@@ -383,7 +384,9 @@
       "marked": "{name} wird beim nächsten Start gelöscht",
       "markDelete": "Zum Löschen vormerken",
       "clash": "Kein Chronos-Staging: von einem Container erstellt"
-    }
+    },
+    "extract": "Hier entpacken",
+    "extractTitle": "Archiv wird entpackt"
   },
   "sched": {
     "actionCommand": "Konsolenbefehl",

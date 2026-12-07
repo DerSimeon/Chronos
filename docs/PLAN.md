@@ -145,6 +145,7 @@ No escalation: creating or editing a role, an invite, a user (role, stack access
 | `/stacks/:id/files?path=&area=` | GET list / DELETE (recursive). `area` = `volumes` (default) or `staged` (needs staging on, else 409 `staging_disabled`); all file endpoints below take it too (query, or in the body for mkdir/move). In `volumes`, `.staged/` is denied (403 `path_denied`); audit detail gets `area: 'staged'` | server:files:read / server:files:write |
 | `/stacks/:id/files/content?path=&area=` | GET download (always `attachment`, `application/octet-stream`, `nosniff`, CSP sandbox) / PUT raw body (streamed, temp file + rename, 2 GiB cap) | server:files:read / server:files:write |
 | `/stacks/:id/files/mkdir`, `/files/move` | POST `{path, area?}` / `{from, to, area?}` (move never overwrites) | server:files:write |
+| `/stacks/:id/files/extract` | POST `{path, dest?, area?}`: unpacks a zip / tar / tar.gz (detected by content) into `dest` (an existing folder, default the archive's) as a job, 202 + JobRun (`extract`). Replaces existing files; skips (and logs) entries leaving `dest`, links and `.staged`; caps 20 GiB written / 100k entries. 404 / 403 / 400 before the job | server:files:write |
 | `/stacks/:id/staged` | GET `{count, files: [{path, action: replace\|delete}], conflicts}` (409 `staging_disabled` when staging is off) / DELETE discards the whole staged area (204, audit `stack.staged.discard`, allowed with staging off) | server:files:read / server:files:write |
 | `/stacks/:id/staging` | PUT `{enabled}` (409 `staged_files` when turning off while files are staged) | stack:edit |
 | `/schedules` | GET (all visible schedules + stack name, soonest first) | schedule:read |
@@ -237,6 +238,7 @@ Goal: AI agents (Claude Code, Claude Desktop, other MCP clients) operate Chronos
 | `console_command` | server:console | returns the next lines of output |
 | `power` (start/stop/restart/kill), `deploy` (up/down/pull/redeploy) | server:power / stack:deploy | deploy starts a job and polls it; `destructiveHint` on stop/kill/down |
 | `read_file`, `list_files`, `write_file` | server:files:read / write | through `useNode().files`; text only, size cap; secret files show placeholders; `area: staged` reads/writes the staged files (staging on; an empty `<path>.del` marks a deletion) |
+| `extract_archive` | server:files:write | `POST files/extract`, waits like `deploy`; destructive (replaces files) |
 | `list_backups`, `create_backup`, `restore_backup` | backup:* | restore marked destructive |
 | `list_schedules`, `run_schedule` | schedule:read / run | |
 | `list_templates`, `create_stack` | template:read / stack:create (+ stack:secrets for templates with secrets) | templates only, no raw compose (that stays in the UI); `extraPorts` adds ports to the primary service; does not start the stack. Added 2026-12-05 |

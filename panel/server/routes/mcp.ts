@@ -242,6 +242,16 @@ function mcpServer(api: Api) {
     return text(`Wrote ${r.bytes} bytes to ${area === 'staged' ? 'staged ' : ''}${path}`)
   }))
 
+  server.registerTool('extract_archive', {
+    title: 'Extract archive',
+    description: 'Unpacks a zip, tar or tar.gz from the stack\'s files into a folder (default: the archive\'s own folder), replacing existing files. Entries outside that folder, links and the reserved .staged name are skipped and listed. With area staged, both the archive and the result are staged files. Waits up to 45 s, then returns the run id for job_status.',
+    inputSchema: { stack: stackArg, path: z.string().min(1).describe('The archive'), dest: z.string().optional().describe('Existing target folder; leave out for the archive\'s folder'), area: areaArg },
+    annotations: destructive
+  }, tool(async ({ stack, path, dest, area }: { stack: string, path: string, dest?: string, area: string }) => {
+    const s = await findStack(stack)
+    return waitJob(api, await api<Run>(`/api/v1/stacks/${s.id}/files/extract`, { method: 'POST', body: { path, dest, area } }))
+  }))
+
   server.registerTool('add_port', {
     title: 'Add port',
     description: 'Adds a port to the stack\'s main service (host port = container port, also in env CHRONOS_PORT_1..n). Port left out = a free one. Applies on the next deploy up/redeploy.',

@@ -99,6 +99,8 @@ export interface NodeDriver {
     stat(slug: string, rel: string, area?: FileArea): Promise<FileEntry>
     /** Random-access handle for SFTP. Writes land on close (temp file + rename). */
     open(slug: string, rel: string, mode: 'r' | 'w', maxBytes: number, area?: FileArea): Promise<FileHandle>
+    /** Unpacks a zip, tar or tar.gz into the folder `dest` of the same area; unsafe entries and links are skipped and logged. */
+    extract(slug: string, rel: string, dest: string, area: FileArea, log: (s: string) => void): Promise<ExtractResult>
   }
 }
 
@@ -119,6 +121,8 @@ export interface FileHandle {
 
 /** One entry in a stack's RAM secrets dir: a filled-in file, or a writable copy of a whole folder (flat). */
 export type RenderedSecret = { name: string, writable: boolean } & ({ content: string } | { files: { name: string, content: string }[] })
+
+export interface ExtractResult { files: number, dirs: number, bytes: number, skipped: number }
 
 export interface FileEntry {
   name: string

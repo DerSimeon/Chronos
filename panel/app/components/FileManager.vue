@@ -137,6 +137,14 @@ async function remove() {
   if (await call(() => $fetch(base, { method: 'DELETE', query: q(join(cwd.value, e.name)) }), t('files.deleted', { name: e.name }))) deleting.value = null
 }
 
+// Extract: a job (big worlds take a while); its output shows in a modal, the list refreshes when it ends.
+const isArchive = (e: Entry) => e.type === 'file' && /.(zip|tar|tar.gz|tgz)$/i.test(e.name)
+const extractRun = ref<string | null>(null)
+const extracted = () => Promise.all([refresh(), props.staging ? refreshStaged() : undefined])
+const extract = (e: Entry) => call(async () => {
+  extractRun.value = (await $fetch<{ id: string }>(`${base}/extract`, { method: 'POST', body: { path: join(cwd.value, e.name), area: area.value } })).id
+})
+
 const downloadUrl = (e: Entry) => `${base}/content?path=${encodeURIComponent(join(cwd.value, e.name))}&area=${area.value}`
 const icon = (e: Entry) => (e.type === 'dir' ? 'i-lucide-folder' : e.type === 'symlink' ? 'i-lucide-link' : 'i-lucide-file')
 function formatSize(n: number) {
@@ -324,6 +332,16 @@ const columns = computed<TableColumn<Entry>[]>(() => [
           />
           <template v-if="canWrite">
             <UButton
+              v-if="isArchive(row.original)"
+              icon="i-lucide-package-open"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              :aria-label="t('files.extract')"
+              :title="t('files.extract')"
+              @click="extract(row.original)"
+            />
+            <UButton
               v-if="staging && !staged && row.original.type === 'file'"
               icon="i-lucide-file-x"
               color="neutral"
@@ -432,6 +450,21 @@ const columns = computed<TableColumn<Entry>[]>(() => [
           form="file-prompt"
           :label="t('files.ok')"
           :disabled="!prompt?.value.trim()"
+        />
+      </template>
+    </UModal>
+
+    <UModal
+      :open="!!extractRun"
+      :title="t('files.extractTitle')"
+      :ui="{ content: 'max-w-3xl' }"
+      @update:open="(v) => { if (!v) extractRun = null }"
+    >
+      <template #body>
+        <RunOutput
+          v-if="extractRun"
+          :run-id="extractRun"
+          @finished="extracted"
         />
       </template>
     </UModal>

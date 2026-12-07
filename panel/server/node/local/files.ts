@@ -22,10 +22,10 @@ export function stagedRoot(slug: string) {
 /** Reserved top-level name in volumes/ (SFTP shows the staged area there), so nothing real can be created under it. */
 export const STAGED_DIR = '.staged'
 
-const rootOf = (slug: string, area: FileArea) => (area === 'staged' ? stagedRoot(slug) : filesRoot(slug))
+export const rootOf = (slug: string, area: FileArea) => (area === 'staged' ? stagedRoot(slug) : filesRoot(slug))
 
 /** Creating or writing a path under volumes/.staged would collide with the SFTP view of the staged area. */
-function assertWritable(area: FileArea, rel: string) {
+export function assertWritable(area: FileArea, rel: string) {
   if (area === 'volumes' && pathParts(rel)[0] === STAGED_DIR) throw new PathDenied(rel)
 }
 
@@ -134,7 +134,7 @@ export async function inParent<T>(slug: string, rel: string, fn: (dir: Dir, name
 }
 
 /** Opens a file in dir without following a symlink at its name. */
-async function openAt(dir: Dir, name: string, flags: number) {
+export async function openAt(dir: Dir, name: string, flags: number) {
   if (!PROC && (await lstat(dir.at(name)).catch(() => null))?.isSymbolicLink()) throw new PathDenied(name)
   try {
     return await open(dir.at(name), flags | O_NOFOLLOW)
@@ -160,7 +160,7 @@ export async function listDir(slug: string, rel: string, area: FileArea = 'volum
   }, false, area)
 }
 
-async function openRegular(dir: Dir, name: string) {
+export async function openRegular(dir: Dir, name: string) {
   const fh = await openAt(dir, name, O_RDONLY)
   const st = await fh.stat()
   if (!st.isFile()) {

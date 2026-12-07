@@ -2,6 +2,7 @@ import { stat } from 'node:fs/promises'
 import Docker from 'dockerode'
 import type { NodeDriver } from '../driver'
 import { containerUsage, listProjectContainers, publishedPorts, sendInput, streamStats } from './containers'
+import { extractArchive } from './archive'
 import { listDir, makeDir, move, openFile, readFile, remove, statPath, writeFile } from './files'
 import { hostStats } from './host'
 import { abs as backupAbs, backupFiles, pgDump, pgRestore, readBackup, removeBackup, restoreFiles } from './backups'
@@ -50,7 +51,7 @@ export function createLocalDriver(): NodeDriver {
     offsite: { init: offsiteInit, push: offsitePush, pull: offsitePull, forget: offsiteForget },
     secrets: { configured: secretsConfigured, hostDir: secretsHostDir, write: writeSecretFiles, clear: clearSecretFiles },
     staged: { check: stagedCheck, apply: stagedApply, clear: stagedClear },
-    files: { list: listDir, read: readFile, write: writeFile, mkdir: makeDir, move, remove, stat: statPath, open: openFile },
+    files: { list: listDir, read: readFile, write: writeFile, mkdir: makeDir, move, remove, stat: statPath, open: openFile, extract: extractArchive },
     networks: {
       async ensure(name) {
         // Internal: containers talk to each other on it, but it has no route out (stacks keep their own default network for that).

@@ -238,7 +238,8 @@
     "backup_files": "Backup files",
     "backup_pg": "pg_dump",
     "restore": "Restore",
-    "backup_offsite": "Send off-site"
+    "backup_offsite": "Send off-site",
+    "extract": "Extract"
   },
   "run": {
     "running": "running",
@@ -383,7 +384,9 @@
       "marked": "{name} will be deleted on the next start",
       "markDelete": "Mark for deletion",
       "clash": "Not Chronos staging: made by a container"
-    }
+    },
+    "extract": "Extract here",
+    "extractTitle": "Extracting archive"
   },
   "sched": {
     "actionCommand": "Console command",
