@@ -1,5 +1,4 @@
 import type { H3Event } from 'h3'
-import { BindDenied, PathDenied } from '../node/driver'
 import type { StagedPlan } from './staged-rules'
 
 /** Staged-deploy helpers. Refuses staged operations on a stack with staging off. */
@@ -21,30 +20,6 @@ async function stagedPlan(stack: StagedStack) {
 
 export async function hasStaged(stack: StagedStack): Promise<boolean> {
   return !!(await stagedPlan(stack))
-}
-
-type BindStack = Parameters<typeof composeProject>[0] & { nodeId: string, compose: string }
-
-/**
- * Creates missing bind sources of the stack (ensureBindDirs, never through links); a link in one is 409 bind_link,
- * missing permission 409 bind_denied.
- * Every Chronos start runs this first. Without `config` it runs `docker compose config`; if that fails it checks
- * nothing, since compose refuses to start on the same error.
- */
-export async function prepareBinds(stack: BindStack, config?: unknown): Promise<void> {
-  const node = useNode(stack.nodeId)
-  if (config === undefined) {
-    const cfg = await node.composeConfig(composeProject(stack), stack.compose)
-    if (!cfg.ok) return
-    config = cfg.config
-  }
-  try {
-    await node.ensureBindDirs(stack.slug, bindSources(config))
-  } catch (e) {
-    if (e instanceof PathDenied) throw createError({ statusCode: 409, statusMessage: `Bind mount ${e.message} goes through a symbolic link`, data: { code: 'bind_link' } })
-    if (e instanceof BindDenied) throw createError({ statusCode: 409, statusMessage: `The panel may not open bind mount ${e.message}; check folder permissions`, data: { code: 'bind_denied' } })
-    throw e
-  }
 }
 
 /**

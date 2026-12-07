@@ -50,6 +50,7 @@ vi.stubGlobal('audit', async (_e: unknown, a: unknown) => {
 // runJob needs a DB row; the work never finishes in the lock test.
 vi.stubGlobal('usePrisma', () => ({ jobRun: { create: async () => ({ id: 'run' }), update: async () => ({}) } }))
 
+vi.stubGlobal('prepareBinds', (await import('../../server/utils/deploy')).prepareBinds)
 const { startWithStaged, hasStaged } = await import('../../server/utils/staged')
 const { runJob, withStackLock } = await import('../../server/utils/jobs')
 
