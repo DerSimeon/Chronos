@@ -1,0 +1,236 @@
+<script setup lang="ts">
+/** Postgres logins (own schema or own database) of a database stack, optionally handed to another stack as secret env. */
+const props = defineProps<{ stack: Stack }>()
+const { t } = useI18n()
+const { can } = useScopes()
+const toast = useToast()
+const { rows } = useFleet()
+
+interface Login { name: string, mode: 'schema' | 'database' | 'other', database: string, targets: { id: string, slug: string, name: string, envName: string }[] }
+type PgInfo = { available: false } | { available: true, running: false, database: string, superuser: string }
+  | { available: true, running: true, database: string, superuser: string, databases: { name: string, owner: string, sizeBytes: number }[], logins: Login[] }
+
+const { data, refresh } = useFetch<PgInfo>(`/api/v1/stacks/${props.stack.id}/pg`, { key: `pg-${props.stack.id}` })
+const info = computed(() => data.value?.available && data.value.running ? data.value : null)
+const canEdit = computed(() => can('stack:edit') && can('database:write'))
+const canHandOff = computed(() => can('stack:secrets') && can('network:write'))
+const targets = computed(() => rows.value.filter(r => r.stack.id !== props.stack.id).map(r => ({ label: r.stack.name, value: r.stack.id })))
+
+const form = reactive({ name: '', mode: 'schema' as 'schema' | 'database', targetStackId: undefined as string | undefined, envName: 'DATABASE_URL' })
+const modes = computed(() => [{ label: t('db.modeSchema'), value: 'schema' }, { label: t('db.modeDatabase'), value: 'database' }])
+const busy = ref(false)
+const shownPassword = ref<{ name: string, password: string } | null>(null)
+
+async function create() {
+  busy.value = true
+  try {
+    const r = await $fetch<{ name: string, password?: string, redeploy: string[] }>(`/api/v1/stacks/${props.stack.id}/pg/logins`, {
+      method: 'POST',
+      body: { name: form.name.trim(), mode: form.mode, ...(form.targetStackId ? { targetStackId: form.targetStackId, envName: form.envName.trim() } : {}) }
+    })
+    shownPassword.value = r.password ? { name: r.name, password: r.password } : null
+    toast.add({ title: t('db.created', { name: r.name }), description: r.redeploy.length ? t('db.redeployHint', { stacks: r.redeploy.join(', ') }) : undefined, color: 'success' })
+    Object.assign(form, { name: '', targetStackId: undefined, envName: 'DATABASE_URL' })
+    await refresh()
+  } catch (e) {
+    toast.add({ title: t('db.createFailed'), description: errorMessage(e), color: 'error' })
+  } finally {
+    busy.value = false
+  }
+}
+
+const deleting = ref<Login | null>(null)
+const confirmName = ref('')
+async function remove() {
+  const l = deleting.value
+  if (!l) return
+  try {
+    await $fetch(`/api/v1/stacks/${props.stack.id}/pg/logins/${l.name}`, { method: 'DELETE' })
+    toast.add({ title: t('db.deleted', { name: l.name }), color: 'success' })
+    deleting.value = null
+    await refresh()
+  } catch (e) {
+    toast.add({ title: t('db.deleteFailed'), description: errorMessage(e), color: 'error' })
+  }
+}
+watch(deleting, () => (confirmName.value = ''))
+
+const copy = (s: string) => navigator.clipboard.writeText(s)
+</script>
+
+<template>
+  <DeckPanel
+    v-if="data?.available"
+    :title="t('db.panelTitle')"
+  >
+    <p
+      v-if="!info"
+      class="text-sm text-muted"
+    >
+      {{ t('db.notRunning') }}
+    </p>
+    <template v-else>
+      <p class="label-caps mb-2">
+        {{ t('db.logins') }}
+      </p>
+      <p
+        v-if="!info.logins.length"
+        class="text-sm text-muted"
+      >
+        {{ t('db.noLogins') }}
+      </p>
+      <div
+        v-for="l in info.logins"
+        :key="l.name"
+        class="flex flex-wrap items-center gap-3 border-b border-default py-2 text-sm last:border-b-0"
+      >
+        <span class="w-40 font-mono text-highlighted">{{ l.name }}</span>
+        <span class="w-36 text-muted">{{ t(`db.mode_${l.mode}`) }}</span>
+        <span class="font-mono text-toned">{{ l.database }}</span>
+        <span
+          v-for="tg in l.targets"
+          :key="tg.id"
+          class="font-mono text-xs text-muted"
+        >→ {{ tg.slug }} ({{ tg.envName }})</span>
+        <UButton
+          v-if="canEdit"
+          icon="i-lucide-trash-2"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          class="ms-auto"
+          :aria-label="t('db.delete', { name: l.name })"
+          @click="deleting = l"
+        />
+      </div>
+
+      <UAlert
+        v-if="shownPassword"
+        class="mt-3"
+        color="warning"
+        variant="subtle"
+        :title="t('db.passwordOnce', { name: shownPassword.name })"
+        :close="true"
+        @update:open="shownPassword = null"
+      >
+        <template #description>
+          <div class="flex items-center gap-2">
+            <code class="font-mono break-all">{{ shownPassword.password }}</code>
+            <UButton
+              icon="i-lucide-copy"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :aria-label="t('db.copy')"
+              @click="copy(shownPassword.password)"
+            />
+          </div>
+        </template>
+      </UAlert>
+
+      <form
+        v-if="canEdit"
+        class="mt-4 flex flex-wrap items-end gap-2"
+        @submit.prevent="create"
+      >
+        <UFormField :label="t('db.name')">
+          <UInput
+            v-model="form.name"
+            class="w-44 font-mono"
+            placeholder="app1"
+          />
+        </UFormField>
+        <UFormField :label="t('db.mode')">
+          <USelect
+            v-model="form.mode"
+            :items="modes"
+            class="w-48"
+          />
+        </UFormField>
+        <UFormField
+          v-if="canHandOff"
+          :label="t('db.target')"
+        >
+          <USelect
+            v-model="form.targetStackId"
+            :items="targets"
+            :placeholder="t('db.noTarget')"
+            class="w-60"
+          />
+        </UFormField>
+        <UFormField
+          v-if="form.targetStackId"
+          :label="t('db.envName')"
+        >
+          <UInput
+            v-model="form.envName"
+            class="w-44 font-mono"
+          />
+        </UFormField>
+        <UButton
+          type="submit"
+          :loading="busy"
+          :disabled="!form.name.trim()"
+        >
+          {{ t('db.create') }}
+        </UButton>
+        <UButton
+          v-if="form.targetStackId"
+          color="neutral"
+          variant="ghost"
+          @click="form.targetStackId = undefined"
+        >
+          {{ t('db.clearTarget') }}
+        </UButton>
+      </form>
+      <p class="mt-2 text-xs text-muted">
+        {{ t('db.hint', { database: info.database }) }}
+      </p>
+
+      <p class="label-caps mt-5 mb-2">
+        {{ t('db.databases') }}
+      </p>
+      <div
+        v-for="d in info.databases"
+        :key="d.name"
+        class="flex gap-3 py-1 text-sm"
+      >
+        <span class="w-40 font-mono text-highlighted">{{ d.name }}</span>
+        <span class="w-40 font-mono text-muted">{{ d.owner }}</span>
+        <span class="font-mono text-toned">{{ shortBytes(d.sizeBytes) }}</span>
+      </div>
+    </template>
+
+    <UModal
+      :open="!!deleting"
+      :title="t('db.deleteTitle', { name: deleting?.name ?? '' })"
+      :description="t('db.deleteHint')"
+      @update:open="(v) => { if (!v) deleting = null }"
+    >
+      <template #body>
+        <UInput
+          v-model="confirmName"
+          class="w-full font-mono"
+          :placeholder="deleting?.name"
+          :aria-label="t('db.typeName')"
+        />
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            :label="t('common.cancel')"
+            color="neutral"
+            variant="ghost"
+            @click="deleting = null"
+          />
+          <UButton
+            :label="t('common.delete')"
+            color="error"
+            :disabled="confirmName !== deleting?.name"
+            @click="remove"
+          />
+        </div>
+      </template>
+    </UModal>
+  </DeckPanel>
+</template>
