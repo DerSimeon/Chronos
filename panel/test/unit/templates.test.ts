@@ -10,7 +10,7 @@ const dir = path.resolve(__dirname, '../../server/assets/templates')
 const builtins = readdirSync(dir).filter(f => f.endsWith('.yaml')).map(f => [f, parseTemplate(readFileSync(path.join(dir, f), 'utf8'))] as const)
 
 describe('built-in templates', () => {
-  it('exist', () => expect(builtins.map(([f]) => f).sort()).toEqual(['husk.yaml', 'openobserve.yaml', 'paper.yaml', 'postgres.yaml', 'silofs.yaml', 'valkey.yaml', 'velocity.yaml']))
+  it('exist', () => expect(builtins.map(([f]) => f).sort()).toEqual(['husk.yaml', 'jda-bot.yaml', 'openobserve.yaml', 'paper.yaml', 'postgres.yaml', 'silofs.yaml', 'valkey.yaml', 'velocity.yaml']))
 
   it.each(builtins)('%s is consistent', (_f, t) => {
     const declared = new Set(t.variables.map(v => v.key))

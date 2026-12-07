@@ -1,0 +1,44 @@
+slug: jda-bot
+name: Discord bot (Java)
+description: Runs a Discord bot jar (JDA or any other Java library) on Eclipse Temurin 25. Upload your fat jar into app/; the token reaches the bot as the env var DISCORD_TOKEN.
+kind: service
+version: 1
+icon: i-lucide-bot
+primaryService: bot
+console: false
+# Upload a new jar into staged/app/ while the bot runs; a restart swaps it in.
+staging: true
+variables:
+  - key: DISCORD_TOKEN
+    label: Bot token
+    description: From the Discord developer portal (Bot, Reset Token). Read it in the bot with System.getenv("DISCORD_TOKEN").
+    type: secret
+    required: true
+  - key: JAR
+    label: Jar file
+    description: File name inside app/, a jar with all dependencies (shadow / fat jar).
+    type: string
+    default: bot.jar
+    pattern: '^[\w.-]+\.jar$'
+  - key: MEMORY
+    label: Memory
+    description: Java heap, e.g. 256M or 1G
+    type: string
+    default: 512M
+    pattern: '^\d+[MG]$'
+compose: |
+  services:
+    bot:
+      image: eclipse-temurin:25-jre
+      restart: unless-stopped
+      # Runs as the panel user so files the bot writes stay editable in Chronos.
+      user: "1000:1000"
+      working_dir: /app
+      stop_grace_period: 20s
+      environment:
+        DISCORD_TOKEN: ${DISCORD_TOKEN}
+        JAR: ${JAR}
+        JAVA_TOOL_OPTIONS: -Xmx${MEMORY}
+      command: ["sh", "-c", "if [ ! -f \"$$JAR\" ]; then echo \"No $$JAR in app/ yet: upload the bot jar and restart.\"; exec sleep infinity; fi; exec java -jar \"$$JAR\""]
+      volumes:
+        - ./volumes/app:/app
