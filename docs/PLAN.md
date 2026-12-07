@@ -142,9 +142,11 @@ No escalation: creating or editing a role, an invite, a user (role, stack access
 | `/stacks/:id/services/:svc/logs` | GET, SSE (`?tail=&follow=`) | stack:read |
 | `/stacks/:id/services/:svc/console` | POST `{command}` (output via logs SSE) | server:console |
 | `/stacks/:id/services/:svc/stats` | GET, SSE (CPU %, memory, net, ~1/s) | stack:read |
-| `/stacks/:id/files?path=` | GET list / DELETE (recursive) | server:files:read / server:files:write |
-| `/stacks/:id/files/content?path=` | GET download (always `attachment`, `application/octet-stream`, `nosniff`, CSP sandbox) / PUT raw body (streamed, temp file + rename, 2 GiB cap) | server:files:read / server:files:write |
-| `/stacks/:id/files/mkdir`, `/files/move` | POST `{path}` / `{from, to}` (move never overwrites) | server:files:write |
+| `/stacks/:id/files?path=&area=` | GET list / DELETE (recursive). `area` = `volumes` (default) or `staged` (needs staging on, else 409 `staging_disabled`); all file endpoints below take it too (query, or in the body for mkdir/move). In `volumes`, `.staged/` is denied (403 `path_denied`); audit detail gets `area: 'staged'` | server:files:read / server:files:write |
+| `/stacks/:id/files/content?path=&area=` | GET download (always `attachment`, `application/octet-stream`, `nosniff`, CSP sandbox) / PUT raw body (streamed, temp file + rename, 2 GiB cap) | server:files:read / server:files:write |
+| `/stacks/:id/files/mkdir`, `/files/move` | POST `{path, area?}` / `{from, to, area?}` (move never overwrites) | server:files:write |
+| `/stacks/:id/staged` | GET `{count, files: [{path, action: replace\|delete}], conflicts}` (409 `staging_disabled` when staging is off) / DELETE discards the whole staged area (204, audit `stack.staged.discard`, allowed with staging off) | server:files:read / server:files:write |
+| `/stacks/:id/staging` | PUT `{enabled}` (409 `staged_files` when turning off while files are staged) | stack:edit |
 | `/schedules` | GET (all visible schedules + stack name, soonest first) | schedule:read |
 | `/stacks/:id/schedules[/:sid]` | GET / POST PATCH DELETE | schedule:read / schedule:write |
 | `/stacks/:id/schedules/:sid/run` | POST (202 JobRun, 409 if busy) | schedule:run |

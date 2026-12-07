@@ -1,6 +1,6 @@
 import * as z from 'zod'
 
-const query = z.object({ path: filePathSchema.min(1) })
+const query = z.object({ path: filePathSchema.min(1), area: z.enum(['volumes', 'staged']).default('volumes') })
 
 /**
  * Raw file download. Always an attachment with a non-renderable type: files come from game servers and users,
@@ -8,8 +8,9 @@ const query = z.object({ path: filePathSchema.min(1) })
  */
 export default defineEventHandler(async (event) => {
   const stack = await loadStack(event, 'server:files:read')
-  const { path } = await getValidatedQuery(event, query.parse)
-  const file = await fileOp(event, stack.id, 'read', [path], () => useNode(stack.nodeId).files.read(stack.slug, path))
+  const { path, area } = await getValidatedQuery(event, query.parse)
+  if (area === 'staged') assertStaging(stack)
+  const file = await fileOp(event, stack.id, 'read', [path], () => useNode(stack.nodeId).files.read(stack.slug, path, area))
   const name = path.split('/').pop()!
   setResponseHeaders(event, {
     'content-type': 'application/octet-stream',
