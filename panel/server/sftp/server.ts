@@ -1,6 +1,6 @@
 import ssh2 from 'ssh2'
 import type { Attributes, Connection, FileEntry as SftpName, SFTPWrapper } from 'ssh2'
-import { PathDenied, type FileEntry, type FileHandle } from '../node/driver'
+import { PathDenied, type FileArea, type FileEntry, type FileHandle } from '../node/driver'
 
 const { Server, utils } = ssh2
 const { OPEN_MODE, STATUS_CODE } = utils.sftp
@@ -81,7 +81,7 @@ function longname(e: FileEntry) {
 function serveSftp(sftp: SFTPWrapper, s: SftpSession, ip: string) {
   const files = useNode(s.stack.nodeId).files
   const slug = s.stack.slug
-  const handles = new Map<number, { kind: 'file', h: FileHandle, rel: string, write: boolean } | { kind: 'dir', entries: FileEntry[] | null }>()
+  const handles = new Map<number, { kind: 'file', h: FileHandle, rel: string, area: FileArea, write: boolean } | { kind: 'dir', entries: FileEntry[] | null }>()
   let nextHandle = 1
   const newHandle = (v: typeof handles extends Map<number, infer V> ? V : never) => {
     const id = nextHandle++
@@ -91,8 +91,16 @@ function serveSftp(sftp: SFTPWrapper, s: SftpSession, ip: string) {
     return b
   }
   const getHandle = (b: Buffer) => (b.length === 4 ? handles.get(b.readUInt32BE()) : undefined)
-  const log = (action: string, detail: Record<string, unknown>) =>
-    audit(null, { action, ip, actor: s.actor, resourceType: 'stack', resourceId: s.stack.id, detail: { ...detail, via: 'sftp' } })
+  const log = (action: string, detail: Record<string, unknown>, area: FileArea = 'volumes') =>
+    audit(null, { action, ip, actor: s.actor, resourceType: 'stack', resourceId: s.stack.id, detail: { ...detail, ...(area === 'staged' ? { area } : {}), via: 'sftp' } })
+  const target = (p: string) => sftpTarget(p, s.stack.staging)
+  /** Like target, but the virtual /.staged directory itself is not a file op target: refused. */
+  const real = (p: string) => {
+    const t = target(p)
+    if (t === 'staged-root') throw Object.assign(new Error(), { code: 'EPERM' })
+    return t
+  }
+  const STAGED_ROOT_ATTRS: Attributes = { mode: 0o40755, uid: 1000, gid: 1000, size: 0, atime: 0, mtime: 0 }
 
   /** Runs one request; errors become SFTP status codes, path escapes are audited like the web's. */
   const run = (id: number, op: string, paths: string[], fn: () => Promise<void>, needsWrite = false) => {
@@ -117,13 +125,26 @@ function serveSftp(sftp: SFTPWrapper, s: SftpSession, ip: string) {
   })
 
   const statReq = (id: number, p: string) => run(id, 'stat', [p], async () => {
-    sftp.attrs(id, attrs(await files.stat(slug, toRel(p))))
+    const t = target(p)
+    if (t === 'staged-root') return void sftp.attrs(id, STAGED_ROOT_ATTRS)
+    sftp.attrs(id, attrs(await files.stat(slug, t.rel, t.area)))
   })
   sftp.on('STAT', statReq)
   sftp.on('LSTAT', statReq)
 
   sftp.on('OPENDIR', (id, p) => run(id, 'list', [p], async () => {
-    const entries = await files.list(slug, toRel(p))
+    const t = target(p)
+    const area = t === 'staged-root' ? 'staged' : t.area
+    let entries = await files.list(slug, t === 'staged-root' ? '' : t.rel, area).catch((e: NodeJS.ErrnoException) => {
+      // Nothing staged yet: the staged directory does not exist, so list it as empty.
+      if (t === 'staged-root' && e.code === 'ENOENT') return [] as FileEntry[]
+      throw e
+    })
+    if (t !== 'staged-root' && t.area === 'volumes' && t.rel === '') {
+      // The reserved name is hidden from SFTP either way; the virtual entry shows only with staging on.
+      entries = entries.filter(e => e.name !== '.staged')
+      if (s.stack.staging) entries.push({ name: '.staged', type: 'dir', size: 0, modifiedAt: new Date().toISOString() })
+    }
     sftp.handle(id, newHandle({ kind: 'dir', entries }))
   }))
 
@@ -141,9 +162,9 @@ function serveSftp(sftp: SFTPWrapper, s: SftpSession, ip: string) {
     if (write && (flags & OPEN_MODE.READ)) return sftp.status(id, STATUS_CODE.OP_UNSUPPORTED, 'Open for read or for write, not both')
     // ponytail: writes always start a new file (no append or resume); add when a client needs it.
     run(id, write ? 'write' : 'read', [p], async () => {
-      const rel = toRel(p)
-      const h = await files.open(slug, rel, write ? 'w' : 'r', MAX_BYTES)
-      sftp.handle(id, newHandle({ kind: 'file', h, rel, write }))
+      const { area, rel } = real(p)
+      const h = await files.open(slug, rel, write ? 'w' : 'r', MAX_BYTES, area)
+      sftp.handle(id, newHandle({ kind: 'file', h, rel, area, write }))
     }, write)
   })
 
@@ -169,7 +190,9 @@ function serveSftp(sftp: SFTPWrapper, s: SftpSession, ip: string) {
   sftp.on('FSTAT', (id, hb) => {
     const h = getHandle(hb)
     if (h?.kind !== 'file') return sftp.status(id, STATUS_CODE.FAILURE, 'Bad handle')
-    statReq(id, `/${h.rel}`)
+    run(id, 'stat', [h.rel], async () => {
+      sftp.attrs(id, attrs(await files.stat(slug, h.rel, h.area)))
+    })
   })
 
   sftp.on('CLOSE', (id, hb) => {
@@ -179,31 +202,35 @@ function serveSftp(sftp: SFTPWrapper, s: SftpSession, ip: string) {
     if (h.kind === 'dir') return sftp.status(id, STATUS_CODE.OK)
     run(id, 'write', [h.rel], async () => {
       const bytes = await h.h.close()
-      if (h.write) await log('files.write', { path: h.rel, bytes })
+      if (h.write) await log('files.write', { path: h.rel, bytes }, h.area)
       sftp.status(id, STATUS_CODE.OK)
     })
   })
 
   sftp.on('MKDIR', (id, p) => run(id, 'mkdir', [p], async () => {
-    await files.mkdir(slug, toRel(p))
-    await log('files.mkdir', { path: toRel(p) })
+    const { area, rel } = real(p)
+    await files.mkdir(slug, rel, area)
+    await log('files.mkdir', { path: rel }, area)
     sftp.status(id, STATUS_CODE.OK)
   }, true))
 
   sftp.on('RENAME', (id, from, to) => run(id, 'move', [from, to], async () => {
-    await files.move(slug, toRel(from), toRel(to))
-    await log('files.move', { from: toRel(from), to: toRel(to) })
+    const a = real(from)
+    const b = real(to)
+    if (a.area !== b.area) return void sftp.status(id, STATUS_CODE.FAILURE, 'Cannot move between live and staged files')
+    await files.move(slug, a.rel, b.rel, a.area)
+    await log('files.move', { from: a.rel, to: b.rel }, a.area)
     sftp.status(id, STATUS_CODE.OK)
   }, true))
 
   const removeReq = (dir: boolean) => (id: number, p: string) => run(id, 'delete', [p], async () => {
-    const rel = toRel(p)
-    const st = await files.stat(slug, rel)
+    const { area, rel } = real(p)
+    const st = await files.stat(slug, rel, area)
     if (dir !== (st.type === 'dir')) throw Object.assign(new Error(), { code: dir ? 'ENOTDIR' : 'EISDIR' })
     // RMDIR removes empty dirs only; the driver's remove is recursive.
-    if (dir && (await files.list(slug, rel)).length) throw Object.assign(new Error(), { code: 'ENOTEMPTY' })
-    await files.remove(slug, rel)
-    await log('files.delete', { path: rel })
+    if (dir && (await files.list(slug, rel, area)).length) throw Object.assign(new Error(), { code: 'ENOTEMPTY' })
+    await files.remove(slug, rel, area)
+    await log('files.delete', { path: rel }, area)
     sftp.status(id, STATUS_CODE.OK)
   }, true)
   sftp.on('REMOVE', removeReq(false))

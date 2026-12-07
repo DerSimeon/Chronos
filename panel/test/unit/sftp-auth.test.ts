@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createLoginLimiter, memoryStore } from '../../server/utils/login-limit'
-import { parseSftpUsername, sftpAccess, toRel } from '../../server/utils/sftp-auth'
+import { parseSftpUsername, sftpAccess, sftpTarget, toRel } from '../../server/utils/sftp-auth'
 import { DEFAULT_ROLE_SCOPES as ROLE_SCOPES, type Scope } from '../../shared/utils/scopes'
 
 describe('parseSftpUsername', () => {
@@ -62,5 +62,25 @@ describe('createLoginLimiter', () => {
     expect(await l.retryAfter('u')).toBe(6)
     await l.reset('u')
     expect(await l.blocked('u')).toBe(false)
+  })
+})
+
+describe('sftpTarget', () => {
+  const v = (rel: string) => ({ area: 'volumes', rel })
+  it.each([
+    ['/.staged', true, 'staged-root'],
+    ['/.staged/', true, 'staged-root'],
+    ['/.staged/a/b', true, { area: 'staged', rel: 'a/b' }],
+    ['/x/../.staged/a', true, { area: 'staged', rel: 'a' }],
+    ['/.staged/../data', true, v('data')],
+    ['/.staged/..', true, v('')],
+    ['/.stagedx', true, v('.stagedx')],
+    ['/.stagedx/a', true, v('.stagedx/a')],
+    ['/data/.staged', true, v('data/.staged')],
+    ['/', true, v('')],
+    ['/.staged', false, v('.staged')],
+    ['/.staged/a/b', false, v('.staged/a/b')]
+  ] as const)('%s (staging %s)', (p, staging, want) => {
+    expect(sftpTarget(p, staging)).toEqual(want)
   })
 })

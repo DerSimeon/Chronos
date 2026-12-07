@@ -1,4 +1,5 @@
 import path from 'node:path'
+import type { FileArea } from '../node/driver'
 
 /**
  * SFTP login: `<username>.<stack-slug>` plus the panel password, or an API token (chr_...) as the
@@ -28,7 +29,8 @@ export function sftpAccess(c: SftpCandidate | null, stackId: string): 'read' | '
 }
 
 export interface SftpSession {
-  stack: { id: string, slug: string, nodeId: string }
+  // staging is read at login and held for the session; a toggle takes effect on the next login.
+  stack: { id: string, slug: string, nodeId: string, staging: boolean }
   access: 'read' | 'write'
   actor: { type: 'user' | 'token', id: string, name: string }
 }
@@ -40,7 +42,7 @@ let dummyHash: Promise<string> | undefined
 export async function sftpLogin(login: string, password: string): Promise<SftpSession | null> {
   const parsed = parseSftpUsername(login)
   const db = usePrisma()
-  const stack = parsed ? await db.stack.findUnique({ where: { slug: parsed.slug }, select: { id: true, slug: true, nodeId: true } }) : null
+  const stack = parsed ? await db.stack.findUnique({ where: { slug: parsed.slug }, select: { id: true, slug: true, nodeId: true, staging: true } }) : null
 
   if (password.startsWith(TOKEN_PREFIX)) {
     const t = await db.apiToken.findUnique({ where: { hash: hashToken(password) }, include: { user: { include: { roleRef: true } }, serviceAccount: true } })
@@ -66,4 +68,13 @@ export async function sftpLogin(login: string, password: string): Promise<SftpSe
 /** Maps SFTP paths (absolute, "/" = the stack's volumes/) to the driver's relative paths. `..` stops at "/". */
 export function toRel(p: string) {
   return path.posix.resolve('/', p.replace(/\\/g, '/')).slice(1)
+}
+
+/** The virtual `/.staged` directory is the staged area; with staging off the name is plain volumes/ (and reserved there). */
+export function sftpTarget(p: string, staging: boolean): { area: FileArea, rel: string } | 'staged-root' {
+  const rel = toRel(p)
+  if (staging && (rel === '.staged' || rel.startsWith('.staged/'))) {
+    return rel === '.staged' ? 'staged-root' : { area: 'staged', rel: rel.slice('.staged/'.length) }
+  }
+  return { area: 'volumes', rel }
 }
