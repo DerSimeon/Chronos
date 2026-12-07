@@ -191,6 +191,8 @@ model Stack {
   internalPorts String[] @default([])
   /// Names of the shared networks (`Network.name`) every service of the stack joins.
   networks  String[]   @default([])
+  /// Custom plain env per service ({ service: { NAME: value } }), merged into chronos.override.yml.
+  env       Json       @default("{}")
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   vars      StackVar[]

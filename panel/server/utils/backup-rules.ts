@@ -135,9 +135,9 @@ function extraPortsOverride(extras: ExtraPort[]) {
 
 /**
  * chronos.override.yml: limits + options on the target services, extra ports on the primary, internal ports and shared
- * networks from `layout`. Empty services map when nothing is set.
+ * networks from `layout`, custom `env` per service. Empty services map when nothing is set.
  */
-export function resourceOverride(targets: string[], l: Limits, o: ResourceOptions = {}, primaryService: string | null = null, extras: ExtraPort[] = [], layout: Layout = { ports: {}, networks: {}, external: [] }): string {
+export function resourceOverride(targets: string[], l: Limits, o: ResourceOptions = {}, primaryService: string | null = null, extras: ExtraPort[] = [], layout: Layout = { ports: {}, networks: {}, external: [] }, env: Record<string, Record<string, string>> = {}): string {
   const services: Record<string, Record<string, unknown>> = Object.fromEntries(targets.map(s => [s, serviceOverride(l, o, s === primaryService)] as const).filter(([, v]) => Object.keys(v).length))
   const extra = primaryService && extras.length ? extraPortsOverride(extras) : null
   if (primaryService && extra) {
@@ -149,12 +149,16 @@ export function resourceOverride(targets: string[], l: Limits, o: ResourceOption
     services[name] = { ...services[name], ports: [...kept, ...(name === primaryService && extra ? extra.ports : [])] }
   }
   for (const [name, nets] of Object.entries(layout.networks)) services[name] = { ...services[name], networks: nets }
+  // Custom env (already filtered to existing services and $-escaped, see escapeEnv) goes last: it wins over JVM_OPTS.
+  for (const [name, vars] of Object.entries(env)) {
+    services[name] = { ...services[name], environment: { ...(services[name]?.environment as object | undefined), ...vars } }
+  }
   const networks = Object.fromEntries(layout.external.map(n => [n, { external: true }]))
   const doc = new Document(layout.external.length ? { services, networks } : { services }, { aliasDuplicateObjects: false })
   for (const name of Object.keys(layout.ports)) {
     const seq = doc.getIn(['services', name, 'ports'], true) as YAMLSeq
     seq.tag = seq.items.length ? '!override' : '!reset'
   }
-  return `# Written by Chronos from the stack's Resources, Ports and Networks settings. Do not edit.
+  return `# Written by Chronos from the stack's Resources, Ports, Networks and Environment settings. Do not edit.
 ${doc.toString()}`
 }
