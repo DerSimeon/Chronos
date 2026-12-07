@@ -41,6 +41,26 @@ async function saveFiles() {
   }
 }
 
+const env = ref<{ name: string, ref: string }[]>([])
+watch(() => data.value?.env, (e, old) => {
+  if (JSON.stringify(env.value) === JSON.stringify(old ?? [])) env.value = (e ?? []).map(x => ({ ...x }))
+}, { immediate: true })
+const envDirty = computed(() => JSON.stringify(env.value) !== JSON.stringify(data.value?.env ?? []))
+/** Secrets this stack may use: its own secret vars and those shared with it. */
+const refItems = computed(() => [
+  ...(data.value?.own ?? []).map(s => `${data.value!.slug}/${s.key}`),
+  ...(data.value?.shared ?? []).map(s => `${s.slug}/${s.key}`)
+])
+async function saveEnv() {
+  try {
+    await $fetch(`/api/v1/stacks/${props.stack.id}/secrets/env`, { method: 'PUT', body: { env: env.value.filter(e => e.name.trim()).map(e => ({ name: e.name.trim(), ref: e.ref })) } })
+    await refresh()
+    toast.add({ title: t('stack.settingsSaved'), description: t('secrets.envApplyHint'), color: 'success' })
+  } catch (e) {
+    toast.add({ title: t('stack.saveFailed'), description: errorMessage(e), color: 'error' })
+  }
+}
+
 async function copy(text: string) {
   await navigator.clipboard.writeText(text)
   toast.add({ title: t('secrets.copied'), color: 'success' })
@@ -162,6 +182,58 @@ async function copy(text: string) {
       </p>
       <p class="mt-1 text-xs text-muted">
         {{ t('secrets.writableHint') }}
+      </p>
+
+      <p class="label-caps mt-5 mb-2">
+        {{ t('secrets.envTitle') }}
+      </p>
+      <div
+        v-for="(e, i) in env"
+        :key="i"
+        class="flex flex-wrap items-center gap-2 py-1"
+      >
+        <UInput
+          v-model="e.name"
+          placeholder="PAPER_VELOCITY_SECRET"
+          class="min-w-56 flex-1 font-mono"
+          :disabled="!canEdit"
+        />
+        <USelectMenu
+          v-model="e.ref"
+          :items="refItems"
+          :placeholder="t('secrets.envRef')"
+          :disabled="!canEdit"
+          class="min-w-64 flex-1 font-mono"
+        />
+        <UButton
+          v-if="canEdit"
+          icon="i-lucide-x"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          :aria-label="t('secrets.removeEnv')"
+          @click="env.splice(i, 1)"
+        />
+      </div>
+      <div
+        v-if="canEdit"
+        class="mt-2 flex flex-wrap items-center gap-2"
+      >
+        <UButton
+          :label="t('secrets.addEnv')"
+          color="neutral"
+          variant="outline"
+          :disabled="!refItems.length"
+          @click="env.push({ name: '', ref: refItems[0] ?? '' })"
+        />
+        <UButton
+          :label="t('common.save')"
+          :disabled="!envDirty || env.some(e => !e.name.trim() || !e.ref)"
+          @click="saveEnv"
+        />
+      </div>
+      <p class="mt-3 text-xs text-muted">
+        {{ t('secrets.envHint') }}
       </p>
     </template>
   </DeckPanel>

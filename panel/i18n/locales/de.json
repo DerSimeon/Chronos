@@ -560,12 +560,18 @@
     "removeFile": "Datei entfernen",
     "addFile": "Datei hinzufügen",
     "how": "Schreibe {example} in eine gelistete Datei. Beim Start setzt Chronos den Wert im RAM ein und mountet diese Kopie über die Datei. Der Wert landet nie auf der Platte, in SFTP oder in Backups, und ein Stack kann nur eigene und mit ihm geteilte Secrets nutzen.",
-    "writableHint": "Beschreibbare Kopie: für Apps, die ihre Konfiguration neu schreiben (Paper und server.properties). Ihre Änderungen bleiben im RAM und gehen beim nächsten Start verloren.",
+    "writableHint": "Beschreibbare Kopie: für Apps, die ihre Konfiguration neu schreiben. Hat der Ordner keine Unterordner, wird er ganz in den RAM kopiert, damit auch Apps funktionieren, die per Umbenennen speichern (Paper). Änderungen im Server bleiben im RAM und gehen beim nächsten Start verloren; bearbeite stattdessen die Datei auf der Platte.",
     "applyHint": "Neue Werte gelten beim nächsten Start oder Neustart; geänderte Dateiliste oder Schreibbar-Schalter erst nach Starten (Up).",
     "notConfigured": "Secret-Dateien sind in diesem Panel aus: CHRONOS_SECRETS_DIR und CHRONOS_SECRETS_HOST_DIR sind nicht gesetzt. Der Start dieses Stacks schlägt fehl.",
     "insert": "Secret einfügen",
     "noneAvailable": "Keine Secrets verfügbar. Teile eines unter Konfiguration, Secret-Freigabe.",
-    "notListed": "Diese Datei ist noch keine Secret-Datei: füge sie unter Konfiguration, Secret-Freigabe hinzu."
+    "notListed": "Diese Datei ist noch keine Secret-Datei: füge sie unter Konfiguration, Secret-Freigabe hinzu.",
+    "envTitle": "Secret-Umgebungsvariablen",
+    "envHint": "Umgebungsvariablen des Hauptdienstes, beim Starten (Up) aus einem Secret befüllt. Der Wert landet nie auf der Platte. Paper liest sein Velocity-Secret aus PAPER_VELOCITY_SECRET.",
+    "envRef": "Secret",
+    "addEnv": "Variable hinzufügen",
+    "envApplyHint": "Gilt beim nächsten Starten (Up).",
+    "removeEnv": "Variable entfernen"
   },
   "resources": {
     "title": "Ressourcen",

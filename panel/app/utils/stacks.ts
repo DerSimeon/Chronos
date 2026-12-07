@@ -26,6 +26,7 @@ export interface StackSecrets {
   own: { key: string, sharedWith: { id: string, slug: string, name: string }[] }[]
   shared: { slug: string, name: string, key: string }[]
   files: { path: string, writable: boolean }[]
+  env: { name: string, ref: string }[]
 }
 
 export const secretRef = (slug: string, key: string) => `\${secret:${slug}/${key}}`

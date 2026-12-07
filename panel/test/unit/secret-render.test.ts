@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { containerTargets, fillSecrets, secretFileName, secretOverride, secretRefs } from '../../server/utils/secret-render'
+import { containerTargets, fillSecrets, FOLDER_COPY_MAX_BYTES, FOLDER_COPY_MAX_FILES, folderCopyable, isBindRoot, parseSecretRef, secretEnvNameIssue, secretFileName, secretOverride, secretRefs } from '../../server/utils/secret-render'
 
 describe('secretRefs', () => {
   it.each([
@@ -59,4 +59,60 @@ describe('secretOverride', () => {
     expect(secretFileName('data/a')).not.toBe(secretFileName('data/b'))
     expect(secretFileName('../../etc/passwd')).toMatch(/^[0-9a-f]{24}$/)
   })
+})
+
+describe('secret env', () => {
+  it.each([
+    ['haven-proxy/FORWARDING_SECRET', { slug: 'haven-proxy', key: 'FORWARDING_SECRET' }],
+    ['a/b', { slug: 'a', key: 'b' }],
+    ['Haven/KEY', null],
+    ['haven/1KEY', null],
+    ['haven/KEY/x', null],
+    ['../etc/KEY', null],
+    ['haven', null]
+  ])('ref %s', (ref, out) => expect(parseSecretRef(ref)).toEqual(out))
+
+  it.each([
+    ['PAPER_VELOCITY_SECRET', null],
+    ['_x', null],
+    ['1X', 'Letters, digits and _ only, not starting with a digit'],
+    ['A-B', 'Letters, digits and _ only, not starting with a digit'],
+    ['A=B', 'Letters, digits and _ only, not starting with a digit'],
+    ['PATH', 'Reserved name'],
+    ['home', 'Reserved name'],
+    ['COMPOSE_PROJECT_NAME', 'Reserved name'],
+    ['DOCKER_HOST', 'Reserved name'],
+    ['MEMORY', 'Already a variable of this stack']
+  ])('name %s', (name, issue) => expect(secretEnvNameIssue(name, ['MEMORY', 'EULA'])).toBe(issue))
+
+  it('override lists names only, sorted, on the primary service', () => {
+    const y = parse(secretOverride([], { service: 'server', names: ['B', 'A'] }))
+    expect(y).toEqual({ services: { server: { environment: ['A', 'B'] } } })
+  })
+  it('override merges mounts and env on one service', () => {
+    const y = parse(secretOverride([{ service: 'server', target: '/data/config', source: '/run/s/mc/1', writable: true }], { service: 'server', names: ['X'] }))
+    expect(y).toEqual({ services: { server: { volumes: [{ type: 'bind', source: '/run/s/mc/1', target: '/data/config', read_only: false }], environment: ['X'] } } })
+  })
+  it('no env, no environment key', () => expect(parse(secretOverride([], null))).toEqual({ services: {} }))
+})
+
+describe('writable folder copy', () => {
+  const f = (size = 10) => ({ type: 'file', size })
+  it.each([
+    ['plain files', [f(), f()], false, true],
+    ['empty folder', [], false, true],
+    ['subfolder hides content', [f(), { type: 'dir', size: 0 }], false, false],
+    ['symlink', [{ type: 'symlink', size: 0 }], false, false],
+    ['mount root', [f()], true, false],
+    ['too many files', Array.from({ length: FOLDER_COPY_MAX_FILES + 1 }, () => f()), false, false],
+    ['too big', [f(FOLDER_COPY_MAX_BYTES), f(1)], false, false]
+  ])('%s', (_n, entries, root, ok) => expect(folderCopyable(entries, root)).toBe(ok))
+
+  const root = '/srv/chronos/data/stacks/mc/volumes'
+  const cfg = { services: { server: { volumes: [{ type: 'bind', source: `${root}/data`, target: '/data' }, { type: 'volume', source: 'x', target: '/x' }] } } }
+  it.each([
+    ['data', true],
+    ['data/config', false],
+    ['dat', false]
+  ])('bind root %s', (rel, out) => expect(isBindRoot(cfg, root, rel)).toBe(out))
 })

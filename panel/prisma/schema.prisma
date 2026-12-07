@@ -199,6 +199,7 @@ model Stack {
   secretShares   SecretShare[] @relation("secretOwner")
   sharedSecrets  SecretShare[] @relation("secretTarget")
   secretFiles    SecretFile[]
+  secretEnv      SecretEnv[]
 }
 
 /** A stack's secret variable that another stack may use as ${secret:<owner slug>/<key>} in its secret files. */
@@ -223,6 +224,17 @@ model SecretFile {
   writable Boolean @default(false)
 
   @@id([stackId, path])
+}
+
+/// Env var of the stack's primary service filled from a secret (`ref` = `<stack slug>/<VAR>`, own or shared) on Up.
+/// The override lists only the name; the value reaches compose as child env, never the disk.
+model SecretEnv {
+  stackId String @db.Uuid
+  stack   Stack  @relation(fields: [stackId], references: [id], onDelete: Cascade)
+  name    String
+  ref     String
+
+  @@id([stackId, name])
 }
 
 /// Cron-driven action on a stack. Loaded into the in-process scheduler on boot.

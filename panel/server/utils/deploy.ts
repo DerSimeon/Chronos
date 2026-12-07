@@ -20,7 +20,8 @@ export async function deployWork(stack: DeployStack, action: string): Promise<Jo
     if (cfg.ok) await node.ensureBindDirs(stack.slug, bindSources(cfg.config))
     // external in the override: compose refuses to start if one was removed outside the panel
     for (const n of stack.networks) await node.networks.ensure(dockerNetwork(n))
-    await renderSecretFiles(stack)
+    // Secret env reaches compose only as child env (the override names the vars without values).
+    Object.assign(project.vars, await renderSecretFiles(stack))
   }
   return async (log) => {
     for (const args of steps) {

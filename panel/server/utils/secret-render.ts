@@ -52,13 +52,59 @@ export function containerTargets(config: unknown, volumesRoot: string, rel: stri
   return out
 }
 
+/** Whether some service bind-mounts exactly `rel` (its folder root): such a folder is never replaced by a RAM copy. */
+export function isBindRoot(config: unknown, volumesRoot: string, rel: string): boolean {
+  const dir = norm(`${norm(volumesRoot)}/${rel}`)
+  const services = (config as { services?: Record<string, { volumes?: unknown[] }> } | null)?.services ?? {}
+  return Object.values(services).some(svc => (svc?.volumes ?? []).some((v) => {
+    const b = v as { type?: string, source?: unknown }
+    return b.type === 'bind' && typeof b.source === 'string' && norm(b.source) === dir
+  }))
+}
+
+/*
+ * Writable secret files: apps like Paper save their config as temp file + rename, and a rename onto a single-file
+ * bind mount fails (EBUSY). So a writable file is mounted with a RAM copy of its whole folder when that is safe:
+ * only plain files (a copy would hide subfolders), within the caps, and not a mount root (e.g. /data itself).
+ */
+export const FOLDER_COPY_MAX_FILES = 50
+export const FOLDER_COPY_MAX_BYTES = 4 * 1024 * 1024
+
+export function folderCopyable(entries: readonly { type: string, size: number }[], bindRoot: boolean): boolean {
+  return !bindRoot
+    && entries.length <= FOLDER_COPY_MAX_FILES
+    && entries.every(e => e.type === 'file')
+    && entries.reduce((n, e) => n + e.size, 0) <= FOLDER_COPY_MAX_BYTES
+}
+
 export interface SecretMount { service: string, target: string, source: string, writable: boolean }
 
-/** chronos.secrets.yml: one bind per rendered file and service. */
-export function secretOverride(mounts: SecretMount[]): string {
-  const services: Record<string, { volumes: unknown[] }> = {}
+/** Secret env (`SecretEnv`): env var name -> `<stack slug>/<VAR>`. */
+export function parseSecretRef(ref: string): SecretRef | null {
+  const m = /^([a-z0-9-]{1,40})\/([A-Za-z_][A-Za-z0-9_]{0,127})$/.exec(ref)
+  return m ? { slug: m[1]!, key: m[2]! } : null
+}
+
+/**
+ * Why `name` can't be a secret env var, or null. The value is compose's own child env, so it must not shadow a
+ * stack variable (compose interpolates those from the same env) or anything compose and docker read themselves.
+ */
+export function secretEnvNameIssue(name: string, stackVarKeys: readonly string[]): string | null {
+  if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)) return 'Letters, digits and _ only, not starting with a digit'
+  if (/^(COMPOSE_|DOCKER_|BUILDKIT_)/i.test(name) || ['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'SYSTEMROOT'].includes(name.toUpperCase())) return 'Reserved name'
+  if (stackVarKeys.includes(name)) return 'Already a variable of this stack'
+  return null
+}
+
+/**
+ * chronos.secrets.yml: one bind per rendered file and service, plus secret env names without values (compose
+ * takes a bare `environment` entry from its own env, which the panel fills on Up).
+ */
+export function secretOverride(mounts: SecretMount[], env: { service: string, names: string[] } | null = null): string {
+  const services: Record<string, { volumes?: unknown[], environment?: string[] }> = {}
   for (const m of mounts) {
-    (services[m.service] ??= { volumes: [] }).volumes.push({ type: 'bind', source: m.source, target: m.target, read_only: !m.writable })
+    ((services[m.service] ??= {}).volumes ??= []).push({ type: 'bind', source: m.source, target: m.target, read_only: !m.writable })
   }
-  return `# Written by Chronos: secret files rendered in RAM. Do not edit.\n${stringify({ services })}`
+  if (env?.names.length) (services[env.service] ??= {}).environment = [...env.names].sort()
+  return `# Written by Chronos: secret files rendered in RAM, secret env names. Do not edit.\n${stringify({ services })}`
 }

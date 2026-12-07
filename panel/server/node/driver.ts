@@ -61,8 +61,8 @@ export interface NodeDriver {
     configured(): boolean
     /** Host path of the stack's rendered files: the bind source in the override. */
     hostDir(slug: string): string
-    /** Writes the files (rewritten in place), drops stale ones, writes the override. */
-    write(slug: string, files: { name: string, content: string, writable: boolean }[], override: string): Promise<void>
+    /** Writes the files and folder copies (rewritten in place), drops stale ones, writes the override. */
+    write(slug: string, files: RenderedSecret[], override: string): Promise<void>
     clear(slug: string): Promise<void>
   }
   /** Shared networks (Docker name chr-net-<name>): internal bridges that stacks join through their override. */
@@ -98,6 +98,9 @@ export interface FileHandle {
   /** Returns bytes written. commit=false discards a write handle (aborted upload). */
   close(commit?: boolean): Promise<number>
 }
+
+/** One entry in a stack's RAM secrets dir: a filled-in file, or a writable copy of a whole folder (flat). */
+export type RenderedSecret = { name: string, writable: boolean } & ({ content: string } | { files: { name: string, content: string }[] })
 
 export interface FileEntry {
   name: string
