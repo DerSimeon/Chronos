@@ -242,6 +242,8 @@ Goal: AI agents (Claude Code, Claude Desktop, other MCP clients) operate Chronos
 | `read_file`, `list_files`, `write_file` | server:files:read / write | through `useNode().files`; text only, size cap; secret files show placeholders; `area: staged` reads/writes the staged files (staging on; an empty `<path>.del` deletes that file or whole folder first, so `world.del` plus `world/...` swaps in a fresh folder) |
 | `extract_archive` | server:files:write | `POST files/extract`, waits like `deploy`; destructive (replaces files) |
 | `fetch_url` | server:files:write | `POST files/fetch`, waits like `deploy`; destructive (replaces the file) |
+| `upload_file` | server:files:write | base64 (8 MiB decoded per call) to `PUT files/content`, or in pieces with an upload id to `PUT files/chunk`; a wrong offset names where to continue; destructive |
+| Skills (`skills/list`, `skills/get`, `skill://<name>/SKILL.md`) | any agent token | Agent Skills (SEP-2640) from `server/assets/skills/<name>/SKILL.md`: how to operate stacks and files. Also readable as resources by 2025-era clients |
 | `list_backups`, `create_backup`, `restore_backup` | backup:* | restore marked destructive |
 | `list_schedules`, `run_schedule` | schedule:read / run | |
 | `list_templates`, `create_stack` | template:read / stack:create (+ stack:secrets for templates with secrets) | templates only, no raw compose (that stays in the UI); `extraPorts` adds ports to the primary service; does not start the stack. Added 2026-12-05 |

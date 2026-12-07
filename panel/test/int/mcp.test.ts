@@ -264,6 +264,32 @@ describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () 
     expect(audit.map(a => a.action)).toContain('files.extract')
   })
 
+  it('upload_file: binary in one call and in pieces (wrong offset names where to continue); skills are listed and readable', async () => {
+    const p = pkce()
+    const code = await consent(p.challenge, ['stack:read', 'server:files:read', 'server:files:write'])
+    const t = await token({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: p.verifier, resource: `${URL_}/mcp` })
+    const bearer = t.json.access_token as string
+    const bin = Buffer.from([0, 1, 2, 255, 254, 0, 80, 75])
+    const download = async (path: string) => Buffer.from(await (await fetch(`${URL_}/api/v1/stacks/${stackId}/files/content?path=${encodeURIComponent(path)}`, { headers: { cookie } })).arrayBuffer())
+
+    expect((await tool(bearer, 'upload_file', { stack: stackId, path: 'bin/one.dat', base64: bin.toString('base64') })).content[0]!.text).toBe('Wrote 8 bytes to bin/one.dat')
+    expect((await download('bin/one.dat')).equals(bin)).toBe(true)
+
+    const piece = (offset: number, data: Buffer, last: boolean) => tool(bearer, 'upload_file', { stack: stackId, path: 'bin/two.dat', base64: data.toString('base64'), upload: 'mcp-test-up', offset, last })
+    expect((await piece(0, bin.subarray(0, 5), false)).content[0]!.text).toMatch(/5 bytes so far; send the next piece with offset 5/)
+    const wrong = await piece(3, bin.subarray(5), true)
+    expect(wrong.isError).toBe(true)
+    expect(wrong.content[0]!.text).toMatch(/^409[\s\S]*offset 5/)
+    expect((await piece(5, bin.subarray(5), true)).content[0]!.text).toBe('Wrote 8 bytes to bin/two.dat')
+    expect((await download('bin/two.dat')).equals(bin)).toBe(true)
+
+    const listed = (await mcp(bearer, 'skills/list')).json
+    const names = (listed.result?.skills ?? []).map((s: { frontmatter: { name: string } }) => s.frontmatter.name)
+    expect(names, JSON.stringify(listed)).toEqual(['chronos-files', 'chronos-stacks'])
+    const read = (await mcp(bearer, 'resources/read', { uri: 'skill://chronos-files/SKILL.md' })).json
+    expect(read.result.contents[0].text, JSON.stringify(read)).toMatch(/^---\nname: chronos-files\n[\s\S]*upload_file/)
+  })
+
   it('refresh: rotates; presenting the old refresh token revokes the sign-in', async () => {
     const r = await token({ grant_type: 'refresh_token', refresh_token: refresh, client_id: clientId })
     expect(r.status, JSON.stringify(r.json)).toBe(200)

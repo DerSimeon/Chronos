@@ -1,0 +1,43 @@
+---
+name: chronos-stacks
+description: How Chronos runs game servers and Docker Compose stacks, and how to operate them safely with its MCP tools (status, logs, console, power, deploy, ports, backups, schedules, jobs). Use before changing or restarting anything in Chronos.
+---
+
+# Operating Chronos stacks
+
+Chronos is a self-hosted panel. Each **stack** is one Docker Compose project (`chr-<slug>`) with its files in a
+`volumes/` folder. Stacks come from templates (game servers like Minecraft, or plain apps) or raw compose.
+
+## Look first
+
+1. `list_stacks` for names and state. Every tool takes a stack by name, slug or id.
+2. `stack_status` for containers, ports, recent CPU/memory and, with staging on, the files waiting for the next start
+   (and any conflicts that would block it).
+3. `service_logs` for the last lines of a service; `console_command` types one line into a console service (game
+   server commands such as `say`, `save-all`, `list`) and returns what follows.
+
+## Change carefully
+
+- `power` start / stop / restart / kill one service. A restart through Chronos also applies staged files.
+- `deploy` acts on the whole stack: `up` (create/start), `pull`, `redeploy` (pull + up), `down` (containers go, files stay).
+- Ports: `add_port` / `remove_port` change extra ports of the main service; they apply on the next `deploy up` or `redeploy`.
+- Before anything risky (plugin swaps, world changes, version upgrades): `create_backup` (files), then act.
+  `restore_backup` replaces volumes/ with a backup and loses current data: only on the user's request.
+
+## Jobs
+
+`deploy`, `create_backup`, `restore_backup`, `run_schedule`, `extract_archive` and `fetch_url` run as jobs. The tool
+waits up to 45 s; a longer job answers with a run id. Poll it with `job_status` instead of starting it again: a stack
+runs one job at a time, a second one is skipped while the first runs.
+
+## Players are on these servers
+
+Game servers usually have people online. Before a stop, restart or redeploy: check with `console_command` (`list`) or
+logs, warn with `say` if players are on, and prefer `save-all` first on Minecraft. Ask the user before stopping a server
+with players unless they told you to.
+
+## Errors
+
+- `403`: this sign-in lacks the scope or the stack. Tell the user; don't retry other ways around it.
+- `409` on a start with staging on: staged files conflict (see `stack_status`). Fix the staged files, then start again.
+- Read the job output tail before guessing: it has the compose or file error verbatim.

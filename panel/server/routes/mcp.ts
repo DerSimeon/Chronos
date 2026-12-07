@@ -1,5 +1,4 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
+import { createMcpHandler, isLegacyRequest, McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server'
 import * as z from 'zod'
 import type { Template } from '../utils/templates'
 
@@ -17,13 +16,20 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 401, statusMessage: 'Sign in with an MCP client or send an API token', data: { code: 'unauthorized' } })
   }
   const headers = { authorization: getHeader(event, 'authorization')!, [MCP_INTERNAL_HEADER]: MCP_INTERNAL_KEY, [MCP_IP_HEADER]: clientIp(event) }
-  const server = mcpServer(<T>(path: string, opts: ApiOpts = {}) => $fetch<T>(path, { ...opts, headers } as never) as Promise<T>)
-  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
-  await server.connect(transport)
-  return transport.handleRequest(toWebRequest(event))
+  const server = mcpServer(<T>(path: string, opts: ApiOpts = {}) => $fetch<T>(path, { ...opts, headers: { ...opts.headers, ...headers } } as never) as Promise<T>)
+  ;(await mcpSkills()).attach(server)
+  // Per request: the tools carry this caller's token. JSON answers for both protocol eras (no SSE needed: no
+  // server-initiated messages), and room for upload_file's base64.
+  const req = toWebRequest(event)
+  if (await isLegacyRequest(req.clone(), undefined, { maxRequestBodySize: MCP_BODY_MAX })) {
+    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
+    await server.connect(transport)
+    return transport.handleRequest(req)
+  }
+  return createMcpHandler(() => server, { legacy: 'reject', responseMode: 'json', maxRequestBodySize: MCP_BODY_MAX }).fetch(req)
 })
 
-interface ApiOpts { method?: 'GET' | 'POST' | 'PUT' | 'DELETE', query?: Record<string, unknown>, body?: unknown, responseType?: 'text' | 'arrayBuffer' }
+interface ApiOpts { method?: 'GET' | 'POST' | 'PUT' | 'DELETE', query?: Record<string, unknown>, body?: unknown, headers?: Record<string, string>, responseType?: 'text' | 'arrayBuffer' }
 type Api = <T>(path: string, opts?: ApiOpts) => Promise<T>
 interface StackDto { id: string, slug: string, name: string, compose?: string, staging?: boolean }
 interface Run { id: string, action: string, status: string, exitCode: number | null, output: string, finishedAt: string | null }
@@ -37,6 +43,10 @@ const additive = { readOnlyHint: false, destructiveHint: false, openWorldHint: f
 /** Can stop a server, overwrite or roll back data: clients ask the user first. */
 const destructive = { readOnlyHint: false, destructiveHint: true, openWorldHint: false }
 const WRITE_MAX = 1024 * 1024
+// Base64 travels through the agent's context: keep pieces small. Big downloads go through fetch_url.
+const UPLOAD_PIECE = 8 * 1024 ** 2
+const MCP_BODY_MAX = 16 * 1024 ** 2
+const OCTET = { 'content-type': 'application/octet-stream' }
 // Under the 60 s request timeout MCP clients use by default; longer jobs hand back the run id.
 const JOB_WAIT_MS = 45_000
 const stackArg = z.string().describe('Stack name, slug or id')
@@ -240,6 +250,35 @@ function mcpServer(api: Api) {
     const s = await findStack(stack)
     const r = await api<{ bytes: number }>(`/api/v1/stacks/${s.id}/files/content`, { method: 'PUT', query: { path, area }, body: content })
     return text(`Wrote ${r.bytes} bytes to ${area === 'staged' ? 'staged ' : ''}${path}`)
+  }))
+
+  server.registerTool('upload_file', {
+    title: 'Upload a binary file',
+    description: `Writes any file (zip, jar, image) from base64 under the stack's volumes/ folder or staged (area staged), creating or replacing it. Up to ${UPLOAD_PIECE / 1024 ** 2} MiB decoded per call. Larger files: send pieces with the same upload id (8-64 letters, digits, - or _), offset = bytes already sent, last: true on the final piece; the file appears only after the last one. A wrong offset answers with the size to continue from. For files on the internet, fetch_url is far cheaper.`,
+    inputSchema: {
+      stack: stackArg,
+      path: z.string().min(1),
+      base64: z.string().max(Math.ceil(UPLOAD_PIECE / 3) * 4).describe('File content (or this piece), base64'),
+      area: areaArg,
+      upload: z.string().regex(/^[\w-]{8,64}$/).optional().describe('Upload id for a file sent in pieces; leave out for one call'),
+      offset: z.number().int().min(0).default(0),
+      last: z.boolean().default(true)
+    },
+    annotations: destructive
+  }, tool(async ({ stack, path, base64, area, upload, offset, last }: { stack: string, path: string, base64: string, area: string, upload?: string, offset: number, last: boolean }) => {
+    const s = await findStack(stack)
+    const body = Buffer.from(base64, 'base64')
+    const where = `${area === 'staged' ? 'staged ' : ''}${path}`
+    if (!upload) {
+      const r = await api<{ bytes: number }>(`/api/v1/stacks/${s.id}/files/content`, { method: 'PUT', query: { path, area }, body, headers: OCTET })
+      return text(`Wrote ${r.bytes} bytes to ${where}`)
+    }
+    const r = await api<{ bytes: number, done: boolean }>(`/api/v1/stacks/${s.id}/files/chunk`, { method: 'PUT', query: { path, area, upload, offset, last: last ? '1' : '0' }, body, headers: OCTET })
+      .catch((e: { statusCode?: number, data?: { data?: { size?: number } } }) => {
+        if (e.statusCode === 409 && typeof e.data?.data?.size === 'number') throw Object.assign(new Error(`Wrong offset: upload ${upload} has ${e.data.data.size} bytes; send the next piece with offset ${e.data.data.size}`), { statusCode: 409 })
+        throw e
+      })
+    return text(r.done ? `Wrote ${r.bytes} bytes to ${where}` : `Upload ${upload}: ${r.bytes} bytes so far; send the next piece with offset ${r.bytes}`)
   }))
 
   server.registerTool('extract_archive', {
