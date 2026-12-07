@@ -8,7 +8,7 @@ const MARKER = '.del'
 
 /** In-flight upload temp from the file driver (`.<name>.chronos-<pid>-<ms>`); never applied. */
 export function isUploadTemp(name: string): boolean {
-  return /^\..+\.chronos-\d+-\d+$/.test(name)
+  return /^\..+\.chronos-(\d+-\d+|upload-[\w-]+)$/.test(name)
 }
 
 /**

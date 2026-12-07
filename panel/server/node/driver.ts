@@ -99,6 +99,8 @@ export interface NodeDriver {
     stat(slug: string, rel: string, area?: FileArea): Promise<FileEntry>
     /** Random-access handle for SFTP. Writes land on close (temp file + rename). */
     open(slug: string, rel: string, mode: 'r' | 'w', maxBytes: number, area?: FileArea): Promise<FileHandle>
+    /** One piece of a chunked upload (temp file next to the target, renamed over it after the last piece); returns the size so far. */
+    writeChunk(slug: string, rel: string, id: string, offset: number, body: ReadableStream<Uint8Array>, last: boolean, maxBytes: number, area?: FileArea): Promise<number>
     /** Unpacks a zip, tar or tar.gz into the folder `dest` of the same area; unsafe entries and links are skipped and logged. */
     extract(slug: string, rel: string, dest: string, area: FileArea, log: (s: string) => void): Promise<ExtractResult>
   }

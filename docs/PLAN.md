@@ -146,6 +146,8 @@ No escalation: creating or editing a role, an invite, a user (role, stack access
 | `/stacks/:id/files/content?path=&area=` | GET download (always `attachment`, `application/octet-stream`, `nosniff`, CSP sandbox) / PUT raw body (streamed, temp file + rename, 2 GiB cap) | server:files:read / server:files:write |
 | `/stacks/:id/files/mkdir`, `/files/move` | POST `{path, area?}` / `{from, to, area?}` (move never overwrites) | server:files:write |
 | `/stacks/:id/files/extract` | POST `{path, dest?, area?}`: unpacks a zip / tar / tar.gz (detected by content) into `dest` (an existing folder, default the archive's) as a job, 202 + JobRun (`extract`). Replaces existing files; skips (and logs) entries leaving `dest`, links and `.staged`; caps 20 GiB written / 100k entries. 404 / 403 / 400 before the job | server:files:write |
+| `/stacks/:id/files/chunk?path=&area=&upload=&offset=&last=` | PUT one piece of a chunked upload (raw body), for files a proxy would refuse in one request (Cloudflare: 100 MB). Appends to a hidden `.<name>.chronos-upload-<id>` next to the target (skipped by staged apply); `last=1` renames it over the target. Wrong offset: 409 `upload_offset` with `size` (resume); offset 0 starts over. 2 GiB cap; audited once (`files.write`, `chunked`) | server:files:write |
+| `/stacks/:id/files/fetch` | POST `{url, path, area?}`: downloads an https URL to `path` as a job, 202 + JobRun (`fetch`). Only public addresses: every resolved IP checked and pinned per connection (no DNS rebinding), each of up to 5 redirects checked again; no credentials in the URL; 2 GiB cap. Query string left out of log and audit (`files.fetch`) | server:files:write |
 | `/stacks/:id/staged` | GET `{count, files: [{path, action: replace\|delete}], conflicts}` (409 `staging_disabled` when staging is off) / DELETE discards the whole staged area (204, audit `stack.staged.discard`, allowed with staging off) | server:files:read / server:files:write |
 | `/stacks/:id/staging` | PUT `{enabled}` (409 `staged_files` when turning off while files are staged) | stack:edit |
 | `/schedules` | GET (all visible schedules + stack name, soonest first) | schedule:read |
@@ -239,6 +241,7 @@ Goal: AI agents (Claude Code, Claude Desktop, other MCP clients) operate Chronos
 | `power` (start/stop/restart/kill), `deploy` (up/down/pull/redeploy) | server:power / stack:deploy | deploy starts a job and polls it; `destructiveHint` on stop/kill/down |
 | `read_file`, `list_files`, `write_file` | server:files:read / write | through `useNode().files`; text only, size cap; secret files show placeholders; `area: staged` reads/writes the staged files (staging on; an empty `<path>.del` marks a deletion) |
 | `extract_archive` | server:files:write | `POST files/extract`, waits like `deploy`; destructive (replaces files) |
+| `fetch_url` | server:files:write | `POST files/fetch`, waits like `deploy`; destructive (replaces the file) |
 | `list_backups`, `create_backup`, `restore_backup` | backup:* | restore marked destructive |
 | `list_schedules`, `run_schedule` | schedule:read / run | |
 | `list_templates`, `create_stack` | template:read / stack:create (+ stack:secrets for templates with secrets) | templates only, no raw compose (that stays in the UI); `extraPorts` adds ports to the primary service; does not start the stack. Added 2026-12-05 |

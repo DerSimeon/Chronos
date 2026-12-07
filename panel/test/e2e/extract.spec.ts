@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { zip } from '../archive-fixtures'
 import { STATE, adminApi, open, watchConsole } from './helpers'
@@ -22,6 +25,26 @@ test.afterAll(async ({ baseURL }) => {
   await api.delete(`/api/v1/stacks/${stackId}?purge=true`)
   await api.dispose()
   await page.context().close()
+})
+
+test('a file over 50 MB is uploaded in pieces and arrives whole', async ({ baseURL }) => {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), 'chronos-e2e-')), 'big.bin')
+  const data = Buffer.alloc(60 * 1024 * 1024, 7)
+  data.write('end', data.length - 3)
+  writeFileSync(file, data)
+  await open(page, `/stacks/${stackId}`)
+  await page.getByRole('tab', { name: 'Files', exact: true }).click()
+  const pieces: string[] = []
+  page.on('request', r => r.url().includes('/files/chunk') && pieces.push(r.url()))
+  await page.locator('input[type=file]').setInputFiles(file)
+  await expect(page.getByRole('button', { name: 'big.bin', exact: true })).toBeVisible({ timeout: 60_000 })
+  expect(pieces).toHaveLength(2)
+  const api = await adminApi(baseURL!)
+  const got = await (await api.get(`/api/v1/stacks/${stackId}/files/content?path=big.bin`)).body()
+  await api.dispose()
+  expect(got.length).toBe(data.length)
+  expect(got.subarray(-3).toString()).toBe('end')
+  rmSync(path.dirname(file), { recursive: true, force: true })
 })
 
 test('extract here unpacks next to the archive', async () => {

@@ -29,7 +29,7 @@ export function assertWritable(area: FileArea, rel: string) {
   if (area === 'volumes' && pathParts(rel)[0] === STAGED_DIR) throw new PathDenied(rel)
 }
 
-const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL } = constants
+const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_TRUNC } = constants
 // Not defined on Windows; the fallback below checks with lstat instead.
 const O_NOFOLLOW = constants.O_NOFOLLOW ?? 0
 const O_DIRECTORY = constants.O_DIRECTORY ?? 0
@@ -195,6 +195,38 @@ export async function writeFile(slug: string, rel: string, body: ReadableStream<
       throw e
     }
     return bytes
+  }, true, area)
+}
+
+/**
+ * One piece of a chunked upload (the web UI behind a proxy with a body limit): appended to `.<name>.chronos-upload-<id>`
+ * next to the target; the last piece renames it over the target. `offset` must equal what is already there (else
+ * EOFFSET with the current size, so the client can resume); offset 0 starts over.
+ */
+export async function writeChunk(slug: string, rel: string, id: string, offset: number, body: ReadableStream<Uint8Array>, last: boolean, maxBytes: number, area: FileArea = 'volumes') {
+  assertWritable(area, rel)
+  if (!/^[\w-]{8,64}$/.test(id)) throw Object.assign(new Error('Bad upload id'), { code: 'EINVAL' })
+  return inParent(slug, rel, async (dir, name) => {
+    const tmp = `.${name}.chronos-upload-${id}`
+    // ponytail: an abandoned upload leaves its hidden temp file; staged apply skips it. Sweep old ones if they pile up.
+    const fh = await openAt(dir, tmp, offset === 0 ? O_WRONLY | O_CREAT | O_TRUNC : O_WRONLY)
+    let bytes = 0
+    try {
+      const have = (await fh.stat()).size
+      if (have !== offset) throw Object.assign(new Error(`Upload has ${have} bytes, not ${offset}`), { code: 'EOFFSET', size: have })
+      for await (const c of Readable.fromWeb(body as never) as AsyncIterable<Buffer>) {
+        if (offset + bytes + c.length > maxBytes) throw Object.assign(new Error(`File larger than ${maxBytes} bytes`), { code: 'EFBIG' })
+        for (let off = 0; off < c.length;) off += (await fh.write(c, off, c.length - off, offset + bytes + off)).bytesWritten
+        bytes += c.length
+      }
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EFBIG') await rm(dir.at(tmp), { force: true })
+      throw e
+    } finally {
+      await fh.close()
+    }
+    if (last) await rename(dir.at(tmp), dir.at(name))
+    return offset + bytes
   }, true, area)
 }
 

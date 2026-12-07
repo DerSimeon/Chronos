@@ -251,6 +251,11 @@ describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () 
     expect((await tool(bearer, 'read_file', { stack: stackId, path: 'plugins/a.yml' })).content[0]!.text).toMatch(/^404/)
     await session('DELETE', `/api/v1/stacks/${stackId}/staged`)
 
+    // fetch_url: same checks as the REST endpoint (the download itself is covered by files.test.ts)
+    const f = await tool(bearer, 'fetch_url', { stack: stackId, url: 'https://127.0.0.1/x', path: 'x' })
+    expect(f.isError).toBe(true)
+    expect(f.content[0]!.text).toMatch(/^400[\s\S]*private or reserved/)
+
     // refused synchronously: missing archive 404, target outside the stack 403, not a folder 400
     expect((await session('POST', `/api/v1/stacks/${stackId}/files/extract`, { path: 'nope.zip' })).status).toBe(404)
     expect((await session('POST', `/api/v1/stacks/${stackId}/files/extract`, { path: 'packs/w.zip', dest: '../x' })).status).toBe(403)

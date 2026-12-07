@@ -252,6 +252,16 @@ function mcpServer(api: Api) {
     return waitJob(api, await api<Run>(`/api/v1/stacks/${s.id}/files/extract`, { method: 'POST', body: { path, dest, area } }))
   }))
 
+  server.registerTool('fetch_url', {
+    title: 'Download a URL into the stack',
+    description: 'Downloads an https URL (e.g. a plugin jar from a release page or a world zip) into the stack\'s files at path, creating or replacing that file (missing folders are created), up to 2 GiB. Only public hosts; redirects are followed. With area staged the file waits for the next start. Then use extract_archive for archives. Waits up to 45 s, then returns the run id for job_status.',
+    inputSchema: { stack: stackArg, url: z.string().url(), path: z.string().min(1).describe('Target file, e.g. data/plugins/x.jar'), area: areaArg },
+    annotations: destructive
+  }, tool(async ({ stack, url, path, area }: { stack: string, url: string, path: string, area: string }) => {
+    const s = await findStack(stack)
+    return waitJob(api, await api<Run>(`/api/v1/stacks/${s.id}/files/fetch`, { method: 'POST', body: { url, path, area } }))
+  }))
+
   server.registerTool('add_port', {
     title: 'Add port',
     description: 'Adds a port to the stack\'s main service (host port = container port, also in env CHRONOS_PORT_1..n). Port left out = a free one. Applies on the next deploy up/redeploy.',

@@ -109,13 +109,37 @@ async function save(close = false) {
   if (ok && close) editing.value = null
 }
 
-// Upload: raw body per file, streamed to disk by the server.
+// Upload: raw body per file, streamed to disk by the server. Large files go in pieces: a proxy in front of the panel
+// may cap one request (Cloudflare: 100 MB); a failed piece is retried, a 409 resumes from the size the server has.
+const CHUNK = 50 * 1024 ** 2
+const octet = { 'content-type': 'application/octet-stream' }
 const uploadInput = useTemplateRef('fileInput')
 const uploading = ref<string | null>(null)
+async function putFile(file: File) {
+  const path = join(cwd.value, file.name)
+  if (file.size <= CHUNK) return $fetch(`${base}/content`, { method: 'PUT', query: q(path), body: file, headers: octet })
+  const upload = crypto.randomUUID()
+  let offset = 0
+  let tries = 0
+  while (offset < file.size) {
+    const end = Math.min(offset + CHUNK, file.size)
+    uploading.value = `${file.name} (${Math.floor((offset / file.size) * 100)}%)`
+    try {
+      await $fetch(`${base}/chunk`, { method: 'PUT', query: { ...q(path), upload, offset, last: end === file.size ? '1' : '0' }, body: file.slice(offset, end), headers: octet })
+      offset = end
+      tries = 0
+    } catch (e) {
+      const err = e as { statusCode?: number, data?: { data?: { code?: string, size?: number } } }
+      const resumable = !err.statusCode || err.data?.data?.code === 'upload_offset'
+      if (!resumable || ++tries > 3) throw e
+      if (typeof err.data?.data?.size === 'number') offset = err.data.data.size
+    }
+  }
+}
 async function upload(files: FileList | null) {
   for (const file of files ?? []) {
     uploading.value = file.name
-    await call(() => $fetch(`${base}/content`, { method: 'PUT', query: q(join(cwd.value, file.name)), body: file, headers: { 'content-type': 'application/octet-stream' } }), t('files.uploaded', { name: file.name }))
+    await call(() => putFile(file), t('files.uploaded', { name: file.name }))
   }
   uploading.value = null
   if (uploadInput.value) uploadInput.value.value = ''

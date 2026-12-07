@@ -239,7 +239,8 @@
     "backup_pg": "pg_dump",
     "restore": "Restore",
     "backup_offsite": "Send off-site",
-    "extract": "Extract"
+    "extract": "Extract",
+    "fetch": "Download"
   },
   "run": {
     "running": "running",

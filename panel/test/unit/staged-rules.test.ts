@@ -12,7 +12,10 @@ describe('isUploadTemp', () => {
     ['a.jar', false],
     ['.a.jar', false],
     ['.a.jar.chronos-12', false],
-    ['a.jar.chronos-12-34', false]
+    ['a.jar.chronos-12-34', false],
+    ['.world.zip.chronos-upload-0f9c2a7e-1b2c', true],
+    ['.world.zip.chronos-upload-', false],
+    ['world.zip.chronos-upload-0f9c2a7e', false]
   ])('%j → %s', (name, temp) => {
     expect(isUploadTemp(name)).toBe(temp)
   })
