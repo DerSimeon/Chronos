@@ -239,7 +239,7 @@ Goal: AI agents (Claude Code, Claude Desktop, other MCP clients) operate Chronos
 | `service_logs` | stack:read | tail N lines, no follow |
 | `console_command` | server:console | returns the next lines of output |
 | `power` (start/stop/restart/kill), `deploy` (up/down/pull/redeploy) | server:power / stack:deploy | deploy starts a job and polls it; `destructiveHint` on stop/kill/down |
-| `read_file`, `list_files`, `write_file` | server:files:read / write | through `useNode().files`; text only, size cap; secret files show placeholders; `area: staged` reads/writes the staged files (staging on; an empty `<path>.del` marks a deletion) |
+| `read_file`, `list_files`, `write_file` | server:files:read / write | through `useNode().files`; text only, size cap; secret files show placeholders; `area: staged` reads/writes the staged files (staging on; an empty `<path>.del` deletes that file or whole folder first, so `world.del` plus `world/...` swaps in a fresh folder) |
 | `extract_archive` | server:files:write | `POST files/extract`, waits like `deploy`; destructive (replaces files) |
 | `fetch_url` | server:files:write | `POST files/fetch`, waits like `deploy`; destructive (replaces the file) |
 | `list_backups`, `create_backup`, `restore_backup` | backup:* | restore marked destructive |

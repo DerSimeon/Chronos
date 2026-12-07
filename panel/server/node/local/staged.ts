@@ -73,7 +73,7 @@ async function targetConflict(root: string, rel: string, del: boolean): Promise<
       if (!st) return del ? null : await writable(dir, at)
       if (st.isSymbolicLink()) return `${here}: is a link in the live files`
       if (i === parts.length - 1) {
-        if (st.isDirectory()) return `${here}: is a folder in the live files`
+        if (st.isDirectory()) return del ? await writable(dir, at) : `${here}: is a folder in the live files`
         if (!st.isFile()) return `${here}: is not a regular file in the live files`
         return await writable(dir, at)
       }
@@ -180,8 +180,12 @@ export async function stagedApply(slug: string, plan: StagedPlan, log: (s: strin
     assertTarget(rel)
     await inParent(slug, rel, async (dir, name) => {
       const st = await orMissing(lstat(dir.at(name)))
-      if (st && !st.isFile()) throw notRegular(rel)
-      if (st) await unlink(dir.at(name))
+      if (st?.isDirectory()) {
+        // ponytail: rm recurses by path below here and never follows links it meets; the gap is a container swapping
+        // a subfolder for a link mid-delete (same as files.remove).
+        await rm(dir.at(name), { recursive: true })
+      } else if (st && !st.isFile()) throw notRegular(rel)
+      else if (st) await unlink(dir.at(name))
     }).catch((e) => {
       // A missing target (or a parent that is no folder, so no target) is already deleted.
       if (code(e) !== 'ENOENT' && code(e) !== 'ENOTDIR') throw e

@@ -233,7 +233,7 @@ function mcpServer(api: Api) {
 
   server.registerTool('write_file', {
     title: 'Write file',
-    description: `Creates or replaces a text file under the stack's volumes/ folder (up to ${WRITE_MAX / 1024} KiB). Restart the service for config changes to apply. With area staged the file waits and replaces the live one on the next start through Chronos (deploy up/redeploy, restart of the primary service, a scheduled restart); an empty <path>.del in staged deletes the live file then. Use staged for files a running server must not see change.`,
+    description: `Creates or replaces a text file under the stack's volumes/ folder (up to ${WRITE_MAX / 1024} KiB). Restart the service for config changes to apply. With area staged the file waits and replaces the live one on the next start through Chronos (deploy up/redeploy, restart of the primary service, a scheduled restart); an empty <path>.del in staged deletes the live file or the whole folder then (before staged files are placed, so world.del plus world/... swaps in a fresh folder). Use staged for files a running server must not see change.`,
     inputSchema: { stack: stackArg, path: z.string().min(1), content: z.string().max(WRITE_MAX), area: areaArg },
     annotations: destructive
   }, tool(async ({ stack, path, content, area }: { stack: string, path: string, content: string, area: string }) => {

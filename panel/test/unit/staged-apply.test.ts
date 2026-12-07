@@ -66,10 +66,35 @@ describe('staged check + apply', () => {
     expect(lines).toEqual(['delete data/plugins/a-0.jar\n', 'delete data/plugins/gone.jar\n'])
   })
 
-  it('refuses a marker on a folder', async () => {
+  it('a marker on a folder deletes it with everything inside; files staged below it land in a fresh folder', async () => {
     put(vol('f', 'data/world/level.dat'), 'lvl')
-    put(stg('f', 'data.del'))
-    expect((await stagedCheck('f')).conflicts).toEqual(['data: is a folder in the live files'])
+    put(vol('f', 'data/world/region/r.0.0.mca'), 'r')
+    put(vol('f', 'data/keep.yml'), 'k')
+    put(stg('f', 'data/world.del'))
+    put(stg('f', 'data/world/level.dat'), 'new')
+    const plan = await stagedCheck('f')
+    expect(plan).toEqual({ replace: [{ path: 'data/world/level.dat', size: 3 }], remove: ['data/world'], conflicts: [] })
+    const lines: string[] = []
+    await stagedApply('f', plan, s => lines.push(s))
+    expect(readdirSync(vol('f', 'data/world'))).toEqual(['level.dat'])
+    expect(readFileSync(vol('f', 'data/world/level.dat'), 'utf8')).toBe('new')
+    expect(readFileSync(vol('f', 'data/keep.yml'), 'utf8')).toBe('k')
+    expect(lines).toEqual(['delete data/world\n', 'replace data/world/level.dat\n'])
+    expect(existsSync(stg('f'))).toBe(true)
+    expect(readdirSync(stg('f'))).toEqual([])
+  })
+
+  it.skipIf(process.platform === 'win32')('a folder delete removes links inside it, never what they point to; a link as the folder is refused', async () => {
+    put(vol('fl', 'outside/precious.txt'), 'keep')
+    put(vol('fl', 'data/world/level.dat'), 'lvl')
+    symlinkSync(vol('fl', 'outside'), vol('fl', 'data/world/escape'))
+    put(stg('fl', 'data/world.del'))
+    await stagedApply('fl', await stagedCheck('fl'), noLog)
+    expect(existsSync(vol('fl', 'data/world'))).toBe(false)
+    expect(readFileSync(vol('fl', 'outside/precious.txt'), 'utf8')).toBe('keep')
+    symlinkSync(vol('fl', 'outside'), vol('fl', 'data/linked'))
+    put(stg('fl', 'data/linked.del'))
+    expect((await stagedCheck('fl')).conflicts).toEqual(['data/linked: is a link in the live files'])
   })
 
   it('refuses a staged file where the live files have a folder', async () => {

@@ -12,7 +12,8 @@ export function isUploadTemp(name: string): boolean {
 }
 
 /**
- * Staged files replace their target; an empty `<path>.del` deletes the regular file `<path>`.
+ * Staged files replace their target; an empty `<path>.del` deletes the file or the whole folder `<path>` (before any
+ * replace, so `world.del` plus `world/...` swaps a folder for a fresh one).
  * Folders only carry files, symlinks are refused, and staging both `X` and `X.del` is a conflict.
  */
 export function planStaged(entries: StagedEntry[]): StagedPlan {
