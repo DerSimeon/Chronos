@@ -2,7 +2,9 @@ import * as z from 'zod'
 import { parse } from 'yaml'
 
 /** Custom env per compose service: { service: { NAME: value } }. */
-export const stackEnvSchema = z.record(z.string(), z.record(z.string(), z.string()))
+// zod's record parse skips a __proto__ key without a word, so a name would vanish on save: refuse it up front.
+const hasProtoKey = (v: unknown): boolean => typeof v === 'object' && v !== null && Object.entries(v).some(([k, x]) => k === '__proto__' || hasProtoKey(x))
+export const stackEnvSchema = z.unknown().refine(v => !hasProtoKey(v), '__proto__ is a reserved name').pipe(z.record(z.string(), z.record(z.string(), z.string())))
 export type StackEnv = z.infer<typeof stackEnvSchema>
 
 const MAX_VARS = 100

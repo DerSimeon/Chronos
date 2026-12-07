@@ -810,6 +810,8 @@
     "notInCompose": "Not in compose",
     "add": "Add variable",
     "save": "Save",
-    "hint": "Plain env vars for the containers; they override the template's. Run Up or Redeploy to apply (a restart keeps the old values). Use secret env for tokens and passwords."
+    "hint": "Plain env vars for the containers; they override the template's. Run Up or Redeploy to apply (a restart keeps the old values). Use secret env for tokens and passwords.",
+    "emptyName": "A variable has a value but no name.",
+    "duplicate": "{name} is set twice for the same service."
   }
 }

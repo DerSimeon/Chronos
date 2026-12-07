@@ -19,7 +19,21 @@ const defaultService = computed(() => props.stack.primaryService ?? props.stack.
 const services = computed(() => [...new Set([...props.stack.services, ...rows.value.map(r => r.service)])])
 const busy = ref(false)
 
+/** Why the rows can't be saved as they are, or null (an empty row is just dropped). */
+function rowProblem(): string | null {
+  const seen = new Set<string>()
+  for (const r of rows.value) {
+    const name = r.name.trim()
+    if (!name && r.value) return t('env.emptyName')
+    if (name && seen.has(`${r.service}/${name}`)) return t('env.duplicate', { name })
+    seen.add(`${r.service}/${name}`)
+  }
+  return null
+}
+
 async function save() {
+  const problem = rowProblem()
+  if (problem) return toast.add({ title: t('stack.saveFailed'), description: problem, color: 'error' })
   const env: Record<string, Record<string, string>> = {}
   for (const r of rows.value) if (r.name.trim()) (env[r.service] ??= {})[r.name.trim()] = r.value
   busy.value = true
@@ -95,6 +109,7 @@ async function save() {
         icon="i-lucide-plus"
         color="neutral"
         variant="outline"
+        :disabled="!stack.services.length"
         @click="rows.push({ service: defaultService, name: '', value: '' })"
       >
         {{ t('env.add') }}

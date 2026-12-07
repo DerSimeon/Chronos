@@ -15,7 +15,7 @@ export default defineEventHandler(async (event) => {
   const custom = stack.primaryService ? envOf(stack)[stack.primaryService] ?? {} : {}
   const issues = env.flatMap((e, i) => {
     const issue = secretEnvNameIssue(e.name, stack.vars.map(v => v.key))
-      ?? (e.name in custom ? 'Already set as custom env' : null)
+      ?? (Object.hasOwn(custom, e.name) ? 'Already set as custom env' : null)
       ?? (parseSecretRef(e.ref) ? null : 'Reference must be <stack>/<VAR>')
     return issue ? [{ path: `env.${i}`, message: `${e.name}: ${issue}` }] : []
   })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { composeServices, envIssues, envOf, escapeEnv } from '../../server/utils/env-rules'
+import { composeServices, envIssues, envOf, escapeEnv, stackEnvSchema } from '../../server/utils/env-rules'
 import { resourceOverride } from '../../server/utils/backup-rules'
 
 const services = ['bot', 'db']
@@ -28,6 +28,14 @@ describe('envIssues', () => {
   it('accepts good input; secret names only clash on the primary service', () => {
     expect(envIssues({ bot: { A: 'p$x', JVM_OPTS: '-Xmx1G', MULTI: 'a\nb' }, db: { TOKEN: 'ok' } }, services, ['TOKEN'], 'bot')).toEqual([])
     expect(envIssues({}, [], [], null)).toEqual([])
+  })
+})
+
+describe('stackEnvSchema', () => {
+  it('refuses __proto__ as a name (a record parse would drop it silently)', () => {
+    expect(stackEnvSchema.safeParse(JSON.parse('{"bot":{"__proto__":"x"}}')).success).toBe(false)
+    expect(stackEnvSchema.safeParse(JSON.parse('{"__proto__":{"A":"x"}}')).success).toBe(false)
+    expect(stackEnvSchema.safeParse({ bot: { A: 'x' } }).success).toBe(true)
   })
 })
 

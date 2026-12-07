@@ -810,6 +810,8 @@
     "notInCompose": "Nicht in Compose",
     "add": "Variable hinzufügen",
     "save": "Speichern",
-    "hint": "Einfache Umgebungsvariablen für die Container; sie überschreiben die der Vorlage. Mit Starten oder Neu ausrollen übernehmen (ein Neustart behält die alten Werte). Für Tokens und Passwörter Secret-Env verwenden."
+    "hint": "Einfache Umgebungsvariablen für die Container; sie überschreiben die der Vorlage. Mit Starten oder Neu ausrollen übernehmen (ein Neustart behält die alten Werte). Für Tokens und Passwörter Secret-Env verwenden.",
+    "emptyName": "Eine Variable hat einen Wert, aber keinen Namen.",
+    "duplicate": "{name} ist für denselben Dienst doppelt gesetzt."
   }
 }
