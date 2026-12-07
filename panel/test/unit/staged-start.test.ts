@@ -84,6 +84,14 @@ describe('startWithStaged', () => {
     expect(calls).toEqual(['check'])
   })
 
+  it('conflicts only (nothing to replace or delete): still 409, no stop, no apply', async () => {
+    plan = { replace: [], remove: [], conflicts: ['x: is not a regular file in staged'] }
+    expect(await hasStaged(stack)).toBe(true)
+    calls = []
+    await expect(startWithStaged(stack, noLog, start)).rejects.toMatchObject({ statusCode: 409, data: { code: 'staged_conflict' } })
+    expect(calls).toEqual(['check'])
+  })
+
   it.each([
     ['bind on staged/', { services: { app: { volumes: [{ type: 'bind', source: '/data/stacks/s/staged' }] } } }],
     ['bind on the stack dir', { services: { app: { volumes: [{ type: 'bind', source: '/data/stacks/s' }] } } }]

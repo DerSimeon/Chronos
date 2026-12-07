@@ -8,9 +8,10 @@ export function assertStaging(stack: { staging: boolean }): void {
 
 export type StagedStack = Parameters<typeof composeProject>[0] & Parameters<typeof renderSecretFiles>[0] & { staging: boolean }
 
-const pending = (p: StagedPlan) => p.replace.length > 0 || p.remove.length > 0
+// Conflicts count too: a start must refuse them, not skip past them.
+const pending = (p: StagedPlan) => p.replace.length > 0 || p.remove.length > 0 || p.conflicts.length > 0
 
-/** The plan when staging is on and files wait to be applied, else null. */
+/** The plan when staging is on and files (or conflicts) wait in staged/, else null. */
 async function stagedPlan(stack: StagedStack) {
   if (!stack.staging) return null
   const plan = await useNode(stack.nodeId).staged.check(stack.slug)
