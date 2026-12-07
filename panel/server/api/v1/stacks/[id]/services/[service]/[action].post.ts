@@ -24,7 +24,11 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 502, statusMessage: 'Applying staged files failed', data: { code: 'staged_apply_failed', output } })
     }
   } else {
-    if (action === 'start' || action === 'restart') await renderSecretFiles(stack)
+    if (action === 'start' || action === 'restart') {
+      // Not while a job (or a staged apply) holds the stack: a sidecar started mid-apply would see half-moved files.
+      if (isBusy(stack.id)) throw createError({ statusCode: 409, statusMessage: 'Another operation is running for this stack', data: { code: 'busy' } })
+      await renderSecretFiles(stack)
+    }
     r = await node.compose(composeProject(stack), [action, service])
   }
   await audit(event, {

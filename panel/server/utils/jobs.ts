@@ -4,6 +4,11 @@ const OUTPUT_LIMIT = 64 * 1024
 // ponytail: in-process lock, one panel process; move to a DB advisory lock if the panel ever runs replicated.
 const busy = new Set<string>()
 
+/** True while a job or lock holder has the stack (runJob / withStackLock would answer 409 busy). */
+export function isBusy(stackId: string) {
+  return busy.has(stackId)
+}
+
 /** Returns the exit code. runId is the JobRun's id (for rows that point back to their run). */
 export type JobWork = (log: (s: string) => void, runId: string) => Promise<number>
 export interface JobOptions {

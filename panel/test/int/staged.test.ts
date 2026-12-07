@@ -133,9 +133,12 @@ describe.skipIf(!URL_)('staged deploys', { timeout: 300_000 }, () => {
     expect((await api('PUT', `/stacks/${tpl}/files/content?path=big.bin`, undefined, big)).status).toBeLessThan(300)
     const backup = await api('POST', `/stacks/${tpl}/backups`, { kind: 'files' })
     expect(backup.status).toBe(202)
-    const r = await api('POST', `/stacks/${tpl}/services/valkey/restart`)
-    expect(r.status, JSON.stringify(r.json)).toBe(409)
-    expect(r.json.data?.code).toBe('busy')
+    // Any other service is refused too (the check runs before compose, so the name need not exist).
+    const [r, side] = await Promise.all([api('POST', `/stacks/${tpl}/services/valkey/restart`), api('POST', `/stacks/${tpl}/services/sidecar/start`)])
+    for (const x of [r, side]) {
+      expect(x.status, JSON.stringify(x.json)).toBe(409)
+      expect(x.json.data?.code).toBe('busy')
+    }
     await job(backup)
     expect((await api('GET', `/stacks/${tpl}/staged`)).json.count).toBe(1)
     await api('DELETE', `/stacks/${tpl}/staged`)
