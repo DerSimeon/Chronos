@@ -12,6 +12,10 @@ describe('cleanLogLine', () => {
     ['bare prompt dropped', '>', null],
     ['line starting with > kept', '> say hi', '> say hi'],
     ['stray control chars removed', 'a\x07b', 'ab'],
+    ['JLine mode queries (DECRQM) removed', '2026-12-07T06:47:15.6Z \x1b[?2026$p\x1b[?2027$p\x1b[?2048$p[06:47:15 INFO]: Booting up', '2026-12-07T06:47:15.6Z [06:47:15 INFO]: Booting up'],
+    ['private and intermediate CSI removed', '\x1b[>4;2m\x1b[ qa\x1b[?25lb', 'ab'],
+    ['OSC ended by ST removed', '\x1b]0;title\x1b\\x', 'x'],
+    ['two-byte escapes removed', '\x1b=\x1b(Bx', 'x'],
     ['CR delivered as LF by SSE', '2026-12-03T14:03:40.5Z >....\n\x1b[K[14:03:40 INFO]: Done', '2026-12-03T14:03:40.5Z [14:03:40 INFO]: Done']
   ])('%s', (_n, input, out) => expect(cleanLogLine(input)).toBe(out))
 })

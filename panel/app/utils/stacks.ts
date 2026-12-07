@@ -175,8 +175,10 @@ export function templateValues(t: Template, vars: StackVar[] = []): TemplateValu
   }))
 }
 
+// ECMA-48: CSI (params 0-?, intermediates space-/, final @-~, e.g. JLine's `ESC[?2026$p` mode queries),
+// OSC ended by BEL or ST, then any other ESC + intermediates + final byte (`ESC=`, `ESC(B`).
 // eslint-disable-next-line no-control-regex
-const ANSI = /\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g
+const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]/g
 /**
  * One log line as a terminal shows it: no escape codes, and a carriage return overwrites what came before it.
  * null = drop: console prompt redraws (JLine's `>` on TTY servers like Paper/Velocity) carry no output.
