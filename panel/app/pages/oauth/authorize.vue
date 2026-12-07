@@ -27,7 +27,7 @@ const form = reactive({ scopes: [...(info.value?.requested ?? [])], resourceIds:
 const picked = computed(() => form.scopes.filter(s => info.value?.elevated.includes(s)))
 const confirming = ref(false)
 watch(picked, () => (confirming.value = false))
-const toggle = (s: string, on: boolean) => (form.scopes = on ? [...form.scopes, s] : form.scopes.filter(x => x !== s))
+const toggle = (s: string, on: boolean) => (form.scopes = on ? withReadScopes([...form.scopes, s], x => !!info.value?.grantable.includes(x)) : form.scopes.filter(x => x !== s))
 const error = ref('')
 const busy = ref(false)
 async function decide(approve: boolean) {
@@ -101,6 +101,7 @@ async function decide(approve: boolean) {
                 :key="s"
                 size="sm"
                 :model-value="form.scopes.includes(s)"
+                :disabled="readScopeLocked(form.scopes, s)"
                 :label="s.slice(r.area.length + 1)"
                 :aria-label="s"
                 :ui="{ label: 'font-mono text-xs' }"
@@ -130,6 +131,7 @@ async function decide(approve: boolean) {
                 size="sm"
                 color="warning"
                 :model-value="form.scopes.includes(s)"
+                :disabled="readScopeLocked(form.scopes, s)"
                 :label="s.slice(r.area.length + 1)"
                 :aria-label="s"
                 :ui="{ label: 'font-mono text-xs' }"

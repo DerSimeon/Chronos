@@ -34,6 +34,23 @@ export function roleScopes(role: { name: string, scopes: readonly string[] }): S
   return role.name === 'admin' ? [...SCOPES] : role.scopes.filter(isScope)
 }
 
+/** The read scope a scope builds on ("server:files:write" -> "server:files:read", "stack:edit" -> "stack:read"), if any. */
+export function readScopeOf(s: string): Scope | undefined {
+  const read = `${s.slice(0, s.lastIndexOf(':'))}:read`
+  return read !== s && isScope(read) ? read : undefined
+}
+
+/** Scope pickers: ticking a scope also ticks its read scope (changing what you can't list is useless), if the picker offers it. */
+export function withReadScopes(scopes: readonly string[], offered: (s: Scope) => boolean): string[] {
+  return [...new Set(scopes.flatMap((s) => {
+    const read = readScopeOf(s)
+    return read && offered(read) ? [s, read] : [s]
+  }))]
+}
+
+/** Scope pickers: a read scope stays ticked (and locked) while another ticked scope builds on it. */
+export const readScopeLocked = (scopes: readonly string[], s: string) => scopes.some(x => x !== s && readScopeOf(x) === s)
+
 /** Scopes a token actually grants: unknown scopes dropped, user tokens capped by the owner's current role scopes. */
 export function effectiveScopes(tokenScopes: readonly string[], ownerScopes: readonly Scope[] | null): Scope[] {
   const valid = tokenScopes.filter(isScope)

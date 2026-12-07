@@ -16,7 +16,7 @@ const saving = ref<string | null>(null)
 async function toggle(r: RoleDto, s: Scope, on: boolean) {
   saving.value = `${r.name}:${s}`
   try {
-    const scopes = on ? [...r.scopes, s] : r.scopes.filter(x => x !== s)
+    const scopes = on ? withReadScopes([...r.scopes, s], can) : r.scopes.filter(x => x !== s)
     await $fetch(`/api/v1/roles/${r.name}`, { method: 'PATCH', body: { scopes } })
   } catch (e) {
     toast.add({ title: t('roles.saveFailed'), description: errorMessage(e), color: 'error' })
@@ -133,7 +133,7 @@ const copyItems = computed(() => roles.value.map(r => ({ label: roleLabel(t, r.n
                   <UCheckbox
                     v-if="editable && !r.locked"
                     :model-value="r.scopes.includes(s)"
-                    :disabled="saving !== null || !can(s)"
+                    :disabled="saving !== null || !can(s) || readScopeLocked(r.scopes, s)"
                     :aria-label="`${roleLabel(t, r.name)}: ${s}`"
                     class="inline-flex"
                     @update:model-value="(v) => toggle(r, s, v === true)"

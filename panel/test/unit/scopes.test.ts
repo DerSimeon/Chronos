@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { coversResources, DEFAULT_ROLE_SCOPES as D, effectiveScopes, missingScopes, narrowResources, NO_RESOURCES, roleScopes, SCOPES, type Scope } from '../../shared/utils/scopes'
+import { coversResources, DEFAULT_ROLE_SCOPES as D, effectiveScopes, missingScopes, narrowResources, NO_RESOURCES, readScopeLocked, readScopeOf, roleScopes, SCOPES, withReadScopes, type Scope } from '../../shared/utils/scopes'
 import { generateToken, hashToken, TOKEN_PREFIX } from '../../server/utils/tokens'
 
 describe('default role scopes (seeded by the roles migration)', () => {
@@ -80,4 +80,30 @@ describe('tokens', () => {
     expect(a.hash).toMatch(/^[0-9a-f]{64}$/)
     expect(a.hash).not.toContain(a.token)
   })
+})
+
+describe('read scopes in pickers', () => {
+  it.each([
+    ['stack:edit', 'stack:read'],
+    ['stack:secrets', 'stack:read'],
+    ['server:files:write', 'server:files:read'],
+    ['backup:restore', 'backup:read'],
+    ['network:write', 'network:read'],
+    ['stack:read', undefined],
+    ['server:power', undefined],
+    ['admin:users', undefined]
+  ])('%s builds on %s', (s, read) => expect(readScopeOf(s)).toBe(read))
+
+  it('ticking adds the read scope only if the picker offers it', () => {
+    expect(withReadScopes(['server:files:write'], () => true)).toEqual(['server:files:write', 'server:files:read'])
+    expect(withReadScopes(['stack:edit', 'stack:read'], () => true)).toEqual(['stack:edit', 'stack:read'])
+    expect(withReadScopes(['stack:edit'], s => s !== 'stack:read')).toEqual(['stack:edit'])
+  })
+
+  it.each([
+    [['stack:read', 'stack:edit'], 'stack:read', true],
+    [['stack:read'], 'stack:read', false],
+    [['server:files:read', 'server:power'], 'server:files:read', false],
+    [['stack:read', 'stack:edit'], 'stack:edit', false]
+  ])('%j locks %s: %s', (scopes, s, locked) => expect(readScopeLocked(scopes, s)).toBe(locked))
 })

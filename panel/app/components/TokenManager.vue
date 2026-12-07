@@ -92,7 +92,7 @@ const scopeGroups = computed(() => {
   return Object.entries(g)
 })
 function toggleScope(s: string, on: boolean | 'indeterminate') {
-  form.scopes = on === true ? [...new Set([...form.scopes, s])] : form.scopes.filter(x => x !== s)
+  form.scopes = on === true ? withReadScopes([...form.scopes, s], x => props.allowedScopes.includes(x)) : form.scopes.filter(x => x !== s)
 }
 const allScopes = (tk: Token) => props.allowedScopes.length > 0 && props.allowedScopes.every(s => tk.scopes.includes(s))
 </script>
@@ -207,8 +207,10 @@ const allScopes = (tk: Token) => props.allowedScopes.length > 0 && props.allowed
                 </legend>
                 <UCheckbox
                   v-for="s in scopes"
+                  :id="`token-scope-${s}`"
                   :key="s"
                   :model-value="form.scopes.includes(s)"
+                  :disabled="readScopeLocked(form.scopes, s)"
                   :label="s.slice(group.length + 1)"
                   :ui="{ label: 'font-mono text-xs' }"
                   @update:model-value="(v) => toggleScope(s, v)"
