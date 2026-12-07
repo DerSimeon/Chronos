@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { PathDenied } from '../../server/node/driver'
+import { BindDenied, PathDenied } from '../../server/node/driver'
 import { bindSources, exposesStaged } from '../../server/utils/compose-lint'
 import type { StagedPlan } from '../../server/utils/staged-rules'
 
@@ -129,6 +129,15 @@ describe('startWithStaged', () => {
     bindError = new PathDenied('volumes/data')
     await expect(startWithStaged(stack, noLog, start)).rejects.toMatchObject({
       statusCode: 409, data: { code: 'bind_link' }, statusMessage: 'Bind mount volumes/data goes through a symbolic link'
+    })
+    expect(calls).toEqual(['check', 'binds'])
+  })
+
+  it.each([[true], [false]])('bind source the panel may not open (staged %s): 409 bind_denied before any stop', async (staged) => {
+    if (!staged) plan = { replace: [], remove: [], conflicts: [] }
+    bindError = new BindDenied('volumes/locked/data')
+    await expect(startWithStaged(stack, noLog, start)).rejects.toMatchObject({
+      statusCode: 409, data: { code: 'bind_denied' }, statusMessage: 'The panel may not open bind mount volumes/locked/data; check folder permissions'
     })
     expect(calls).toEqual(['check', 'binds'])
   })

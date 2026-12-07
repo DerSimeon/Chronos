@@ -22,7 +22,8 @@ export interface NodeDriver {
   composeLogs(project: ComposeProject, service: string, opts: { tail: number, follow: boolean, since?: Date }, onLine: (line: string) => void, onEnd: () => void): () => void
   /**
    * Creates missing bind-mount source dirs (inside the stack dir) as the panel user before any start. Never follows
-   * links: a symlink on the way (or a non-directory before the last component) throws PathDenied(<source rel. to the stack dir>).
+   * links: a symlink on the way (or a non-directory before the last component) throws PathDenied(<source rel. to the stack dir>),
+   * missing permission BindDenied(<same>).
    */
   ensureBindDirs(slug: string, sources: string[]): Promise<void>
   /** Deletes DATA_ROOT/stacks/<slug> (purge), including files owned by container uids. */
@@ -189,6 +190,9 @@ export interface NodePing {
 
 /** Thrown by drivers when a user path escapes the stack's files (traversal, absolute, symlink out). */
 export class PathDenied extends Error {}
+
+/** ensureBindDirs: the panel user may not open or create a bind source (message: the source relative to the stack dir). */
+export class BindDenied extends Error {}
 
 /** restic repository settings, unsealed. */
 export interface ResticRepo { repository: string, accessKeyId: string, secretAccessKey: string, password: string, region?: string | null }

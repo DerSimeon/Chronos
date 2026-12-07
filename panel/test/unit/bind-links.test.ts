@@ -1,6 +1,8 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PathDenied } from '../../server/node/driver'
 import { ensureBindDirs } from '../../server/node/local/compose'
@@ -56,5 +58,28 @@ describe('ensureBindDirs never goes through symlinks', () => {
     await ensureBindDirs('s', [path.join(outside, 'new'), path.join(base, 'stacks', 'other', 'x')])
     expect(existsSync(path.join(outside, 'new'))).toBe(false)
     expect(existsSync(path.join(base, 'stacks', 'other'))).toBe(false)
+  })
+
+  // The panel runs as a non-root uid; root ignores permissions, so the check runs in a child as uid 1000.
+  it.skipIf(process.platform !== 'linux' || process.getuid?.() !== 0)('a 0711 middle dir of another uid: search permission suffices; creating inside it is BindDenied', () => {
+    const b = mkdtempSync(path.join(tmpdir(), 'chronos-perm-'))
+    try {
+      chmodSync(b, 0o755)
+      const locked = path.join(b, 'stacks', 'p', 'volumes', 'locked')
+      mkdirSync(path.join(locked, 'sub'), { recursive: true })
+      for (const d of ['stacks', 'stacks/p', 'stacks/p/volumes']) chownSync(path.join(b, d), 1000, 1000)
+      chownSync(locked, 4242, 4242)
+      chmodSync(locked, 0o711)
+      const compose = fileURLToPath(new URL('../../server/node/local/compose.ts', import.meta.url))
+      const run = (src: string) => spawnSync('bun', ['-e', `import { ensureBindDirs } from ${JSON.stringify(compose)}
+ensureBindDirs('p', [process.env.SRC]).then(() => console.log('ok'), e => console.log(e.constructor.name, e.code ?? e.message))`], {
+        uid: 1000, gid: 1000, encoding: 'utf8', cwd: '/tmp',
+        env: { PATH: process.env.PATH, HOME: '/tmp', CHRONOS_DATA_ROOT: b, SRC: src }
+      }).stdout.trim()
+      expect(run(path.join(locked, 'sub'))).toBe('ok')
+      expect(run(path.join(locked, 'new'))).toBe('BindDenied volumes/locked/new')
+    } finally {
+      rmSync(b, { recursive: true, force: true })
+    }
   })
 })

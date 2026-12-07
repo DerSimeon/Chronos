@@ -33,6 +33,8 @@ const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL } = constants
 // Not defined on Windows; the fallback below checks with lstat instead.
 const O_NOFOLLOW = constants.O_NOFOLLOW ?? 0
 const O_DIRECTORY = constants.O_DIRECTORY ?? 0
+// Linux (x86_64, arm64): an fd that only names the directory; needs search (x), not read permission. Node doesn't export it.
+const O_PATH = process.platform === 'linux' ? 0o10000000 : 0
 /**
  * Linux: /proc/self/fd/<fd> is the open directory itself, so `${PROC}/<fd>/<name>` resolves <name>
  * relative to that directory, like openat(2). Node has no openat; this gives the same guarantee.
@@ -61,8 +63,11 @@ export interface Dir {
 
 const code = (e: unknown) => (e as NodeJS.ErrnoException).code
 
-/** Opens a directory without following a symlink at `p`; a symlink there is PathDenied. */
-export async function openDir(p: string, rel: string): Promise<Dir> {
+/**
+ * Opens a directory without following a symlink at `p`; a symlink there is PathDenied.
+ * pathOnly: the fd is only used to reach names inside (`at`), never to list it (O_PATH, search permission suffices).
+ */
+export async function openDir(p: string, rel: string, pathOnly = false): Promise<Dir> {
   if (!PROC) {
     // ponytail: dev fallback (Windows), check-then-use; production runs on Linux and takes the branch below.
     const st = await lstat(p)
@@ -71,7 +76,7 @@ export async function openDir(p: string, rel: string): Promise<Dir> {
     return { self: p, at: n => path.join(p, n), close: async () => {} }
   }
   try {
-    const fh = await open(p, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    const fh = await open(p, (pathOnly ? O_PATH : O_RDONLY) | O_DIRECTORY | O_NOFOLLOW)
     const self = `${PROC}/${fh.fd}`
     return { self, at: n => `${self}/${n}`, close: () => fh.close() }
   } catch (e) {
@@ -80,10 +85,13 @@ export async function openDir(p: string, rel: string): Promise<Dir> {
   }
 }
 
-/** Walks `parts` from root one directory at a time, each step relative to the last (create: mkdir missing ones). */
-export async function walk(root: string, parts: string[], rel: string, create = false): Promise<Dir> {
+/**
+ * Walks `parts` from root one directory at a time, each step relative to the last (create: mkdir missing ones).
+ * pathOnly: every directory, the returned one included, is opened with O_PATH (see openDir); don't readdir the result.
+ */
+export async function walk(root: string, parts: string[], rel: string, create = false, pathOnly = false): Promise<Dir> {
   await mkdir(root, { recursive: true })
-  let dir = await openDir(root, rel)
+  let dir = await openDir(root, rel, pathOnly)
   try {
     for (const part of parts) {
       if (create) {
@@ -91,7 +99,7 @@ export async function walk(root: string, parts: string[], rel: string, create = 
           if (code(e) !== 'EEXIST') throw e
         })
       }
-      const next = await openDir(dir.at(part), rel)
+      const next = await openDir(dir.at(part), rel, pathOnly)
       await dir.close()
       dir = next
     }
