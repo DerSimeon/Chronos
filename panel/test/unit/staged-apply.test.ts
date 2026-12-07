@@ -88,14 +88,14 @@ describe('staged check + apply', () => {
     put(stg('x', 'a.jar'), 'x')
     put(stg('x', 'a.jar.del'))
     put(stg('x', '.staged/b.jar'), 'x')
-    expect((await stagedCheck('x')).conflicts).toEqual(['a.jar', '.staged/b.jar: reserved name'])
+    expect((await stagedCheck('x')).conflicts).toEqual(['a.jar: staged and marked for deletion', '.staged/b.jar: reserved name'])
   })
 
   it('refuses a symlink in staged', async () => {
     mkdirSync(vol('l'), { recursive: true })
     mkdirSync(stg('l'), { recursive: true })
     symlinkSync(vol('l'), stg('l', 'link'), process.platform === 'win32' ? 'junction' : 'dir')
-    expect((await stagedCheck('l')).conflicts).toEqual(['link'])
+    expect((await stagedCheck('l')).conflicts).toEqual(['link: is not a regular file in staged'])
   })
 
   it('leaves upload temps and files staged after the check alone', async () => {

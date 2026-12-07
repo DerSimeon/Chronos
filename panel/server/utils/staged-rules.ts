@@ -19,21 +19,25 @@ export function planStaged(entries: StagedEntry[]): StagedPlan {
   const plan: StagedPlan = { replace: [], remove: [], conflicts: [] }
   const files = entries.filter(e => !isUploadTemp(e.path.slice(e.path.lastIndexOf('/') + 1)))
   const replaced = new Set(files.filter(e => e.type === 'file' && !e.path.endsWith(MARKER)).map(e => e.path))
+  const blocked = new Set<string>()
   for (const e of files) {
     if (e.type === 'dir') continue
     if (e.type === 'symlink') {
-      plan.conflicts.push(e.path)
+      plan.conflicts.push(`${e.path}: is not a regular file in staged`)
     } else if (!e.path.endsWith(MARKER)) {
       plan.replace.push({ path: e.path, size: e.size })
     } else {
       const target = e.path.slice(0, -MARKER.length)
       // Only an empty marker deletes: a non-empty X.del is more likely a real file than a request to delete X.
-      if (!target || target.endsWith('/') || e.size > 0) plan.conflicts.push(e.path)
-      else if (replaced.has(target)) plan.conflicts.push(target)
-      else plan.remove.push(target)
+      if (!target || target.endsWith('/')) plan.conflicts.push(`${e.path}: deletion marker names no file`)
+      else if (e.size > 0) plan.conflicts.push(`${e.path}: deletion marker is not empty`)
+      else if (replaced.has(target)) {
+        plan.conflicts.push(`${target}: staged and marked for deletion`)
+        blocked.add(target)
+      } else plan.remove.push(target)
     }
   }
   // Both X and X.del: keep the conflict, drop X from replace so a caller can't half-apply it.
-  plan.replace = plan.replace.filter(r => !plan.conflicts.includes(r.path))
+  plan.replace = plan.replace.filter(r => !blocked.has(r.path))
   return plan
 }
