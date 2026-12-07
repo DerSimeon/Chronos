@@ -1,63 +1,43 @@
 slug: husk
 name: Husk (limbo)
-description: Custom limbo server jar on Java 21. The jar is downloaded once from a URL, or upload husk.jar into volumes/data.
+description: Husk limbo server (ghcr.io/dersimeon/husk), Minecraft 1.8 to 26.3, offline mode. Behind Velocity, set forwarding to velocity and add the secret env HUSK_FORWARDING_SECRET from the proxy's forwarding secret (Secrets panel).
 kind: server
-version: 1
+version: 2
 icon: i-lucide-moon
 primaryService: server
-console: true
+console: false
 variables:
-  - key: HUSK_JAR_URL
-    label: Jar download URL
-    description: Used only if volumes/data/husk.jar does not exist yet.
-    type: string
-    pattern: '^(https://\S+)?$'
   - key: MEMORY
     label: Memory
+    description: Java heap, e.g. 256M
     type: string
     default: 256M
     pattern: '^\d+[MG]$'
   - key: SERVER_PORT
     label: Host port
-    description: Leave empty to pick a free one.
+    description: Leave empty to pick a free one. Behind a proxy on a shared network, make it internal.
     type: port
     default: 25566
-  - key: INTERNAL_PORT
-    label: Port the jar listens on
-    type: number
-    default: 25565
-    min: 1
-    max: 65535
-  - key: JAR_ARGS
-    label: Extra jar arguments
-    type: string
-    default: ''
-configFiles: []
+  - key: FORWARDING_MODE
+    label: Player forwarding
+    description: velocity = only players coming through a Velocity proxy with modern forwarding (needs HUSK_FORWARDING_SECRET as secret env); none = direct connections.
+    type: select
+    options: [none, velocity]
+    default: none
+configFiles:
+  - { path: data/husk.conf, label: husk.conf }
 compose: |
   services:
     server:
-      image: eclipse-temurin:21-jre
+      image: ghcr.io/dersimeon/husk:latest
       restart: unless-stopped
+      # The image runs as root; run as the panel user so husk.conf and roots/ stay editable.
       user: "1000:1000"
-      stdin_open: true
-      tty: true
-      stop_grace_period: 30s
-      working_dir: /data
+      stop_grace_period: 15s
       environment:
-        HUSK_JAR_URL: ${HUSK_JAR_URL}
-        MEMORY: ${MEMORY}
-        JAR_ARGS: ${JAR_ARGS}
-      command:
-        - sh
-        - -c
-        - |
-          set -e
-          if [ ! -f husk.jar ]; then
-            [ -n "$$HUSK_JAR_URL" ] || { echo "No husk.jar in volumes/data and no HUSK_JAR_URL set"; exit 1; }
-            curl -fsSL -o husk.jar "$$HUSK_JAR_URL"
-          fi
-          exec java -Xmx$$MEMORY -jar husk.jar $$JAR_ARGS
+        JAVA_TOOL_OPTIONS: -Xmx${MEMORY}
+        HUSK_FORWARDING_MODE: ${FORWARDING_MODE}
       ports:
-        - "${SERVER_PORT}:${INTERNAL_PORT}"
+        - "${SERVER_PORT}:25565"
       volumes:
         - ./volumes/data:/data
