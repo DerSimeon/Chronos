@@ -309,7 +309,13 @@
     "power": "Steuerung",
     "templateSettings": "Vorlagen-Einstellungen",
     "variablesSection": "Variablen",
-    "composeSection": "compose.yml"
+    "composeSection": "compose.yml",
+    "staging": {
+      "title": "Gestaffelte Deploys",
+      "label": "Gestaffelte Deploys",
+      "hint": "Uploads und Änderungen warten in einem Staging-Bereich und gehen beim nächsten Start über Chronos live.",
+      "failed": "Gestaffelte Deploys konnten nicht geändert werden"
+    }
   },
   "tab": {
     "console": "Konsole",
@@ -362,7 +368,22 @@
     "ok": "OK",
     "deleteTitle": "{name} löschen?",
     "deleteDir": "Der Ordner und sein gesamter Inhalt werden gelöscht.",
-    "cannotUndo": "Das kann nicht rückgängig gemacht werden."
+    "cannotUndo": "Das kann nicht rückgängig gemacht werden.",
+    "staged": {
+      "live": "Live-Dateien",
+      "tab": "Bereitgestellt ({n})",
+      "note": "Wird beim nächsten Start über Chronos übernommen.",
+      "conflicts": "Diese bereitgestellten Dateien würden den nächsten Start verhindern",
+      "discard": "Alle verwerfen",
+      "discardTitle": "Alle bereitgestellten Dateien verwerfen?",
+      "discardHint": "Jede bereitgestellte Datei und Löschung wird entfernt. Live-Dateien bleiben unverändert.",
+      "discardConfirm": "Alle verwerfen",
+      "discarded": "Bereitgestellte Dateien verworfen",
+      "deleted": "gelöscht",
+      "marked": "{name} wird beim nächsten Start gelöscht",
+      "markDelete": "Zum Löschen vormerken",
+      "clash": "Kein Chronos-Staging: von einem Container erstellt"
+    }
   },
   "sched": {
     "actionCommand": "Konsolenbefehl",

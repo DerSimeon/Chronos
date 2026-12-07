@@ -309,7 +309,13 @@
     "power": "Power",
     "templateSettings": "Template settings",
     "variablesSection": "Variables",
-    "composeSection": "compose.yml"
+    "composeSection": "compose.yml",
+    "staging": {
+      "title": "Staged deploys",
+      "label": "Staged deploys",
+      "hint": "Uploads and edits wait in a staged area and go live on the next start through Chronos.",
+      "failed": "Could not change staged deploys"
+    }
   },
   "tab": {
     "console": "Console",
@@ -362,7 +368,22 @@
     "ok": "OK",
     "deleteTitle": "Delete {name}?",
     "deleteDir": "The folder and everything in it is deleted.",
-    "cannotUndo": "This cannot be undone."
+    "cannotUndo": "This cannot be undone.",
+    "staged": {
+      "live": "Live files",
+      "tab": "Staged ({n})",
+      "note": "Applied on the next start through Chronos.",
+      "conflicts": "These staged files would stop the next start",
+      "discard": "Discard all",
+      "discardTitle": "Discard all staged files?",
+      "discardHint": "Every staged file and deletion is removed. Live files stay as they are.",
+      "discardConfirm": "Discard all",
+      "discarded": "Staged files discarded",
+      "deleted": "deleted",
+      "marked": "{name} will be deleted on the next start",
+      "markDelete": "Mark for deletion",
+      "clash": "Not Chronos staging: made by a container"
+    }
   },
   "sched": {
     "actionCommand": "Console command",

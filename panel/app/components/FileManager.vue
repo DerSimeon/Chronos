@@ -2,7 +2,7 @@
 import type { TableColumn } from '@nuxt/ui'
 
 /** Files under the stack's volumes/ dir: browse, edit text, upload, download, rename, delete. */
-const props = defineProps<{ stackId: string, canWrite: boolean, configFiles?: { path: string, label: string }[] }>()
+const props = defineProps<{ stackId: string, canWrite: boolean, staging?: boolean, configFiles?: { path: string, label: string }[] }>()
 const { t } = useI18n()
 
 interface Entry { name: string, type: 'file' | 'dir' | 'symlink', size: number, modifiedAt: string }
@@ -10,10 +10,14 @@ interface Entry { name: string, type: 'file' | 'dir' | 'symlink', size: number, 
 const toast = useToast()
 const base = `/api/v1/stacks/${props.stackId}/files`
 const cwd = ref('')
+// 'staged' = files waiting for the next start through Chronos (only when the stack has staging on).
+const area = ref<'volumes' | 'staged'>('volumes')
+const staged = computed(() => area.value === 'staged')
+const q = (path: string) => ({ path, area: area.value })
 const join = (...parts: string[]) => parts.filter(Boolean).join('/')
 const crumbs = computed(() => [{ label: 'volumes', path: '' }, ...cwd.value.split('/').filter(Boolean).map((p, i, a) => ({ label: p, path: a.slice(0, i + 1).join('/') }))])
 
-const { data: entries, refresh, status, error } = await useFetch<Entry[]>(base, { query: { path: cwd }, default: () => [], server: false })
+const { data: entries, refresh, status, error } = await useFetch<Entry[]>(base, { query: { path: cwd, area }, default: () => [], server: false })
 // Client-only fetch: the server renders it idle, the browser is already pending while hydrating. Spinner after mount only.
 const mounted = ref(false)
 onMounted(() => (mounted.value = true))
@@ -27,9 +31,31 @@ async function call(fn: () => Promise<unknown>, success?: string) {
     toast.add({ title: t('files.failed'), description: errorMessage(e), color: 'error' })
     return false
   } finally {
-    await refresh()
+    await Promise.all([refresh(), refreshStaged()])
   }
 }
+
+interface Staged { count: number, files: { path: string, action: 'replace' | 'delete' }[], conflicts: string[] }
+const { data: stagedInfo, refresh: refreshStaged } = await useFetch<Staged>(`/api/v1/stacks/${props.stackId}/staged`, { immediate: !!props.staging, server: false, default: () => ({ count: 0, files: [], conflicts: [] }) })
+watch(() => props.staging, (on) => {
+  if (on) void refreshStaged()
+  else area.value = 'volumes'
+})
+watch(area, () => (cwd.value = ''))
+const areaItems = computed(() => [
+  { label: t('files.staged.live'), value: 'volumes' },
+  { label: t('files.staged.tab', { n: stagedInfo.value.count }), value: 'staged' }
+])
+const discarding = ref(false)
+async function discard() {
+  if (await call(() => $fetch(`/api/v1/stacks/${props.stackId}/staged`, { method: 'DELETE' }), t('files.staged.discarded'))) discarding.value = false
+}
+/** Live file: stage a deletion (an empty `<path>.del` marker in the staged area). */
+const markDelete = (e: Entry) => call(() => $fetch(`${base}/content`, { method: 'PUT', query: { path: `${join(cwd.value, e.name)}.del`, area: 'staged' }, body: '', headers: { 'content-type': 'application/octet-stream' } }), t('files.staged.marked', { name: e.name }))
+const isMarker = (e: Entry) => staged.value && e.name.endsWith('.del')
+const shownName = (e: Entry) => (isMarker(e) ? e.name.slice(0, -4) : e.name)
+// A container-made top-level .staged folder in the live files is not Chronos's staged area.
+const clash = (e: Entry) => !staged.value && cwd.value === '' && e.name === '.staged'
 
 function open(e: Entry) {
   if (e.type === 'dir') cwd.value = join(cwd.value, e.name)
@@ -41,7 +67,7 @@ const MAX_EDIT = 2 * 1024 * 1024
 const editing = ref<{ path: string, text: string, original: string } | null>(null)
 async function edit(path: string) {
   try {
-    const buf = await $fetch<ArrayBuffer>(`${base}/content`, { query: { path }, responseType: 'arrayBuffer' })
+    const buf = await $fetch<ArrayBuffer>(`${base}/content`, { query: q(path), responseType: 'arrayBuffer' })
     if (buf.byteLength > MAX_EDIT) throw new Error(t('files.tooLarge'))
     const bytes = new Uint8Array(buf)
     if (bytes.includes(0)) throw new Error(t('files.binary'))
@@ -78,7 +104,7 @@ const notListed = computed(() => !!editing.value && editing.value.text.includes(
 
 async function save(close = false) {
   const f = editing.value!
-  const ok = await call(() => $fetch(`${base}/content`, { method: 'PUT', query: { path: f.path }, body: f.text, headers: { 'content-type': 'application/octet-stream' } }), t('files.saved', { path: f.path }))
+  const ok = await call(() => $fetch(`${base}/content`, { method: 'PUT', query: q(f.path), body: f.text, headers: { 'content-type': 'application/octet-stream' } }), t('files.saved', { path: f.path }))
   if (ok) f.original = f.text
   if (ok && close) editing.value = null
 }
@@ -89,7 +115,7 @@ const uploading = ref<string | null>(null)
 async function upload(files: FileList | null) {
   for (const file of files ?? []) {
     uploading.value = file.name
-    await call(() => $fetch(`${base}/content`, { method: 'PUT', query: { path: join(cwd.value, file.name) }, body: file, headers: { 'content-type': 'application/octet-stream' } }), t('files.uploaded', { name: file.name }))
+    await call(() => $fetch(`${base}/content`, { method: 'PUT', query: q(join(cwd.value, file.name)), body: file, headers: { 'content-type': 'application/octet-stream' } }), t('files.uploaded', { name: file.name }))
   }
   uploading.value = null
   if (uploadInput.value) uploadInput.value.value = ''
@@ -101,17 +127,17 @@ async function submitPrompt() {
   const p = prompt.value!
   if (await call(() => p.run(p.value.trim()))) prompt.value = null
 }
-const newFolder = () => (prompt.value = { title: t('files.newFolder'), value: '', run: v => $fetch(`${base}/mkdir`, { method: 'POST', body: { path: join(cwd.value, v) } }) })
-const newFile = () => (prompt.value = { title: t('files.newFile'), value: '', run: v => $fetch(`${base}/content`, { method: 'PUT', query: { path: join(cwd.value, v) }, body: '', headers: { 'content-type': 'application/octet-stream' } }) })
-const rename = (e: Entry) => (prompt.value = { title: t('files.rename', { name: e.name }), value: e.name, run: v => $fetch(`${base}/move`, { method: 'POST', body: { from: join(cwd.value, e.name), to: join(cwd.value, v) } }) })
+const newFolder = () => (prompt.value = { title: t('files.newFolder'), value: '', run: v => $fetch(`${base}/mkdir`, { method: 'POST', body: { path: join(cwd.value, v), area: area.value } }) })
+const newFile = () => (prompt.value = { title: t('files.newFile'), value: '', run: v => $fetch(`${base}/content`, { method: 'PUT', query: q(join(cwd.value, v)), body: '', headers: { 'content-type': 'application/octet-stream' } }) })
+const rename = (e: Entry) => (prompt.value = { title: t('files.rename', { name: e.name }), value: e.name, run: v => $fetch(`${base}/move`, { method: 'POST', body: { from: join(cwd.value, e.name), to: join(cwd.value, v), area: area.value } }) })
 
 const deleting = ref<Entry | null>(null)
 async function remove() {
   const e = deleting.value!
-  if (await call(() => $fetch(base, { method: 'DELETE', query: { path: join(cwd.value, e.name) } }), t('files.deleted', { name: e.name }))) deleting.value = null
+  if (await call(() => $fetch(base, { method: 'DELETE', query: q(join(cwd.value, e.name)) }), t('files.deleted', { name: e.name }))) deleting.value = null
 }
 
-const downloadUrl = (e: Entry) => `${base}/content?path=${encodeURIComponent(join(cwd.value, e.name))}`
+const downloadUrl = (e: Entry) => `${base}/content?path=${encodeURIComponent(join(cwd.value, e.name))}&area=${area.value}`
 const icon = (e: Entry) => (e.type === 'dir' ? 'i-lucide-folder' : e.type === 'symlink' ? 'i-lucide-link' : 'i-lucide-file')
 function formatSize(n: number) {
   return n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KiB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MiB` : `${(n / 1024 ** 3).toFixed(2)} GiB`
@@ -128,7 +154,7 @@ const columns = computed<TableColumn<Entry>[]>(() => [
 <template>
   <div class="space-y-3">
     <div
-      v-if="configFiles?.length"
+      v-if="configFiles?.length && !staged"
       class="flex flex-wrap items-center gap-2"
     >
       <span class="text-sm text-muted">{{ t('files.config') }}</span>
@@ -144,12 +170,56 @@ const columns = computed<TableColumn<Entry>[]>(() => [
       />
     </div>
 
+    <UTabs
+      v-if="staging"
+      v-model="area"
+      :items="areaItems"
+      :content="false"
+      size="sm"
+      class="w-fit"
+    />
+    <div
+      v-if="staged"
+      class="space-y-2"
+    >
+      <p class="text-sm text-muted">
+        {{ t('files.staged.note') }}
+      </p>
+      <UAlert
+        v-if="stagedInfo.conflicts.length"
+        color="warning"
+        variant="subtle"
+        :title="t('files.staged.conflicts')"
+      >
+        <template #description>
+          <ul class="font-mono text-xs">
+            <li
+              v-for="c in stagedInfo.conflicts"
+              :key="c"
+            >
+              {{ c }}
+            </li>
+          </ul>
+        </template>
+      </UAlert>
+    </div>
+
     <div class="flex flex-wrap items-center gap-2">
       <UBreadcrumb
         :items="crumbs.map(c => ({ label: c.label, onClick: () => (cwd = c.path) }))"
         class="flex-1"
       />
       <template v-if="canWrite">
+        <UButton
+          v-if="staged"
+          :label="t('files.staged.discard')"
+          icon="i-lucide-undo-2"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          :disabled="!stagedInfo.count"
+          @click="discarding = true"
+        />
         <UButton
           :label="t('files.newFolder')"
           icon="i-lucide-folder-plus"
@@ -213,8 +283,22 @@ const columns = computed<TableColumn<Entry>[]>(() => [
             :name="icon(row.original)"
             class="size-4 shrink-0 text-muted"
           />
-          {{ row.original.name }}
+          {{ shownName(row.original) }}
         </button>
+        <UBadge
+          v-if="isMarker(row.original)"
+          :label="t('files.staged.deleted')"
+          color="neutral"
+          variant="subtle"
+          class="ms-2"
+        />
+        <UBadge
+          v-if="clash(row.original)"
+          :label="t('files.staged.clash')"
+          color="warning"
+          variant="subtle"
+          class="ms-2"
+        />
       </template>
       <template #size-cell="{ row }">
         <span class="font-mono text-xs text-muted">{{ row.original.type === 'file' ? formatSize(row.original.size) : '—' }}</span>
@@ -239,6 +323,15 @@ const columns = computed<TableColumn<Entry>[]>(() => [
             :aria-label="t('files.download')"
           />
           <template v-if="canWrite">
+            <UButton
+              v-if="staging && !staged"
+              icon="i-lucide-file-x"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              :aria-label="t('files.staged.markDelete')"
+              @click="markDelete(row.original)"
+            />
             <UButton
               icon="i-lucide-pencil-line"
               color="neutral"
@@ -339,6 +432,21 @@ const columns = computed<TableColumn<Entry>[]>(() => [
           form="file-prompt"
           :label="t('files.ok')"
           :disabled="!prompt?.value.trim()"
+        />
+      </template>
+    </UModal>
+
+    <UModal
+      :open="discarding"
+      :title="t('files.staged.discardTitle')"
+      :description="t('files.staged.discardHint')"
+      @update:open="(v) => { discarding = v }"
+    >
+      <template #footer>
+        <UButton
+          :label="t('files.staged.discardConfirm')"
+          color="neutral"
+          @click="discard"
         />
       </template>
     </UModal>

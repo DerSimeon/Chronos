@@ -94,6 +94,13 @@ async function killStack() {
 const logsFor = ref<string | null>(null)
 
 // Compose editor
+async function setStaging(enabled: boolean) {
+  try {
+    stack.value = await $fetch<Stack>(`/api/v1/stacks/${id}/staging`, { method: 'PUT', body: { enabled } })
+  } catch (e) {
+    toast.add({ title: t('stack.staging.failed'), description: errorMessage(e), color: 'error' })
+  }
+}
 const composeText = ref(stack.value?.compose ?? '')
 const composeIssues = ref<LintIssue[]>([])
 async function saveCompose() {
@@ -338,6 +345,7 @@ const composeLines = computed(() => composeText.value.split('\n').length)
             class="pt-3"
             :stack-id="id"
             :can-write="can('server:files:write')"
+            :staging="stack?.staging"
             :config-files="template?.configFiles"
           />
         </template>
@@ -474,6 +482,19 @@ const composeLines = computed(() => composeText.value.split('\n').length)
                   @click="saveVars"
                 />
               </div>
+            </DeckPanel>
+
+            <DeckPanel
+              v-if="stack"
+              :title="t('stack.staging.title')"
+            >
+              <USwitch
+                :model-value="stack.staging"
+                :label="t('stack.staging.label')"
+                :description="t('stack.staging.hint')"
+                :disabled="!can('stack:edit')"
+                @update:model-value="setStaging"
+              />
             </DeckPanel>
 
             <ResourcesPanel
