@@ -30,7 +30,8 @@ async function assertSafeToApply(stack: StagedStack) {
   const node = useNode(stack.nodeId)
   const cfg = await node.composeConfig(composeProject(stack), stack.compose)
   const dir = node.stackDir(stack.slug)
-  if (!cfg.ok || bindSources(cfg.config).some(src => exposesStaged(dir, src))) {
+  if (!cfg.ok) throw createError({ statusCode: 502, statusMessage: 'docker compose config failed', data: { code: 'compose_failed', output: cfg.error } })
+  if (bindSources(cfg.config).some(src => exposesStaged(dir, src))) {
     throw createError({ statusCode: 409, statusMessage: 'Staged files are not applied: a bind mount may expose the staging area to the containers', data: { code: 'staged_exposed' } })
   }
   const services = (cfg.config as { services?: Record<string, unknown> }).services ?? {}

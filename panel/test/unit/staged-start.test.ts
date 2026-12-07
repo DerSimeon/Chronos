@@ -114,7 +114,7 @@ describe('startWithStaged', () => {
 
   it('compose config failing: refuses to apply blind', async () => {
     node.composeConfig.mockResolvedValueOnce({ ok: false, error: 'bad' } as never)
-    await expect(startWithStaged(stack, noLog, start)).rejects.toMatchObject({ statusCode: 409, data: { code: 'staged_exposed' } })
+    await expect(startWithStaged(stack, noLog, start)).rejects.toMatchObject({ statusCode: 502, data: { code: 'compose_failed' } })
     expect(calls).toEqual(['check'])
   })
 

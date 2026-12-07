@@ -8,7 +8,7 @@ export default defineEventHandler(async (event) => {
   const { enabled } = await readValidatedBody(event, body.parse)
   if (!enabled) {
     const plan = await useNode(stack.nodeId).staged.check(stack.slug)
-    if (plan.replace.length || plan.remove.length) throw createError({ statusCode: 409, statusMessage: 'Files are still staged; deploy or discard them first', data: { code: 'staged_files' } })
+    if (plan.replace.length || plan.remove.length || plan.conflicts.length) throw createError({ statusCode: 409, statusMessage: 'Files are still staged; deploy or discard them first', data: { code: 'staged_files' } })
   }
   const updated = await usePrisma().stack.update({ where: { id: stack.id }, data: { staging: enabled }, include: { vars: true, ports: true } })
   await audit(event, { action: 'stack.staging', resourceType: 'stack', resourceId: stack.id, detail: { enabled } })

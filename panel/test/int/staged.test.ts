@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -127,7 +128,9 @@ describe.skipIf(!URL_)('staged deploys', { timeout: 300_000 }, () => {
 
   it('restart the primary service while a backup job runs: 409 busy', async () => {
     await stage(tpl, 'data/y.txt', 'y')
-    // The backup holds the stack's job lock; the restart is issued right after it is accepted (timing-sensitive: a very fast backup could finish first).
+    // Incompressible live data makes the backup take seconds, so it still holds the stack's job lock when the restart is issued.
+    const big = Buffer.from(Array.from({ length: 64 }, () => randomBytes(1 << 20))).toString('base64')
+    expect((await api('PUT', `/stacks/${tpl}/files/content?path=big.bin`, undefined, big)).status).toBeLessThan(300)
     const backup = await api('POST', `/stacks/${tpl}/backups`, { kind: 'files' })
     expect(backup.status).toBe(202)
     const r = await api('POST', `/stacks/${tpl}/services/valkey/restart`)

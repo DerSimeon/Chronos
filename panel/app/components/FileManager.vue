@@ -324,7 +324,7 @@ const columns = computed<TableColumn<Entry>[]>(() => [
           />
           <template v-if="canWrite">
             <UButton
-              v-if="staging && !staged"
+              v-if="staging && !staged && row.original.type === 'file'"
               icon="i-lucide-file-x"
               color="neutral"
               variant="ghost"

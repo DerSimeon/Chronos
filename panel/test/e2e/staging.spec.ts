@@ -26,7 +26,7 @@ test.afterAll(async ({ baseURL }) => {
 
 test('upload into staged, then discard all', async () => {
   await open(page, `/stacks/${stackId}`)
-  await page.getByRole('tab', { name: 'Files' }).click()
+  await page.getByRole('tab', { name: 'Files', exact: true }).click()
   await page.getByRole('tab', { name: 'Staged (0)' }).click()
   await page.locator('input[type=file]').setInputFiles({ name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
   await expect(page.getByRole('button', { name: 'a.txt' })).toBeVisible()

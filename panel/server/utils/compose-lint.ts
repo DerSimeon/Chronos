@@ -21,10 +21,10 @@ export function isInside(root: string, p: string) {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
 }
 
-/** Would mounting `source` give a container the stack's `staged/` folder (the stack root itself or anything in staged/)? */
+/** Would mounting `source` give a container the stack's `staged/` folder (staged/ itself, anything in it, or any ancestor such as the stack root)? */
 export function exposesStaged(stackRoot: string, source: string) {
-  const root = path.resolve(stackRoot)
-  return path.resolve(source) === root || isInside(path.join(root, 'staged'), source)
+  const staged = path.join(path.resolve(stackRoot), 'staged')
+  return isInside(source, staged) || isInside(staged, source)
 }
 
 /**

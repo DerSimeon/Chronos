@@ -72,6 +72,8 @@ describe('lintNormalizedCompose', () => {
 describe('exposesStaged', () => {
   it.each([
     [root, true],
+    [path.dirname(root), true],
+    [path.resolve('/'), true],
     [path.join(root, 'staged'), true],
     [path.join(root, 'staged', 'x'), true],
     [path.join(root, 'volumes', 'data'), false],
