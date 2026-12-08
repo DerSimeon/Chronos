@@ -122,6 +122,14 @@ No manual steps. Things that change:
 - Since 1.12.1, a restore loads each table as its owner; 1.12.0 pg backups restore with their roles read as data.
 - Since 1.12.2, restoring a pg backup drops each database in it first and disconnects its clients (the restore then recreates it), and every object is restored by its owner. Owners without LOGIN get it for the moment their objects load, then lose it again. Restores refuse an archive whose sha256 differs from the one recorded when it was made, and pg backups without a recorded sha256. Pre-1.12 single-database dumps go through the same owner-by-owner restore (no more `--no-owner`): every role that owns objects in them must exist.
 
+## Database management and upload URLs (1.14)
+
+No manual steps. Things that change:
+
+- The Databases tab can delete data: a login together with its schema or database (a checkbox, off by default), and databases or schemas that no Chronos login owns. Make a pg backup first; a drop can't be undone.
+- Two new login types: "Own database" can take over an existing, empty database of the same name owned by the superuser, and "Schemas in a database" gives a login new schemas in an existing database (for apps that share one). Logins of the new type are marked with a role comment and are carried in pg backups.
+- MCP clients without the files extension get `create_upload_url`: the agent uploads with `curl -T` to `PUT /uploads/<id>`, which takes no credentials (the single-use URL is the credential). A reverse proxy in front of the panel must pass `PUT /uploads/*` with large bodies (up to 2 GiB), like `/mcp/uploads/*`.
+
 ## Minecraft overview and MCP file uploads (1.13)
 
 No manual steps. Things that change:
