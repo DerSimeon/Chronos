@@ -1,0 +1,29 @@
+slug: cloudflared
+name: Cloudflare Tunnel
+description: Cloudflare Tunnel connector (cloudflared). Routes are set in the Zero Trust dashboard; attach the stack to the shared network of the stacks it should reach and point routes at http://<stack-slug>:<container-port>.
+kind: service
+version: 1
+icon: i-lucide-cloud
+primaryService: cloudflared
+console: false
+variables:
+  - key: TUNNEL_TOKEN
+    label: Tunnel token
+    description: The connector token from Zero Trust > Networks > Tunnels (the value after --token).
+    type: secret
+    required: true
+compose: |
+  services:
+    cloudflared:
+      image: cloudflare/cloudflared:2026.12.0
+      restart: unless-stopped
+      environment:
+        TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+      # Metrics stay inside the container; the healthcheck asks /ready there.
+      command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:2000", "run"]
+      healthcheck:
+        test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+        interval: 30s
+        timeout: 5s
+        start_period: 30s
+        retries: 3
