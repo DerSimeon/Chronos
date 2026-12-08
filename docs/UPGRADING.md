@@ -121,3 +121,11 @@ No manual steps. Things that change:
 - Since 1.12.1, downloading a pg backup also needs `database:read` (the archive holds every database and the logins' password hashes). Viewers and operators keep listing and restoring them.
 - Since 1.12.1, a restore loads each table as its owner; 1.12.0 pg backups restore with their roles read as data.
 - Since 1.12.2, restoring a pg backup drops each database in it first and disconnects its clients (the restore then recreates it), and every object is restored by its owner. Owners without LOGIN get it for the moment their objects load, then lose it again. Restores refuse an archive whose sha256 differs from the one recorded when it was made, and pg backups without a recorded sha256. Pre-1.12 single-database dumps go through the same owner-by-owner restore (no more `--no-owner`): every role that owns objects in them must exist.
+
+## Minecraft overview and MCP file uploads (1.13)
+
+No manual steps. Things that change:
+
+- New scopes `mc:read` (the Minecraft page) and `mc:report` (the Velocity plugin's token) go to admin only. Give `mc:read` to other roles under Access → Roles if they should see the page. Give `mc:report` only to the plugin's service-account token.
+- The Velocity plugin is a separate jar attached to the GitHub release (`chronos-velocity-<version>.jar`); see `plugins/velocity/README.md`.
+- MCP clients that declare the `io.modelcontextprotocol/files` extension get `upload_file` with a `file` argument. Others keep the base64 variant. A reverse proxy in front of the panel must pass `PUT /mcp/uploads/*` with large bodies (up to 2 GiB) for out-of-band uploads.
