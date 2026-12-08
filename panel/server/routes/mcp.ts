@@ -1,4 +1,5 @@
-import { createMcpHandler, isLegacyRequest, McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server'
+import { CLIENT_CAPABILITIES_META_KEY, createMcpHandler, createRequestStateCodec, isLegacyRequest, McpServer, MissingRequiredClientCapabilityError, ProtocolError, ProtocolErrorCode, WebStandardStreamableHTTPServerTransport, type ServerContext } from '@modelcontextprotocol/server'
+import { createHash } from 'node:crypto'
 import * as z from 'zod'
 import type { Template } from '../utils/templates'
 
@@ -16,11 +17,14 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 401, statusMessage: 'Sign in with an MCP client or send an API token', data: { code: 'unauthorized' } })
   }
   const headers = { authorization: getHeader(event, 'authorization')!, [MCP_INTERNAL_HEADER]: MCP_INTERNAL_KEY, [MCP_IP_HEADER]: clientIp(event) }
-  const server = mcpServer(<T>(path: string, opts: ApiOpts = {}) => $fetch<T>(path, { ...opts, headers: { ...opts.headers, ...headers } } as never) as Promise<T>)
+  const req = toWebRequest(event)
+  // Files extension declared on this request (2026-07-28 envelope)? Decides which upload_file variant is listed and called.
+  const msg = await req.clone().json().catch(() => null) as { params?: { _meta?: Record<string, unknown> } } | null
+  const files = filesDeclared(msg?.params?._meta?.[CLIENT_CAPABILITIES_META_KEY])
+  const server = mcpServer(<T>(path: string, opts: ApiOpts = {}) => $fetch<T>(path, { ...opts, headers: { ...opts.headers, ...headers } } as never) as Promise<T>, p.id, files)
   ;(await mcpSkills()).attach(server)
   // Per request: the tools carry this caller's token. JSON answers for both protocol eras (no SSE needed: no
   // server-initiated messages), and room for upload_file's base64.
-  const req = toWebRequest(event)
   if (await isLegacyRequest(req.clone(), undefined, { maxRequestBodySize: MCP_BODY_MAX })) {
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
     await server.connect(transport)
@@ -62,16 +66,29 @@ type ExtraPortArg = z.infer<typeof extraPortArg>
 const brief = <T extends { compose?: unknown }>({ compose: _, ...s }: T) => s
 
 /** REST errors become tool errors the agent can read (403 = the sign-in lacks the scope or the stack). */
-function tool<A>(fn: (args: A) => Promise<ReturnType<typeof text>>) {
-  return async (args: A) => {
+function tool<A>(fn: (args: A, ctx?: ServerContext) => Promise<ReturnType<typeof text>>) {
+  return async (args: A, ctx?: ServerContext) => {
     try {
-      return await fn(args)
+      return await fn(args, ctx)
     } catch (e) {
+      // Protocol errors (bad requestState, missing client capability) answer as JSON-RPC errors, per the files extension.
+      if (e instanceof ProtocolError) throw e
       const err = e as { statusCode?: number, statusMessage?: string, data?: { statusMessage?: string, data?: { issues?: unknown } }, message?: string }
       const issues = err.data?.data?.issues ? `\n${JSON.stringify(err.data.data.issues)}` : ''
       return { isError: true, ...text(`${err.statusCode ?? 'error'}: ${err.data?.statusMessage ?? err.statusMessage ?? err.message ?? 'failed'}${issues}`) }
     }
   }
+}
+
+/** Inline FileInput data: strict base64, the declared size, the digest if given. A string is the error to report. */
+function decodeInline(file: FileInput): Buffer | string {
+  const data = file.data!
+  if (file.size > MAX_INLINE) return `Inline files are limited to ${MAX_INLINE / 1024 ** 2} MiB; send it out of band.`
+  if (data.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) return 'data is not valid base64.'
+  const body = Buffer.from(data, 'base64')
+  if (body.length !== file.size) return `data decodes to ${body.length} bytes, size says ${file.size}.`
+  if (file.digest && createHash('sha256').update(body).digest('base64url') !== file.digest.value) return 'Digest mismatch: data differs from the file.'
+  return body
 }
 
 /** Jobs (deploy, backup, restore, schedule runs) answer 202 at once: wait for the end, or hand back the run id. */
@@ -97,8 +114,13 @@ async function logLines(api: Api, stackId: string, service: string, n: number) {
 // eslint-disable-next-line no-control-regex
 const plain = (s: string) => s.replace(/\x1B(?:\[[0-?]*[ -/]*[@-~]|[=>]|\][^\x07]*\x07)/g, '').replace(/[\x00-\x08\x0B-\x1F\x7F]/g, '')
 
-function mcpServer(api: Api) {
-  const server = new McpServer({ name: 'chronos', version: '1.0.0' })
+function mcpServer(api: Api, principal: string, files: { upload: boolean } | null) {
+  // requestState is signed and bound to this token; the pending upload it names is single use (mcp-files.ts).
+  const codec = createRequestStateCodec<{ u: string }>({ key: STATE_KEY, ttlSeconds: STATE_TTL_S, bind: () => principal })
+  const server = new McpServer({ name: 'chronos', version: '1.0.0' }, {
+    capabilities: { extensions: { [FILES_EXT]: { upload: {}, maxInlineBytes: MAX_INLINE } } },
+    requestState: { verify: codec.verify }
+  })
   const findStack = async (ref: string) => {
     const stacks = await api<StackDto[]>('/api/v1/stacks')
     const s = stacks.find(x => x.id === ref || x.slug === ref || x.name.toLowerCase() === ref.toLowerCase())
@@ -252,7 +274,56 @@ function mcpServer(api: Api) {
     return text(`Wrote ${r.bytes} bytes to ${area === 'staged' ? 'staged ' : ''}${path}`)
   }))
 
-  server.registerTool('upload_file', {
+  // Clients with the files extension send a FileInput (inline base64, or out of band for big files).
+  const uploadInput = { stack: stackArg, path: z.string().min(1), area: areaArg, file: fileInputSchema }
+  // Listed through McpServer; called through the tools/call override at the end (it needs JSON-RPC errors and upload_required).
+  if (files) server.registerTool('upload_file', {
+    title: 'Upload a file',
+    description: `Writes any file (zip, jar, image) under the stack's volumes/ folder or staged (area staged), creating or replacing it. Up to ${FILE_MAX / 1024 ** 3} GiB. For files on the internet, fetch_url is far cheaper.`,
+    inputSchema: uploadInput,
+    annotations: destructive
+  }, () => text('unreachable'))
+  const uploadFile = tool(async (args: { stack: string, path: string, area: string, file: FileInput }, ctx?: ServerContext) => {
+    const { stack, path, area, file } = args
+    const s = await findStack(stack)
+    const where = `${area === 'staged' ? 'staged ' : ''}${path}`
+    const state = ctx?.mcpReq.requestState<{ u: string }>()
+    if (state) {
+      // Retry after the out-of-band transfer: same call, same caller (codec bind), state used once.
+      const u = consumeUpload(state.u)
+      // A failed check never leaves the staged bytes behind.
+      const fail = async (msg: string) => {
+        if (u) await api(`/api/v1/stacks/${u.stackId}/files`, { method: 'DELETE', query: { path: chunkTemp(u.path, state.u), area: u.area } }).catch(() => {})
+        return { isError: true, ...text(msg) }
+      }
+      if (!u || u.args !== argsHash(args)) {
+        await fail('')
+        throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Invalid or expired requestState')
+      }
+      if (typeof u.received !== 'object' || u.received.bytes !== file.size) return fail('The file did not arrive: upload it to the target, then retry.')
+      if (file.digest && file.digest.value !== u.received.sha256) return fail('Digest mismatch: the uploaded bytes differ from the file.')
+      const r = await api<{ bytes: number }>(`/api/v1/stacks/${s.id}/files/chunk`, { method: 'PUT', query: { path, area, upload: state.u, offset: file.size, last: '1' }, body: Buffer.alloc(0), headers: OCTET })
+      return text(`Wrote ${r.bytes} bytes to ${where}`)
+    }
+    if (file.size === 0 || file.data !== undefined) {
+      const body = file.size === 0 ? Buffer.alloc(0) : decodeInline(file)
+      if (typeof body === 'string') return { isError: true, ...text(body) }
+      const r = await api<{ bytes: number }>(`/api/v1/stacks/${s.id}/files/content`, { method: 'PUT', query: { path, area }, body, headers: OCTET })
+      return text(`Wrote ${r.bytes} bytes to ${where}`)
+    }
+    if (!files?.upload) throw new MissingRequiredClientCapabilityError({ requiredCapabilities: { extensions: { [FILES_EXT]: { upload: {} } } } })
+    // ponytail: write access is checked when the bytes arrive (files/chunk), not here; a pre-check would need its own endpoint.
+    const id = issueUpload({ principal, stackId: s.id, path, area, size: file.size, args: argsHash(args) })
+    return {
+      resultType: 'upload_required',
+      // The SDK's tools/call result check requires content; the extension ignores it.
+      content: [],
+      uploads: [{ fileId: file.id, path: `/uploads/${id}`, method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, credentials: 'include', expiresAt: new Date(Date.now() + TARGET_TTL_MS).toISOString() }],
+      requestState: await codec.mint({ u: id }, ctx)
+    } as never
+  })
+
+  if (!files) server.registerTool('upload_file', {
     title: 'Upload a binary file',
     description: `Writes any file (zip, jar, image) from base64 under the stack's volumes/ folder or staged (area staged), creating or replacing it. Up to ${UPLOAD_PIECE / 1024 ** 2} MiB decoded per call. Larger files: send pieces with the same upload id (8-64 letters, digits, - or _), offset = bytes already sent, last: true on the final piece; the file appears only after the last one. A wrong offset answers with the size to continue from. For files on the internet, fetch_url is far cheaper.`,
     inputSchema: {
@@ -419,5 +490,20 @@ function mcpServer(api: Api) {
     return text(`${r.action}: ${r.status}${r.exitCode != null ? ` (exit ${r.exitCode})` : ''}\n${r.output.split('\n').slice(-40).join('\n')}`)
   }))
 
+  if (files) {
+    // McpServer turns every thrown error into isError and reshapes results, but the files extension needs JSON-RPC
+    // errors (-32602 bad requestState, -32021 missing upload capability) and the upload_required result.
+    // ponytail: _getRequestHandler is SDK-internal (protected); the live MCP test catches a change on upgrade.
+    const low = server.server as unknown as { _getRequestHandler(m: string): (req: CallReq, ctx: ServerContext) => Promise<unknown> }
+    const toolsCall = low._getRequestHandler('tools/call')
+    const uploadArgs = z.object(uploadInput)
+    server.server.setRequestHandler('tools/call', async (req, ctx) => {
+      if (req.params.name !== 'upload_file') return toolsCall(req, ctx) as never
+      const args = uploadArgs.safeParse(req.params.arguments ?? {})
+      if (!args.success) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Invalid arguments for upload_file: ${z.prettifyError(args.error)}`)
+      return await uploadFile(args.data, ctx) as never
+    })
+  }
   return server
 }
+type CallReq = { params: { name: string, arguments?: Record<string, unknown> } }

@@ -290,6 +290,35 @@ describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () 
     expect(read.result.contents[0].text, JSON.stringify(read)).toMatch(/^---\nname: chronos-files\n[\s\S]*upload_file/)
   })
 
+  it('upload_file with the files extension: upload_required, PUT to the target, retry with requestState', async () => {
+    const p = pkce()
+    const code = await consent(p.challenge, ['stack:read', 'server:files:read', 'server:files:write'])
+    const bearer = (await token({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: p.verifier, resource: `${URL_}/mcp` })).json.access_token as string
+    const EXT = { extensions: { 'io.modelcontextprotocol/files': { upload: {} } } }
+    const rpc2026 = (method: string, params: Record<string, unknown>, caps: unknown = EXT) => call('POST', '/mcp', {
+      jsonrpc: '2.0', id: ++rpcId, method,
+      params: { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'int', version: '0' }, 'io.modelcontextprotocol/clientCapabilities': caps } }
+    }, { 'authorization': `Bearer ${bearer}`, 'accept': 'application/json, text/event-stream', 'mcp-protocol-version': '2026-07-28', 'mcp-method': method, ...(params.name ? { 'mcp-name': String(params.name) } : {}) })
+    const bin = randomBytes(70_000)
+    const args = { stack: stackId, path: 'bin/ext.dat', file: { id: 'f1', mimeType: 'application/octet-stream', size: bin.length, digest: { algorithm: 'sha-256', value: createHash('sha256').update(bin).digest('base64url') } } }
+    const listed = (await rpc2026('tools/list', {})).json
+    expect(listed.result.tools.find((t: { name: string }) => t.name === 'upload_file').inputSchema.properties.file['x-mcp-file']).toBeTruthy()
+
+    const first = (await rpc2026('tools/call', { name: 'upload_file', arguments: args })).json.result
+    expect(first.resultType, JSON.stringify(first)).toBe('upload_required')
+    const target = first.uploads[0]
+    expect(target).toMatchObject({ fileId: 'f1', method: 'PUT', credentials: 'include' })
+    expect((await fetch(`${URL_}/mcp${target.path}`, { method: 'PUT', headers: { authorization: `Bearer ${bearer}` }, body: bin })).status).toBe(204)
+    // Other tools go through McpServer as before (the tools/call override delegates).
+    expect((await rpc2026('tools/call', { name: 'list_stacks', arguments: {} })).json.result.content[0].text).toContain(stackId)
+    const done = (await rpc2026('tools/call', { name: 'upload_file', arguments: args, requestState: first.requestState })).json
+    expect(done.result?.content?.[0]?.text, JSON.stringify(done)).toBe(`Wrote ${bin.length} bytes to bin/ext.dat`)
+    const back = Buffer.from(await (await fetch(`${URL_}/api/v1/stacks/${stackId}/files/content?path=bin/ext.dat`, { headers: { cookie } })).arrayBuffer())
+    expect(back.equals(bin)).toBe(true)
+    expect((await rpc2026('tools/call', { name: 'upload_file', arguments: args, requestState: first.requestState })).json.error?.code).toBe(-32602)
+    expect((await rpc2026('tools/call', { name: 'upload_file', arguments: args }, { extensions: { 'io.modelcontextprotocol/files': {} } })).json.error?.code).toBe(-32021)
+  })
+
   it('set_env: merges into the main service, "" removes, replace starts over', async () => {
     const p = pkce()
     const code = await consent(p.challenge, ['stack:read', 'stack:edit'])

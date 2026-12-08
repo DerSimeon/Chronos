@@ -25,6 +25,9 @@ Pick the cheapest way in:
    The file appears only after the last piece. If a piece fails, the answer names the offset to continue from.
    Base64 costs context: past a few pieces, ask the user to upload in the web UI or over SFTP instead.
 
+If your client supports the MCP files extension, `upload_file` instead takes a `file` argument (a file the user picked,
+up to 2 GiB) next to `stack`, `path` and `area`; the client sends the bytes itself, outside your context.
+
 ## Archives
 
 `extract_archive` unpacks a zip, tar or tar.gz into a folder (default: the archive's own folder), replacing files with
