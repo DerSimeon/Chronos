@@ -131,7 +131,7 @@ const copy = (s: string) => navigator.clipboard.writeText(s)
         class="flex flex-wrap items-center gap-3 border-b border-default py-2 text-sm last:border-b-0"
       >
         <span class="w-40 font-mono text-highlighted">{{ l.name }}</span>
-        <span class="w-36 text-muted">{{ t(`db.mode_${l.mode}`) }}</span>
+        <span class="w-52 text-muted">{{ t(`db.mode_${l.mode}`) }}</span>
         <span class="font-mono text-toned">{{ l.database }}</span>
         <span
           v-for="tg in l.targets"
@@ -190,7 +190,7 @@ const copy = (s: string) => navigator.clipboard.writeText(s)
           <USelect
             v-model="form.mode"
             :items="modes"
-            class="w-56"
+            class="w-64"
           />
         </UFormField>
         <template v-if="form.mode === 'schemas'">
