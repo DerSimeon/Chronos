@@ -24,7 +24,10 @@ Chronos is a self-hosted panel. Each **stack** is one Docker Compose project (`c
 - Environment: `set_env` adds or changes plain env vars on a service (they override the template's); they apply on the
   next `deploy up` or `redeploy` (a restart keeps the old values). Never put tokens or passwords there: those go into secret env, which the user sets in the Secrets panel.
 - Databases: on a Postgres stack, `list_databases` shows logins; `create_db_login` makes a login for an app stack and
-  puts its URL into that stack's secret env (no password reaches you). Two apps sharing one database: the owner gets
+  puts its URL into that stack's secret env (no password reaches you). An app that wants host, database, user and
+  password separately (e.g. LuckPerms): pass `passwordEnvName` (e.g. `LUCKPERMS_DATA_PASSWORD`) and set the other three
+  with `set_env` (host `<db stack slug>-<db service>:5432`). A login made without it: the user adds secret env
+  `<db slug>/CHRONOS_DB_<NAME>_URL#password` in the Secrets panel; a secret file can use `${secret:<db slug>/CHRONOS_DB_<NAME>_URL#password}`. Two apps sharing one database: the owner gets
   `mode: database, adopt: true` (takes over an existing, empty database of the same name), the other `mode: schemas` with
   `database` and its `schemas`; grants between them belong in the apps' own migrations. It needs the elevated stack:secrets scope: on a 403, ask the user to grant it. Then `deploy redeploy` both stacks it names.
   `delete_db_login` keeps the data but cuts the app off; with `dropData` the login's schema or database is gone for good:

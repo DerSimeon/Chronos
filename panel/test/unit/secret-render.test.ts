@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { containerTargets, fillSecrets, FOLDER_COPY_MAX_BYTES, FOLDER_COPY_MAX_FILES, folderCopyable, isBindRoot, parseSecretRef, secretEnvNameIssue, secretFileName, secretOverride, secretRefs } from '../../server/utils/secret-render'
+import { containerTargets, fillSecrets, FOLDER_COPY_MAX_BYTES, FOLDER_COPY_MAX_FILES, folderCopyable, isBindRoot, parseSecretRef, refValue, secretEnvNameIssue, secretFileName, secretOverride, secretRefs } from '../../server/utils/secret-render'
 
 describe('secretRefs', () => {
   it.each([
@@ -8,7 +8,9 @@ describe('secretRefs', () => {
     ['deduplicated', '${secret:a/X} ${secret:a/X} ${secret:b/X}', [{ slug: 'a', key: 'X' }, { slug: 'b', key: 'X' }]],
     ['plain vars are not secrets', '${X} ${secret:X} $secret:a/X', []],
     ['no traversal or uppercase slug', '${secret:../X} ${secret:A/X} ${secret:a/b/X}', []],
-    ['key must start with a letter or _', '${secret:a/1X}', []]
+    ['key must start with a letter or _', '${secret:a/1X}', []],
+    ['#password is its own ref', '${secret:db/U_URL} ${secret:db/U_URL#password}', [{ slug: 'db', key: 'U_URL' }, { slug: 'db', key: 'U_URL', part: 'password' }]],
+    ['no other parts', '${secret:db/U_URL#user} ${secret:db/U_URL#}', []]
   ])('%s', (_n, text, out) => expect(secretRefs(text)).toEqual(out))
 })
 
@@ -69,7 +71,10 @@ describe('secret env', () => {
     ['haven/1KEY', null],
     ['haven/KEY/x', null],
     ['../etc/KEY', null],
-    ['haven', null]
+    ['haven', null],
+    ['db/CHRONOS_DB_U_URL#password', { slug: 'db', key: 'CHRONOS_DB_U_URL', part: 'password' }],
+    ['db/U_URL#user', null],
+    ['db/U_URL#password#password', null]
   ])('ref %s', (ref, out) => expect(parseSecretRef(ref)).toEqual(out))
 
   it.each([
@@ -115,4 +120,18 @@ describe('writable folder copy', () => {
     ['data/config', false],
     ['dat', false]
   ])('bind root %s', (rel, out) => expect(isBindRoot(cfg, root, rel)).toBe(out))
+})
+
+describe('#password refs', () => {
+  const pw = { slug: 'db', key: 'U_URL', part: 'password' as const }
+  it('fills the password and the whole URL side by side', () => {
+    const url = 'postgres://u:p%40ss%2F%3A@db-postgres:5432/app'
+    const values = new Map([['db/U_URL', refValue({ slug: 'db', key: 'U_URL' }, url)!], ['db/U_URL#password', refValue(pw, url)!]])
+    expect(fillSecrets('url=${secret:db/U_URL}\npw=${secret:db/U_URL#password}', values)).toBe(`url=${url}\npw=p@ss/:`)
+  })
+  it.each([
+    ['not a URL', 'hunter2'],
+    ['URL without password', 'postgres://u@h/db'],
+    ['bad escape', 'postgres://u:%E0%A4@h/db']
+  ])('null for %s', (_n, v) => expect(refValue(pw, v)).toBeNull())
 })

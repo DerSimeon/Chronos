@@ -38,7 +38,7 @@ export default defineEventHandler(async (event) => {
   }
   await pgRun(stack, pg, deleteLoginSql(name, pg.user, inv.databases.filter(d => d.connectable).map(d => d.name)))
 
-  const env = await usePrisma().secretEnv.findMany({ where: { ref: `${stack.slug}/${key}` }, select: { stackId: true, name: true } })
+  const env = await usePrisma().secretEnv.findMany({ where: { ref: { in: loginRefs(`${stack.slug}/${key}`) } }, select: { stackId: true, name: true } })
   await undoHandOff(stack, name)
   const dropped = dropData === '1' && mode ? mode : null
   await audit(event, { action: 'pg.login.delete', resourceType: 'stack', resourceId: stack.id, detail: { name, envRemoved: env, dropData: !!dropped } })

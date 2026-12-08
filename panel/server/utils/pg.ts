@@ -32,7 +32,7 @@ export async function pgInventory(stack: PgStack, pg: PgTarget): Promise<PgInven
  * Checks for handing a login's URL to `targetId` (nothing is written yet): it puts a secret into that stack and
  * joins both to a network, so it needs stack:secrets on both stacks, stack:edit on the target and network:write.
  */
-export async function handoffTarget(event: H3Event, stack: PgStack, targetId: string, envName: string) {
+export async function handoffTarget(event: H3Event, stack: PgStack, targetId: string, envName: string, passwordEnvName?: string) {
   await requireScope(event, 'stack:secrets', stack.id)
   await requireScope(event, 'stack:edit', targetId)
   await requireScope(event, 'stack:secrets', targetId)
@@ -44,36 +44,41 @@ export async function handoffTarget(event: H3Event, stack: PgStack, targetId: st
   if (target.nodeId !== stack.nodeId) throw createError({ statusCode: 422, statusMessage: 'The stacks are on different nodes', data: { code: 'invalid_target' } })
   if (!target.primaryService) throw createError({ statusCode: 409, statusMessage: 'Secret env needs a primary service', data: { code: 'no_primary' } })
   const custom = envOf(target)[target.primaryService] ?? {}
-  const issue = secretEnvNameIssue(envName, target.vars.map(v => v.key)) ?? (Object.hasOwn(custom, envName) ? 'Already set as custom env' : null)
-  if (issue) throw createError({ statusCode: 422, statusMessage: `${envName}: ${issue}`, data: { code: 'invalid_env' } })
-  if (await db.secretEnv.findUnique({ where: { stackId_name: { stackId: target.id, name: envName } } })) {
-    throw createError({ statusCode: 409, statusMessage: `${target.name} already has secret env ${envName}`, data: { code: 'env_taken' } })
+  if (passwordEnvName === envName) throw createError({ statusCode: 422, statusMessage: `${envName}: Used twice`, data: { code: 'invalid_env' } })
+  for (const name of passwordEnvName ? [envName, passwordEnvName] : [envName]) {
+    const issue = secretEnvNameIssue(name, target.vars.map(v => v.key)) ?? (Object.hasOwn(custom, name) ? 'Already set as custom env' : null)
+    if (issue) throw createError({ statusCode: 422, statusMessage: `${name}: ${issue}`, data: { code: 'invalid_env' } })
+    if (await db.secretEnv.findUnique({ where: { stackId_name: { stackId: target.id, name } } })) {
+      throw createError({ statusCode: 409, statusMessage: `${target.name} already has secret env ${name}`, data: { code: 'env_taken' } })
+    }
   }
   return target
 }
 
 /**
  * Stores the URL as the database stack's CHRONOS_DB_<NAME>_URL secret, shares it with the target, sets it as the
- * target's secret env and puts both on their pair network. Returns the slugs that need a redeploy.
+ * target's secret env (with passwordEnvName also the password alone, `<ref>#password`) and puts both on their pair
+ * network. Returns the slugs that need a redeploy.
  */
-export async function handOff(event: H3Event, stack: PgStack, pg: PgTarget, target: Awaited<ReturnType<typeof handoffTarget>>, o: { name: string, password: string, database: string, envName: string }) {
+export async function handOff(event: H3Event, stack: PgStack, pg: PgTarget, target: Awaited<ReturnType<typeof handoffTarget>>, o: { name: string, password: string, database: string, envName: string, passwordEnvName?: string }) {
   const db = usePrisma()
   const node = useNode(stack.nodeId)
   const key = loginVar(o.name)
   const ref = `${stack.slug}/${key}`
+  const env = [{ name: o.envName, ref }, ...(o.passwordEnvName ? [{ name: o.passwordEnvName, ref: `${ref}#password` }] : [])]
   const url = connectionUrl({ user: o.name, password: o.password, host: `${stack.slug}-${pg.service}`, database: o.database })
   const net = pairNetwork(stack.id, target.id)
   await db.$transaction([
     // A role dropped outside the panel can leave these behind: replace them.
-    db.secretEnv.deleteMany({ where: { ref } }),
+    db.secretEnv.deleteMany({ where: { ref: { in: loginRefs(ref) } } }),
     db.secretShare.deleteMany({ where: { ownerStackId: stack.id, key } }),
     db.stackVar.deleteMany({ where: { stackId: stack.id, key } }),
     db.stackVar.create({ data: { stackId: stack.id, key, value: seal(url), secret: true } }),
     db.secretShare.create({ data: { ownerStackId: stack.id, key, targetStackId: target.id } }),
-    db.secretEnv.create({ data: { stackId: target.id, name: o.envName, ref } })
+    db.secretEnv.createMany({ data: env.map(e => ({ stackId: target.id, ...e })) })
   ])
   await audit(event, { action: 'stack.secret.share', resourceType: 'stack', resourceId: stack.id, detail: { key, stackIds: [target.id] } })
-  await audit(event, { action: 'stack.secret.env', resourceType: 'stack', resourceId: target.id, detail: { added: { name: o.envName, ref } } })
+  for (const added of env) await audit(event, { action: 'stack.secret.env', resourceType: 'stack', resourceId: target.id, detail: { added } })
 
   await node.networks.ensure(dockerNetwork(net))
   if ((await db.network.createMany({ data: [{ name: net, nodeId: stack.nodeId }], skipDuplicates: true })).count) {
@@ -94,12 +99,15 @@ export async function handOff(event: H3Event, stack: PgStack, pg: PgTarget, targ
   return redeploy
 }
 
+/** Secret env refs that use a login's URL var `ref`: the URL and its password. */
+export const loginRefs = (ref: string) => [ref, `${ref}#password`]
+
 /** Removes what handOff wrote for a login: its URL var, the share, secret env using it. */
 export async function undoHandOff(stack: { id: string, slug: string }, name: string) {
   const db = usePrisma()
   const key = loginVar(name)
   await db.$transaction([
-    db.secretEnv.deleteMany({ where: { ref: `${stack.slug}/${key}` } }),
+    db.secretEnv.deleteMany({ where: { ref: { in: loginRefs(`${stack.slug}/${key}`) } } }),
     db.secretShare.deleteMany({ where: { ownerStackId: stack.id, key } }),
     db.stackVar.deleteMany({ where: { stackId: stack.id, key } })
   ])

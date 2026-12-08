@@ -46,11 +46,11 @@ watch(() => data.value?.env, (e, old) => {
   if (JSON.stringify(env.value) === JSON.stringify(old ?? [])) env.value = (e ?? []).map(x => ({ ...x }))
 }, { immediate: true })
 const envDirty = computed(() => JSON.stringify(env.value) !== JSON.stringify(data.value?.env ?? []))
-/** Secrets this stack may use: its own secret vars and those shared with it. */
+/** Secrets this stack may use: its own secret vars and those shared with it; a database login's URL also as `#password`. */
 const refItems = computed(() => [
   ...(data.value?.own ?? []).map(s => `${data.value!.slug}/${s.key}`),
   ...(data.value?.shared ?? []).map(s => `${s.slug}/${s.key}`)
-])
+].flatMap(r => /\/CHRONOS_DB_[A-Z0-9_]+_URL$/.test(r) ? [r, `${r}#password`] : [r]))
 async function saveEnv() {
   try {
     await $fetch(`/api/v1/stacks/${props.stack.id}/secrets/env`, { method: 'PUT', body: { env: env.value.filter(e => e.name.trim()).map(e => ({ name: e.name.trim(), ref: e.ref })) } })

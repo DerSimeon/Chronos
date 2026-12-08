@@ -444,7 +444,7 @@ function mcpServer(api: Api, principal: string, files: { upload: boolean } | nul
 
   server.registerTool('create_db_login', {
     title: 'Create database login',
-    description: 'Creates a Postgres login on a database stack and hands its connection URL to another stack as secret env (default DATABASE_URL). mode schema = a schema named after the login in the database of the stack; database = its own database (adopt: take over the existing superuser-owned database of the same name); schemas = new schemas it owns in an existing database of the stack (database + schemas), e.g. an app sharing a game database. The password never leaves Chronos. Needs stack:secrets on both stacks (an elevated scope the user must have granted this sign-in). Both stacks join a shared network and need a deploy redeploy (listed in the answer) before the app sees the URL.',
+    description: 'Creates a Postgres login on a database stack and hands its connection URL to another stack as secret env (default DATABASE_URL); passwordEnvName also hands over the password alone, for apps that want host, database, user and password separately (set those three with set_env: host <db stack slug>-<db service>, port 5432). mode schema = a schema named after the login in the database of the stack; database = its own database (adopt: take over the existing superuser-owned database of the same name); schemas = new schemas it owns in an existing database of the stack (database + schemas), e.g. an app sharing a game database. The password never leaves Chronos. Needs stack:secrets on both stacks (an elevated scope the user must have granted this sign-in). Both stacks join a shared network and need a deploy redeploy (listed in the answer) before the app sees the URL.',
     inputSchema: {
       stack: stackArg.describe('The database stack'),
       name: z.string().describe('Login name: lowercase letters, digits, _'),
@@ -453,12 +453,13 @@ function mcpServer(api: Api, principal: string, files: { upload: boolean } | nul
       database: z.string().optional().describe('schemas mode: the existing database'),
       schemas: z.array(z.string()).optional().describe('schemas mode: new schema names (1-8)'),
       target: stackArg.describe('The stack that gets the URL'),
-      envName: z.string().default('DATABASE_URL')
+      envName: z.string().default('DATABASE_URL'),
+      passwordEnvName: z.string().optional().describe('Also put the password alone in this secret env, e.g. LUCKPERMS_DATA_PASSWORD')
     },
     annotations: additive
-  }, tool(async ({ stack, name, mode, adopt, database, schemas, target, envName }: { stack: string, name: string, mode: string, adopt: boolean, database?: string, schemas?: string[], target: string, envName: string }) => {
+  }, tool(async ({ stack, name, mode, adopt, database, schemas, target, envName, passwordEnvName }: { stack: string, name: string, mode: string, adopt: boolean, database?: string, schemas?: string[], target: string, envName: string, passwordEnvName?: string }) => {
     const [s, tg] = [await findStack(stack), await findStack(target)]
-    return json(await api(`/api/v1/stacks/${s.id}/pg/logins`, { method: 'POST', body: { name, mode, adopt, database, schemas, targetStackId: tg.id, envName } }))
+    return json(await api(`/api/v1/stacks/${s.id}/pg/logins`, { method: 'POST', body: { name, mode, adopt, database, schemas, targetStackId: tg.id, envName, passwordEnvName } }))
   }))
 
   server.registerTool('delete_db_login', {

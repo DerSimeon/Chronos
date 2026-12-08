@@ -27,7 +27,7 @@ const { handoffTarget } = await import('../../server/utils/pg')
 
 const ALL = [`stack:secrets@${PG}`, `stack:edit@${APP}`, `stack:secrets@${APP}`, 'network:write']
 const pgStack = { id: PG, nodeId: 'local' } as never
-const run = (targetId = APP, envName = 'DATABASE_URL') => handoffTarget({} as never, pgStack, targetId, envName)
+const run = (targetId = APP, envName = 'DATABASE_URL', passwordEnvName?: string) => handoffTarget({} as never, pgStack, targetId, envName, passwordEnvName)
 
 beforeEach(() => {
   granted = new Set(ALL)
@@ -68,5 +68,17 @@ describe('handoffTarget target rules', () => {
   })
   it.each(['COMPOSE_FILE', 'PATH', '1BAD'])('reserved or invalid env name %s', async (envName) => {
     await expect(run(APP, envName)).rejects.toMatchObject({ statusCode: 422, data: { code: 'invalid_env' } })
+  })
+  it.each([
+    ['same as envName', 'DATABASE_URL', () => {}, 422, 'invalid_env'],
+    ['reserved', 'DOCKER_HOST', () => {}, 422, 'invalid_env'],
+    ['a stack variable', 'DB_PASS', () => { t().vars = [{ key: 'DB_PASS' }] }, 422, 'invalid_env'],
+    ['custom env', 'DB_PASS', () => { t().env = { web: { DB_PASS: 'x' } } }, 422, 'invalid_env']
+  ] as const)('password env name: %s', async (_n, name, setup, statusCode, code) => {
+    setup()
+    await expect(run(APP, 'DATABASE_URL', name)).rejects.toMatchObject({ statusCode, data: { code } })
+  })
+  it('password env name passes when free', async () => {
+    await expect(run(APP, 'DATABASE_URL', 'LUCKPERMS_DATA_PASSWORD')).resolves.toMatchObject({ id: APP })
   })
 })

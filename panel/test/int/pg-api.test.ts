@@ -86,7 +86,7 @@ describe.skipIf(!URL_ || !process.env.CHRONOS_PG_IT)('database logins via the AP
   })
 
   it('creates a schema login handed to the app stack; the app connects with it after a redeploy', async () => {
-    const r = await api('POST', `/stacks/${dbStack.id}/pg/logins`, { name: 'app1', targetStackId: app.id })
+    const r = await api('POST', `/stacks/${dbStack.id}/pg/logins`, { name: 'app1', targetStackId: app.id, passwordEnvName: 'DB_PASSWORD' })
     expect(r.status, JSON.stringify(r.json)).toBe(200)
     expect(r.json.password).toBeUndefined()
     expect(r.json.redeploy.sort()).toEqual([dbStack.slug, app.slug].sort())
@@ -99,6 +99,8 @@ describe.skipIf(!URL_ || !process.env.CHRONOS_PG_IT)('database logins via the AP
     const out = await shIn(app.slug, 'psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -Atc "create table if not exists t(x int); select current_user || \'/\' || current_schema()"')
     expect(out).toBe('app1/app1')
     expect(await shIn(app.slug, 'psql "$DATABASE_URL" -Atc "create table public.nope(x int)" 2>&1; true')).toMatch(/permission denied/)
+    // The password alone (`#password` ref): connect with the URL minus its password.
+    expect(await shIn(app.slug, 'PGPASSWORD="$DB_PASSWORD" psql "$(echo "$DATABASE_URL" | sed "s/:[^:@]*@/@/")" -Atc "select current_user"')).toBe('app1')
   })
 
   it('a settings save on the database stack keeps the hand-off', async () => {
@@ -120,7 +122,7 @@ describe.skipIf(!URL_ || !process.env.CHRONOS_PG_IT)('database logins via the AP
   it('delete removes the login and the app\'s secret env, keeps the data', async () => {
     const r = await api('DELETE', `/stacks/${dbStack.id}/pg/logins/app1`)
     expect(r.status, JSON.stringify(r.json)).toBe(200)
-    expect(r.json.envRemoved).toBe(1)
+    expect(r.json.envRemoved).toBe(2) // DATABASE_URL and DB_PASSWORD
     expect((await api('GET', `/stacks/${app.id}/secrets`)).json.env).toEqual([])
     expect(await shIn(dbStack.slug, 'psql -U app -d app -Atc "select tableowner from pg_tables where tablename = \'t\'"')).toBe('app')
     expect((await api('DELETE', `/stacks/${dbStack.id}/pg/logins/app`)).status).toBe(409)

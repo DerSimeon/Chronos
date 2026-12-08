@@ -43,7 +43,7 @@ async function resolveRefs(stack: { id: string, slug: string, vars: { key: strin
     }
     const v = vars.find(x => x.key === r.key && x.secret)
     if (!v) fail(`\${secret:${refId(r)}} is not a secret shared with this stack.`)
-    values.set(refId(r), unseal(v.value))
+    values.set(refId(r), refValue(r, unseal(v.value)) ?? fail(`\${secret:${refId(r)}}: ${r.key} is not a URL with a password.`))
   }
   return values
 }

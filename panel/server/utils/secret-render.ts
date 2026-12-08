@@ -4,26 +4,43 @@ import { stringify } from 'yaml'
 
 /** Pure parts of secret files (no Nitro imports, so unit tests load this directly). */
 
-/** ${secret:<stack slug>/<VAR>}: a secret variable of that stack, shared with the stack whose file this is. */
-const SECRET_REF = /\$\{secret:([a-z0-9-]{1,40})\/([A-Za-z_][A-Za-z0-9_]{0,127})\}/g
+/**
+ * ${secret:<stack slug>/<VAR>}: a secret variable of that stack, shared with the stack whose file this is.
+ * `#password` after the name takes only the password of a URL secret (a database login's URL, for apps that want it alone).
+ */
+const SECRET_REF = /\$\{secret:([a-z0-9-]{1,40})\/([A-Za-z_][A-Za-z0-9_]{0,127})(#password)?\}/g
 
-export interface SecretRef { slug: string, key: string }
-export const refId = (r: SecretRef) => `${r.slug}/${r.key}`
+export interface SecretRef { slug: string, key: string, part?: 'password' }
+export const refId = (r: SecretRef) => `${r.slug}/${r.key}${r.part ? `#${r.part}` : ''}`
+const toRef = (slug: string, key: string, part?: string): SecretRef => (part ? { slug, key, part: 'password' } : { slug, key })
 
 /** Distinct references in a file. */
 export function secretRefs(text: string): SecretRef[] {
   const seen = new Map<string, SecretRef>()
-  for (const m of text.matchAll(SECRET_REF)) seen.set(`${m[1]}/${m[2]}`, { slug: m[1]!, key: m[2]! })
+  for (const m of text.matchAll(SECRET_REF)) {
+    const r = toRef(m[1]!, m[2]!, m[3])
+    seen.set(refId(r), r)
+  }
   return [...seen.values()]
 }
 
 /** Replaces every reference; `values` is keyed by refId. A missing value throws (never leave a half-filled file). */
 export function fillSecrets(text: string, values: ReadonlyMap<string, string>): string {
-  return text.replace(SECRET_REF, (ref, slug: string, key: string) => {
-    const v = values.get(`${slug}/${key}`)
+  return text.replace(SECRET_REF, (ref, slug: string, key: string, part?: string) => {
+    const v = values.get(refId(toRef(slug, key, part)))
     if (v === undefined) throw new Error(`No value for ${ref}`)
     return v // replacer function: `$&` etc. in the value stay literal
   })
+}
+
+/** The value a reference stands for, given its variable's value; null when `#password` finds no URL password. */
+export function refValue(r: SecretRef, value: string): string | null {
+  if (!r.part) return value
+  try {
+    return decodeURIComponent(new URL(value).password) || null
+  } catch {
+    return null
+  }
 }
 
 /** Name of a rendered file in the RAM dir: stable per path, no directories. */
@@ -79,10 +96,10 @@ export function folderCopyable(entries: readonly { type: string, size: number }[
 
 export interface SecretMount { service: string, target: string, source: string, writable: boolean }
 
-/** Secret env (`SecretEnv`): env var name -> `<stack slug>/<VAR>`. */
+/** Secret env (`SecretEnv`): env var name -> `<stack slug>/<VAR>`, optionally `#password`. */
 export function parseSecretRef(ref: string): SecretRef | null {
-  const m = /^([a-z0-9-]{1,40})\/([A-Za-z_][A-Za-z0-9_]{0,127})$/.exec(ref)
-  return m ? { slug: m[1]!, key: m[2]! } : null
+  const m = /^([a-z0-9-]{1,40})\/([A-Za-z_][A-Za-z0-9_]{0,127})(#password)?$/.exec(ref)
+  return m ? toRef(m[1]!, m[2]!, m[3]) : null
 }
 
 /**

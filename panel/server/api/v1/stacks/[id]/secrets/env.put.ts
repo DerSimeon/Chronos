@@ -1,7 +1,7 @@
 import * as z from 'zod'
 
 const body = z.object({
-  env: z.array(z.object({ name: z.string().min(1).max(128), ref: z.string().min(1).max(170) })).max(50)
+  env: z.array(z.object({ name: z.string().min(1).max(128), ref: z.string().min(1).max(180) })).max(50)
     .refine(e => new Set(e.map(x => x.name)).size === e.length, 'Duplicate names')
 })
 
@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
   const issues = env.flatMap((e, i) => {
     const issue = secretEnvNameIssue(e.name, stack.vars.map(v => v.key))
       ?? (Object.hasOwn(custom, e.name) ? 'Already set as custom env' : null)
-      ?? (parseSecretRef(e.ref) ? null : 'Reference must be <stack>/<VAR>')
+      ?? (parseSecretRef(e.ref) ? null : 'Reference must be <stack>/<VAR> or <stack>/<VAR>#password')
     return issue ? [{ path: `env.${i}`, message: `${e.name}: ${issue}` }] : []
   })
   if (issues.length) throw createError({ statusCode: 422, statusMessage: issues[0]!.message, data: { code: 'invalid_env', issues } })

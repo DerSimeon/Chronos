@@ -10,7 +10,9 @@ const body = z.object({
   schemas: z.array(z.string().max(200)).min(1).max(8).optional(),
   password: pgPasswordSchema.optional(),
   targetStackId: z.uuid().optional(),
-  envName: z.string().min(1).max(128).default('DATABASE_URL')
+  envName: z.string().min(1).max(128).default('DATABASE_URL'),
+  /** Also the password alone as this secret env (for apps that can't read a URL). */
+  passwordEnvName: z.string().min(1).max(128).optional()
 }).refine(b => b.mode !== 'schemas' || (b.database && b.schemas), { message: 'schemas mode needs database and schemas', path: ['schemas'] })
   .refine(b => !b.adopt || b.mode === 'database', { message: 'adopt is for database mode', path: ['adopt'] })
 
@@ -52,7 +54,7 @@ export default defineEventHandler(async (event) => {
       if (why) throw unprocessable('schemas', `${s}: ${why}`)
     }
   }
-  const target = input.targetStackId ? await handoffTarget(event, stack, input.targetStackId, input.envName) : null
+  const target = input.targetStackId ? await handoffTarget(event, stack, input.targetStackId, input.envName, input.passwordEnvName) : null
 
   const password = input.password ?? generatePgPassword()
   const verifier = scramVerifier(password)
@@ -73,9 +75,9 @@ export default defineEventHandler(async (event) => {
       throw e
     })
   }
-  await audit(event, { action: 'pg.login.create', resourceType: 'stack', resourceId: stack.id, detail: { name: input.name, mode: input.mode, database, adopt: input.adopt, schemas, target: target?.slug ?? null, envName: target ? input.envName : null } })
+  await audit(event, { action: 'pg.login.create', resourceType: 'stack', resourceId: stack.id, detail: { name: input.name, mode: input.mode, database, adopt: input.adopt, schemas, target: target?.slug ?? null, envName: target ? input.envName : null, passwordEnvName: target ? input.passwordEnvName ?? null : null } })
   const redeploy = target
-    ? await handOff(event, stack, pg, target, { name: input.name, password, database, envName: input.envName }).catch(async (e) => {
+    ? await handOff(event, stack, pg, target, { name: input.name, password, database, envName: input.envName, passwordEnvName: input.passwordEnvName }).catch(async (e) => {
         // Nobody knows the password (it isn't returned with a target): don't leave an unusable login behind.
         await undoHandOff(stack, input.name)
         const undo = input.mode === 'schemas'
