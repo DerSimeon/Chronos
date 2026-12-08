@@ -80,6 +80,26 @@ export function rollbackLoginSql(name: string, mode: 'schema' | 'database') {
   return [mode === 'schema' ? `DROP SCHEMA IF EXISTS ${u} CASCADE;` : `DROP DATABASE IF EXISTS ${u};`, `DROP ROLE IF EXISTS ${u};`].join('\n')
 }
 
+export const dropSchemaSql = (name: string) => `DROP SCHEMA ${ident(name)} CASCADE;`
+/** Own statement (no transaction), run from another database; FORCE ends open sessions first (PG 13+). */
+export const dropDatabaseSql = (name: string) => `DROP DATABASE ${ident(name)} WITH (FORCE);`
+
+/**
+ * Why a database (cluster) or schema (of `home`) may not be dropped, or null. Names are looked up exactly in the
+ * inventory, so leftovers with names Chronos wouldn't create still qualify. A Chronos login's data goes only with
+ * its login: dropped alone, the login would no longer look like one Chronos made and could not be deleted.
+ */
+export function dropIssue(kind: 'database' | 'schema', name: string, inv: PgInventory, home: string): { code: 'not_found' | 'protected', message: string } | null {
+  const list = kind === 'database' ? inv.databases : inv.schemas
+  if (!list.some(x => x.name === name)) return { code: 'not_found', message: `No ${kind} ${name}` }
+  if (kind === 'database' && (name === home || name === 'postgres')) return { code: 'protected', message: `${name} is a system database` }
+  if (kind === 'schema' && name === 'public') return { code: 'protected', message: 'public is a system schema' }
+  if (loginsOf(inv, home).some(l => l.name === name && l.mode === kind)) {
+    return { code: 'protected', message: `${name} belongs to login ${name}: delete the login with its data` }
+  }
+  return null
+}
+
 /**
  * Delete login: hand everything the role owns in each database to the superuser, drop its grants, then the role.
  * Data stays. Databases with names psql's \c can't take safely are skipped (DROP ROLE then names what is left).
