@@ -58,6 +58,13 @@ export interface PendingUpload {
   args: string
   targetExpires: number
   stateExpires: number
+  /**
+   * Pre-signed URL target (create_upload_url): the issuing request's Authorization header, kept in memory only and
+   * forwarded to files/chunk, which does the access checks. Never logged or returned.
+   */
+  bearer?: string
+  /** Hex sha-256 the URL upload must match, if the caller gave one. */
+  sha256Hex?: string
   /** Set while the PUT runs (targets accept one write), then the result. */
   received?: 'writing' | { bytes: number, sha256: string } | 'failed'
 }
@@ -66,21 +73,31 @@ export interface PendingUpload {
 const pending = new Map<string, PendingUpload>()
 
 export function issueUpload(p: Omit<PendingUpload, 'targetExpires' | 'stateExpires'>, now = Date.now()) {
-  for (const [k, v] of pending) if (v.stateExpires < now) pending.delete(k)
+  // A URL target has no retry, so it (and the bearer it holds) goes as soon as the URL expires.
+  for (const [k, v] of pending) if ((v.bearer ? v.targetExpires : v.stateExpires) < now) pending.delete(k)
   const id = randomBytes(16).toString('base64url')
   pending.set(id, { ...p, targetExpires: now + TARGET_TTL_MS, stateExpires: now + STATE_TTL_S * 1000 })
   return id
 }
 
-/** The target, if `principal` may write to it now: issued to them, not expired, not written yet. Marks it as writing. */
-export function claimTarget(id: string, principal: string, now = Date.now()): PendingUpload | 'missing' | 'forbidden' | 'used' {
+/**
+ * The target, if it may be written now: not expired, not written yet. Marks it as writing. `principal` null = the
+ * pre-signed URL route (only targets carrying a bearer; the id is the credential); a principal = the extension's
+ * route (only targets without one, issued to that principal). Neither route sees the other's targets.
+ */
+export function claimTarget(id: string, principal: string | null, now = Date.now()): PendingUpload | 'missing' | 'forbidden' | 'used' {
   const u = pending.get(id)
-  if (!u || u.targetExpires < now) return 'missing'
-  if (u.principal !== principal) return 'forbidden'
+  if (!u || u.targetExpires < now || (principal === null) !== (u.bearer !== undefined)) return 'missing'
+  if (principal !== null && u.principal !== principal) return 'forbidden'
   if (u.received) return 'used'
   u.received = 'writing'
   return u
 }
+
+export const isPending = (id: string) => pending.has(id)
+
+/** A URL target is finished (written or failed): forget it and the bearer it holds. */
+export const dropUpload = (id: string) => void pending.delete(id)
 
 /** Single use: the retry takes the record out, so a second retry with the same requestState finds nothing. */
 export function consumeUpload(id: string, now = Date.now()) {

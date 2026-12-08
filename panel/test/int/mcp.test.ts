@@ -319,6 +319,53 @@ describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () 
     expect((await rpc2026('tools/call', { name: 'upload_file', arguments: args }, { extensions: { 'io.modelcontextprotocol/files': {} } })).json.error?.code).toBe(-32021)
   })
 
+  it('create_upload_url: a curl-style PUT without credentials writes the file once', async () => {
+    const p = pkce()
+    const code = await consent(p.challenge, ['stack:read', 'server:files:read', 'server:files:write'])
+    const bearer = (await token({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: p.verifier, resource: `${URL_}/mcp` })).json.access_token as string
+    const names = ((await mcp(bearer, 'tools/list')).json.result.tools as { name: string }[]).map(t => t.name)
+    expect(names).toContain('create_upload_url')
+    const bin = randomBytes(70_000)
+    const hex = createHash('sha256').update(bin).digest('hex')
+    const issue = async (args: Record<string, unknown>) => {
+      const r = await tool(bearer, 'create_upload_url', { stack: stackId, ...args })
+      expect(r.isError, r.content[0]!.text).toBeFalsy()
+      return JSON.parse(r.content[0]!.text) as { url: string, expiresAt: string, curl: string }
+    }
+    const t = await issue({ path: 'bin/url.dat', size: bin.length, sha256: hex })
+    expect(t.url).toMatch(/\/uploads\/[\w-]+$/)
+    expect(t.curl).toContain(t.url)
+    const put = (url: string, body: Uint8Array) => fetch(url.replace(/^https?:\/\/[^/]+/, URL_!), { method: 'PUT', body })
+    const ok = await put(t.url, bin)
+    expect(ok.status, await ok.clone().text()).toBe(200)
+    expect(await ok.json()).toEqual({ bytes: bin.length, path: 'bin/url.dat' })
+    const back = Buffer.from(await (await fetch(`${URL_}/api/v1/stacks/${stackId}/files/content?path=bin/url.dat`, { headers: { cookie } })).arrayBuffer())
+    expect(back.equals(bin)).toBe(true)
+    expect((await put(t.url, bin)).status).toBe(404)
+
+    const bad = await issue({ path: 'bin/url-bad.dat', size: bin.length, sha256: '0'.repeat(64) })
+    expect((await put(bad.url, bin)).status).toBeGreaterThanOrEqual(400)
+    const big = await issue({ path: 'bin/url-big.dat', size: 10 })
+    expect((await put(big.url, randomBytes(20))).status).toBe(413)
+    for (const f of ['bin/url-bad.dat', 'bin/url-big.dat']) {
+      expect((await fetch(`${URL_}/api/v1/stacks/${stackId}/files/content?path=${f}`, { headers: { cookie } })).status, f).toBe(404)
+    }
+    // Finalizing fails (the path is a directory): a mapped error, and no hidden temp file left in the volume.
+    const dir = await issue({ path: 'bin', size: 5 })
+    const fin = await put(dir.url, randomBytes(5))
+    expect(fin.status).toBeGreaterThanOrEqual(400)
+    expect(fin.status).toBeLessThan(500)
+    expect((await fin.json()).data?.code).toBe('upload_failed')
+    const root = (await (await fetch(`${URL_}/api/v1/stacks/${stackId}/files?path=`, { headers: { cookie } })).json()) as { name: string }[]
+    expect(root.map(e => e.name).filter(n => n.includes('chronos-upload'))).toEqual([])
+    // Clients with the files extension get upload_file's FileInput instead.
+    const ext = await call('POST', '/mcp', {
+      jsonrpc: '2.0', id: ++rpcId, method: 'tools/list',
+      params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'int', version: '0' }, 'io.modelcontextprotocol/clientCapabilities': { extensions: { 'io.modelcontextprotocol/files': { upload: {} } } } } }
+    }, { 'authorization': `Bearer ${bearer}`, 'accept': 'application/json, text/event-stream', 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/list' })
+    expect((ext.json.result.tools as { name: string }[]).map(x => x.name)).not.toContain('create_upload_url')
+  })
+
   it('set_env: merges into the main service, "" removes, replace starts over', async () => {
     const p = pkce()
     const code = await consent(p.challenge, ['stack:read', 'stack:edit'])

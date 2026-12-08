@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { argsHash, canonical, chunkTemp, claimTarget, consumeUpload, fileInputSchema, FILES_EXT, filesDeclared, issueUpload, STATE_TTL_S, TARGET_TTL_MS } from '../../server/utils/mcp-files'
+import { argsHash, canonical, chunkTemp, claimTarget, consumeUpload, dropUpload, isPending, fileInputSchema, FILES_EXT, filesDeclared, issueUpload, STATE_TTL_S, TARGET_TTL_MS } from '../../server/utils/mcp-files'
 
 describe('filesDeclared', () => {
   it.each([
@@ -55,6 +55,27 @@ describe('upload targets', () => {
     expect(consumeUpload(id, t)).toBeUndefined()
     const late = issue(t)
     expect(consumeUpload(late, t + STATE_TTL_S * 1000 + 1)).toBeUndefined()
+  })
+  it('URL targets: only the URL route (no principal) claims them, never the extension route, and the other way round', () => {
+    const t = 3_000_000
+    const url = issueUpload({ principal: 'tok-a', stackId: 's', path: 'a/c.jar', area: 'volumes', size: 5, args: '', bearer: 'Bearer x' }, t)
+    const ext = issue(t)
+    expect(claimTarget(url, 'tok-a', t)).toBe('missing')
+    expect(claimTarget(ext, null, t)).toBe('missing')
+    expect(claimTarget(url, null, t)).toMatchObject({ path: 'a/c.jar', received: 'writing' })
+    expect(claimTarget(url, null, t)).toBe('used')
+    dropUpload(url)
+    expect(claimTarget(url, null, t)).toBe('missing')
+    const late = issueUpload({ principal: 'tok-a', stackId: 's', path: 'a/d.jar', area: 'volumes', size: 5, args: '', bearer: 'Bearer x' }, t)
+    expect(claimTarget(late, null, t + TARGET_TTL_MS + 1)).toBe('missing')
+  })
+  it('an unused URL target forgets its bearer once the URL expires, not an hour later', () => {
+    const t = 4_000_000
+    const url = issueUpload({ principal: 'tok-a', stackId: 's', path: 'a/e.jar', area: 'volumes', size: 5, args: '', bearer: 'Bearer x' }, t)
+    const ext = issue(t)
+    issueUpload({ principal: 'tok-a', stackId: 's', path: 'a/f.jar', area: 'volumes', size: 5, args: '' }, t + TARGET_TTL_MS + 1)
+    expect(isPending(url)).toBe(false)
+    expect(isPending(ext)).toBe(true) // the extension's requestState still needs it
   })
   it('names the chunk temp file next to the target', () => {
     expect(chunkTemp('a/b.zip', 'u1')).toBe('a/.b.zip.chronos-upload-u1')
