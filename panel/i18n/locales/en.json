@@ -846,8 +846,18 @@
     "deleted": "Login {name} deleted",
     "deleteFailed": "Could not delete the login",
     "deleteTitle": "Delete login {name}?",
-    "deleteHint": "The login and its grants go. Its tables, schema and database stay, owned by the superuser. Stacks using its URL lose that secret env. Type the name to confirm.",
-    "typeName": "Login name to confirm"
+    "deleteHint": "The login and its grants go. Unless you tick the box below, its tables, schema and database stay, owned by the superuser. Stacks using its URL lose that secret env. Type the name to confirm.",
+    "typeName": "Login name to confirm",
+    "dropData": "Also delete its schema or database. Everything in it is lost; make a pg backup first.",
+    "schemas": "Schemas in {database}",
+    "dropDatabase": "Delete database {name}",
+    "dropSchema": "Delete schema {name}",
+    "dropTitle_database": "Delete database {name}?",
+    "dropTitle_schema": "Delete schema {name}?",
+    "dropHint": "Everything in it is lost. Make a pg backup first. Type the name to confirm.",
+    "typeDropName": "Name to confirm",
+    "dropped": "{name} deleted",
+    "dropFailed": "Could not delete {name}"
   },
   "mc": {
     "title": "Minecraft",

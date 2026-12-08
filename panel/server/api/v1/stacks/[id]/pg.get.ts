@@ -18,7 +18,8 @@ export default defineEventHandler(async (event) => {
   return {
     ...base,
     running: true as const,
-    databases: inv.databases.map(d => ({ name: d.name, owner: d.owner, sizeBytes: d.sizeBytes })),
+    databases: inv.databases.map(d => ({ name: d.name, owner: d.owner, sizeBytes: d.sizeBytes, droppable: !dropIssue('database', d.name, inv, pg.db) })),
+    schemas: inv.schemas.map(s => ({ name: s.name, owner: s.owner, droppable: !dropIssue('schema', s.name, inv, pg.db) })),
     logins: loginsOf(inv, pg.db).map(l => ({
       ...l,
       targets: env.filter(e => e.ref === `${stack.slug}/${loginVar(l.name)}`).map(e => ({ ...e.stack, envName: e.name }))

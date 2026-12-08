@@ -6,9 +6,10 @@ const { can } = useScopes()
 const toast = useToast()
 const { rows } = useFleet()
 
+interface PgObject { name: string, owner: string, droppable: boolean }
 interface Login { name: string, mode: 'schema' | 'database' | 'other', database: string, targets: { id: string, slug: string, name: string, envName: string }[] }
 type PgInfo = { available: false } | { available: true, running: false, database: string, superuser: string }
-  | { available: true, running: true, database: string, superuser: string, databases: { name: string, owner: string, sizeBytes: number }[], logins: Login[] }
+  | { available: true, running: true, database: string, superuser: string, databases: (PgObject & { sizeBytes: number })[], schemas: PgObject[], logins: Login[] }
 
 const { data, refresh } = useFetch<PgInfo>(`/api/v1/stacks/${props.stack.id}/pg`, { key: `pg-${props.stack.id}` })
 const info = computed(() => data.value?.available && data.value.running ? data.value : null)
@@ -39,21 +40,48 @@ async function create() {
   }
 }
 
+const isGone = (e: unknown) => (e as { statusCode?: number }).statusCode === 404
 const deleting = ref<Login | null>(null)
 const confirmName = ref('')
+const dropData = ref(false)
 async function remove() {
   const l = deleting.value
   if (!l) return
   try {
-    await $fetch(`/api/v1/stacks/${props.stack.id}/pg/logins/${l.name}`, { method: 'DELETE' })
+    await $fetch(`/api/v1/stacks/${props.stack.id}/pg/logins/${l.name}`, { method: 'DELETE', query: dropData.value ? { dropData: '1' } : undefined })
     toast.add({ title: t('db.deleted', { name: l.name }), color: 'success' })
     deleting.value = null
     await refresh()
   } catch (e) {
     toast.add({ title: t('db.deleteFailed'), description: errorMessage(e), color: 'error' })
+    // The login may be gone even on an error (a failed data drop runs after it), or already gone (404): show what is there now.
+    await refresh()
+    if (isGone(e) || !info.value?.logins.some(x => x.name === l.name)) deleting.value = null
   }
 }
-watch(deleting, () => (confirmName.value = ''))
+watch(deleting, () => {
+  confirmName.value = ''
+  dropData.value = false
+})
+
+/** Databases and schemas no Chronos login owns (the server's dropIssue decides; the flags come from GET /pg). */
+const dropping = ref<{ kind: 'database' | 'schema', name: string } | null>(null)
+const confirmDrop = ref('')
+watch(dropping, () => (confirmDrop.value = ''))
+async function drop() {
+  const d = dropping.value
+  if (!d) return
+  try {
+    await $fetch(`/api/v1/stacks/${props.stack.id}/pg/${d.kind}s/${encodeURIComponent(d.name)}`, { method: 'DELETE' })
+    toast.add({ title: t('db.dropped', { name: d.name }), color: 'success' })
+    dropping.value = null
+    await refresh()
+  } catch (e) {
+    toast.add({ title: t('db.dropFailed', { name: d.name }), description: errorMessage(e), color: 'error' })
+    if (isGone(e)) dropping.value = null
+    await refresh()
+  }
+}
 
 const copy = (s: string) => navigator.clipboard.writeText(s)
 </script>
@@ -193,11 +221,43 @@ const copy = (s: string) => navigator.clipboard.writeText(s)
       <div
         v-for="d in info.databases"
         :key="d.name"
-        class="flex gap-3 py-1 text-sm"
+        class="flex items-center gap-3 py-1 text-sm"
       >
         <span class="w-40 font-mono text-highlighted">{{ d.name }}</span>
         <span class="w-40 font-mono text-muted">{{ d.owner }}</span>
         <span class="font-mono text-toned">{{ shortBytes(d.sizeBytes) }}</span>
+        <UButton
+          v-if="canEdit && d.droppable"
+          icon="i-lucide-trash-2"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          class="ms-auto"
+          :aria-label="t('db.dropDatabase', { name: d.name })"
+          @click="dropping = { kind: 'database', name: d.name }"
+        />
+      </div>
+
+      <p class="label-caps mt-5 mb-2">
+        {{ t('db.schemas', { database: info.database }) }}
+      </p>
+      <div
+        v-for="sc in info.schemas"
+        :key="sc.name"
+        class="flex items-center gap-3 py-1 text-sm"
+      >
+        <span class="w-40 font-mono text-highlighted">{{ sc.name }}</span>
+        <span class="w-40 font-mono text-muted">{{ sc.owner }}</span>
+        <UButton
+          v-if="canEdit && sc.droppable"
+          icon="i-lucide-trash-2"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          class="ms-auto"
+          :aria-label="t('db.dropSchema', { name: sc.name })"
+          @click="dropping = { kind: 'schema', name: sc.name }"
+        />
       </div>
     </template>
 
@@ -214,6 +274,12 @@ const copy = (s: string) => navigator.clipboard.writeText(s)
           :placeholder="deleting?.name"
           :aria-label="t('db.typeName')"
         />
+        <UCheckbox
+          v-if="deleting && deleting.mode !== 'other'"
+          v-model="dropData"
+          class="mt-3"
+          :label="t('db.dropData')"
+        />
       </template>
       <template #footer>
         <div class="flex w-full justify-end gap-2">
@@ -228,6 +294,38 @@ const copy = (s: string) => navigator.clipboard.writeText(s)
             color="error"
             :disabled="confirmName !== deleting?.name"
             @click="remove"
+          />
+        </div>
+      </template>
+    </UModal>
+
+    <UModal
+      :open="!!dropping"
+      :title="dropping ? t(`db.dropTitle_${dropping.kind}`, { name: dropping.name }) : ''"
+      :description="t('db.dropHint')"
+      @update:open="(v) => { if (!v) dropping = null }"
+    >
+      <template #body>
+        <UInput
+          v-model="confirmDrop"
+          class="w-full font-mono"
+          :placeholder="dropping?.name"
+          :aria-label="t('db.typeDropName')"
+        />
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            :label="t('common.cancel')"
+            color="neutral"
+            variant="ghost"
+            @click="dropping = null"
+          />
+          <UButton
+            :label="t('common.delete')"
+            color="error"
+            :disabled="confirmDrop !== dropping?.name"
+            @click="drop"
           />
         </div>
       </template>

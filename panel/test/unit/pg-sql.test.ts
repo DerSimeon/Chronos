@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  connectionUrl, createDatabaseSql, DB_VAR, ownerLoginSql, parseLegacyRoles, restorePlan, restoreRolesSql, rollbackLoginSql, createRoleSql, createSchemaLoginSql, deleteLoginSql, generatePgPassword, ident,
+  connectionUrl, createDatabaseSql, DB_VAR, dropDatabaseSql, dropIssue, dropSchemaSql, ownerLoginSql, parseLegacyRoles, restorePlan, restoreRolesSql, rollbackLoginSql, createRoleSql, createSchemaLoginSql, deleteLoginSql, generatePgPassword, ident,
   loginsOf, loginVar, pairNetwork, pgNameIssue, pgPasswordSchema, scramVerifier, scrubPg
 } from '../../server/utils/pg-sql'
 import { NETWORK_NAME } from '../../server/utils/network-rules'
@@ -135,6 +135,29 @@ describe('loginsOf', () => {
       { name: 'b', mode: 'database', database: 'b' },
       { name: 'c', mode: 'other', database: 'app' }
     ])
+  })
+})
+
+describe('drop rules', () => {
+  const inv = {
+    databases: [
+      { name: 'haven', owner: 'haven', sizeBytes: 1, connectable: true }, { name: 'postgres', owner: 'haven', sizeBytes: 1, connectable: true },
+      { name: 'app1', owner: 'app1', sizeBytes: 1, connectable: true }, { name: 'Old-Restore', owner: 'haven', sizeBytes: 1, connectable: true }
+    ],
+    roles: [{ name: 'haven', login: true, superuser: true }, { name: 'app1', login: true, superuser: false }, { name: 'svc', login: true, superuser: false }],
+    schemas: [{ name: 'public', owner: 'pg_database_owner' }, { name: 'svc', owner: 'svc' }, { name: 'leftover', owner: 'haven' }]
+  }
+  it.each([
+    ['database', 'haven', 'protected'], ['database', 'postgres', 'protected'], ['database', 'app1', 'protected'],
+    ['database', 'Old-Restore', null], ['database', 'HAVEN', 'not_found'], ['database', 'nope', 'not_found'],
+    ['schema', 'public', 'protected'], ['schema', 'svc', 'protected'], ['schema', 'leftover', null], ['schema', 'haven', 'not_found']
+  ] as const)('%s %s → %s', (kind, name, code) => {
+    expect(dropIssue(kind, name, inv, 'haven')?.code ?? null).toBe(code)
+  })
+  it('names the login that owns the data', () => expect(dropIssue('database', 'app1', inv, 'haven')?.message).toContain('app1'))
+  it('drop SQL quotes names and forces database drops', () => {
+    expect(dropDatabaseSql('Old-Restore')).toBe('DROP DATABASE "Old-Restore" WITH (FORCE);')
+    expect(dropSchemaSql('a"b')).toBe('DROP SCHEMA "a""b" CASCADE;')
   })
 })
 

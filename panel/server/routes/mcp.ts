@@ -440,12 +440,12 @@ function mcpServer(api: Api, principal: string, files: { upload: boolean } | nul
 
   server.registerTool('delete_db_login', {
     title: 'Delete database login',
-    description: 'Drops a Postgres login. Its tables, schema and database stay (owned by the superuser); stacks using its URL lose that secret env.',
-    inputSchema: { stack: stackArg, name: z.string() },
+    description: 'Drops a Postgres login. Its tables, schema and database stay (owned by the superuser) unless dropData, which deletes its schema or database with everything in it; stacks using its URL lose that secret env.',
+    inputSchema: { stack: stackArg, name: z.string(), dropData: z.boolean().default(false).describe('Also delete its schema or database (data is lost)') },
     annotations: destructive
-  }, tool(async ({ stack, name }: { stack: string, name: string }) => {
+  }, tool(async ({ stack, name, dropData }: { stack: string, name: string, dropData: boolean }) => {
     const s = await findStack(stack)
-    return json(await api(`/api/v1/stacks/${s.id}/pg/logins/${encodeURIComponent(name)}`, { method: 'DELETE' }))
+    return json(await api(`/api/v1/stacks/${s.id}/pg/logins/${encodeURIComponent(name)}`, { method: 'DELETE', query: dropData ? { dropData: '1' } : undefined }))
   }))
 
   server.registerTool('create_backup', {
