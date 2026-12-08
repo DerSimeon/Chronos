@@ -2,7 +2,7 @@ slug: jda-bot
 name: Discord bot (Java)
 description: Runs a Discord bot jar (JDA or any other Java library) on Eclipse Temurin 25. Upload your fat jar into app/; the token reaches the bot as the env var DISCORD_TOKEN, and DATA_DIR points at data/, which persists.
 kind: service
-version: 2
+version: 3
 icon: i-lucide-bot
 primaryService: bot
 console: false
@@ -26,6 +26,11 @@ variables:
     type: string
     default: 512M
     pattern: '^\d+[MG]$'
+  - key: HEALTH_FILE
+    label: Health file
+    description: Optional. File name inside data/ that the bot rewrites at least once a minute while it is healthy; the container turns unhealthy when the file is missing or older than 3 minutes. Empty = no healthcheck.
+    type: string
+    pattern: '^([\w-][\w.-]*)?$'
 compose: |
   services:
     bot:
@@ -40,7 +45,15 @@ compose: |
         JAR: ${JAR}
         DATA_DIR: /data
         JAVA_TOOL_OPTIONS: -Xmx${MEMORY}
+        HEALTH_FILE: ${HEALTH_FILE}
       command: ["sh", "-c", "if [ ! -f \"$$JAR\" ]; then echo \"No $$JAR in app/ yet: upload the bot jar and restart.\"; exec sleep infinity; fi; exec java -jar \"$$JAR\""]
       volumes:
         - ./volumes/app:/app
         - ./volumes/data:/data
+      # Healthy while data/$HEALTH_FILE was written in the last 3 minutes; always healthy without HEALTH_FILE or before a jar is uploaded.
+      healthcheck:
+        test: ["CMD-SHELL", "[ -z \"$$HEALTH_FILE\" ] || [ ! -f \"$$JAR\" ] || [ -n \"$$(find \"/data/$$HEALTH_FILE\" -mmin -3 2>/dev/null)\" ]"]
+        interval: 60s
+        timeout: 5s
+        start_period: 120s
+        retries: 3
