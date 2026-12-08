@@ -2,7 +2,7 @@ slug: openobserve
 name: OpenObserve
 description: Logs, metrics and traces (single node, local disk).
 kind: service
-version: 1
+version: 2
 icon: i-lucide-activity
 primaryService: openobserve
 console: false
@@ -19,6 +19,12 @@ variables:
     generate: true
     generateFormat: password
     pattern: '^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,128}$'
+  - key: BIND_ADDRESS
+    label: Listen address
+    description: 127.0.0.1 keeps the web UI on this host only; 0.0.0.0 exposes it on every interface. For a Cloudflare Tunnel on a shared network, mark the port internal instead (the tunnel reaches it on 5080).
+    type: select
+    options: [0.0.0.0, 127.0.0.1]
+    default: 127.0.0.1
   - key: HTTP_PORT
     label: Web UI / API port
     type: port
@@ -26,7 +32,7 @@ variables:
 compose: |
   services:
     openobserve:
-      image: public.ecr.aws/zinclabs/openobserve:latest
+      image: public.ecr.aws/zinclabs/openobserve:v1.2.0
       restart: unless-stopped
       # Runs as the panel user so the files stay editable in Chronos.
       user: "1000:1000"
@@ -35,6 +41,7 @@ compose: |
         ZO_ROOT_USER_PASSWORD: ${ROOT_PASSWORD}
         ZO_DATA_DIR: /data
       ports:
-        - "${HTTP_PORT}:5080"
+        - "${BIND_ADDRESS}:${HTTP_PORT}:5080"
       volumes:
         - ./volumes/data:/data
+      # No healthcheck: the image has no shell, curl or wget to call /healthz with.
