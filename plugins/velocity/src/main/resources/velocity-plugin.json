@@ -1,0 +1,8 @@
+{
+  "id": "chronos",
+  "name": "Chronos",
+  "version": "${version}",
+  "description": "Reports players and backend servers to a Chronos panel.",
+  "url": "https://github.com/dersimeon/chronos",
+  "main": "io.github.dersimeon.chronos.ChronosPlugin"
+}

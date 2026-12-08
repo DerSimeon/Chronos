@@ -24,7 +24,8 @@
     "newStack": "Neuer Stack",
     "roles": "Rollen",
     "node": "local",
-    "networks": "Netzwerke"
+    "networks": "Netzwerke",
+    "minecraft": "Minecraft"
   },
   "role": {
     "admin": "Admin",
@@ -847,5 +848,19 @@
     "deleteTitle": "Login {name} löschen?",
     "deleteHint": "Der Login und seine Rechte werden entfernt. Tabellen, Schema und Datenbank bleiben und gehören dann dem Superuser. Stacks, die seine URL nutzen, verlieren diese geheime Env-Variable. Zum Bestätigen den Namen eingeben.",
     "typeName": "Login-Name zur Bestätigung"
+  },
+  "mc": {
+    "title": "Minecraft",
+    "subtitle": "Spieler auf dem Velocity-Proxy und seinen Servern",
+    "next": "Aktualisierung in {s} s",
+    "refresh": "Jetzt aktualisieren",
+    "proxy": "Velocity-Proxy",
+    "players": "Spieler online",
+    "up": "Online",
+    "down": "Offline",
+    "noServers": "Der Proxy meldet keine Server.",
+    "noPlayers": "Keine Spieler auf diesem Server.",
+    "stale": "Seit einer Weile keine Meldung vom Proxy (zuletzt {when}). Die Zahlen sind eventuell veraltet.",
+    "empty": "Noch keine Meldung. Installiere das Chronos-Velocity-Plugin auf dem Proxy und gib ihm ein Dienstkonto-Token mit dem Scope mc:report."
   }
 }

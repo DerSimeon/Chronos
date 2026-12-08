@@ -165,6 +165,8 @@ No escalation: creating or editing a role, an invite, a user (role, stack access
 | `/stacks/:id/backups/:bid/offsite` | POST (202 JobRun): upload this backup to the off-site repo | backup:create |
 | `/offsite` | GET / PUT (`{repository: s3:https://host/bucket/path, accessKeyId, secretAccessKey?, password?, region?}`) / DELETE | admin:offsite |
 | `/offsite/test` | POST: connect, create the repository if missing | admin:offsite |
+| `/mc/report` | POST `{online, servers: [{name, address, online, players: [names]}]}` from the Velocity plugin (`plugins/velocity/`, service-account token) every ~5 s → 204. Only the last report is kept, in memory (player names never reach the DB or audit); audited `mc.report` only when the proxy (re)connects | mc:report |
+| `/mc` | GET → last report + `{at, stale}` (stale after 30 s), or null before the first | mc:read |
 | `/audit` | GET (filter actor, resource, from/to) | admin:audit |
 
 Errors: h3 `createError` shape `{statusCode, statusMessage, data:{code,...}}` with HTTP 400/401/403/404/409/422. Long operations (up, pull, backup, restore) return `202 {runId}`, and their output streams over `/runs/:rid` (WS) or can be polled.

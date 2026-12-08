@@ -2,3 +2,5 @@
 *.png binary
 *.jpg binary
 *.ico binary
+*.jar binary
+*.bat eol=crlf

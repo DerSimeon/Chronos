@@ -79,6 +79,14 @@ body {
   .lamp-fault {
     animation: lamp-blink 0.5s steps(1) 2;
   }
+  /* Minecraft page: traffic moving from the proxy to a backend that is up. */
+  .mc-flow {
+    stroke-dasharray: 4 6;
+    animation: mc-flow 0.8s linear infinite;
+  }
+}
+@keyframes mc-flow {
+  to { stroke-dashoffset: -10; }
 }
 @keyframes lamp-blink {
   50% { opacity: 0.2; }

@@ -7,6 +7,7 @@ export const SCOPES = [
   'node:read',
   'network:read', 'network:write',
   'database:read', 'database:write',
+  'mc:read', 'mc:report',
   'admin:users', 'admin:tokens', 'admin:audit', 'admin:offsite'
 ] as const
 
@@ -22,7 +23,7 @@ export type BuiltinRole = (typeof BUILTIN_ROLES)[number]
 /** Scopes the built-in roles start with (the migration seeds operator and viewer with these; admins edit them later). */
 export const DEFAULT_ROLE_SCOPES: Record<BuiltinRole, readonly Scope[]> = {
   admin: SCOPES,
-  operator: SCOPES.filter(s => !s.startsWith('admin:') && !s.startsWith('database:') && s !== 'stack:unsafe' && s !== 'template:write'),
+  operator: SCOPES.filter(s => !s.startsWith('admin:') && !s.startsWith('database:') && s !== 'stack:unsafe' && s !== 'template:write' && s !== 'mc:report'),
   viewer: SCOPES.filter(s => s.endsWith(':read') && !s.startsWith('database:'))
 }
 

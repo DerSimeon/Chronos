@@ -18,6 +18,7 @@ const rail = computed<RailItem[]>(() => [
   ...(can('schedule:read') ? [{ label: t('nav.schedules'), icon: 'i-lucide-calendar-clock', to: '/schedules', match: ['/schedules'] }] : []),
   ...(can('backup:read') ? [{ label: t('nav.backups'), icon: 'i-lucide-archive', to: '/backups', match: ['/backups'] }] : []),
   ...(can('network:read') ? [{ label: t('nav.networks'), icon: 'i-lucide-network', to: '/networks', match: ['/networks'] }] : []),
+  ...(can('mc:read') ? [{ label: t('nav.minecraft'), icon: 'i-lucide-pickaxe', to: '/minecraft', match: ['/minecraft'] }] : []),
   { label: t('nav.access'), icon: 'i-lucide-shield', to: can('admin:users') ? '/users' : '/tokens', match: ['/users', '/tokens', '/service-accounts', '/access'] },
   ...(can('admin:audit') ? [{ label: t('nav.audit'), icon: 'i-lucide-scroll-text', to: '/audit', match: ['/audit'] }] : [])
 ])
