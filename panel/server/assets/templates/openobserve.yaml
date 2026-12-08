@@ -21,10 +21,10 @@ variables:
     pattern: '^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,128}$'
   - key: BIND_ADDRESS
     label: Listen address
-    description: 0.0.0.0 exposes the web UI; 127.0.0.1 keeps it on this host only (e.g. behind a Cloudflare Tunnel on a shared network, which reaches it on the container port 5080).
+    description: 127.0.0.1 keeps the web UI on this host only; 0.0.0.0 exposes it on every interface. For a Cloudflare Tunnel on a shared network, mark the port internal instead (the tunnel reaches it on 5080).
     type: select
     options: [0.0.0.0, 127.0.0.1]
-    default: 0.0.0.0
+    default: 127.0.0.1
   - key: HTTP_PORT
     label: Web UI / API port
     type: port
