@@ -846,8 +846,18 @@
     "deleted": "Login {name} gelöscht",
     "deleteFailed": "Login konnte nicht gelöscht werden",
     "deleteTitle": "Login {name} löschen?",
-    "deleteHint": "Der Login und seine Rechte werden entfernt. Tabellen, Schema und Datenbank bleiben und gehören dann dem Superuser. Stacks, die seine URL nutzen, verlieren diese geheime Env-Variable. Zum Bestätigen den Namen eingeben.",
-    "typeName": "Login-Name zur Bestätigung"
+    "deleteHint": "Der Login und seine Rechte werden entfernt. Ohne Haken unten bleiben Tabellen, Schema und Datenbank und gehören dann dem Superuser. Stacks, die seine URL nutzen, verlieren diese geheime Env-Variable. Zum Bestätigen den Namen eingeben.",
+    "typeName": "Login-Name zur Bestätigung",
+    "dropData": "Auch sein Schema bzw. seine Datenbank löschen. Alles darin geht verloren; vorher ein pg-Backup machen.",
+    "schemas": "Schemas in {database}",
+    "dropDatabase": "Datenbank {name} löschen",
+    "dropSchema": "Schema {name} löschen",
+    "dropTitle_database": "Datenbank {name} löschen?",
+    "dropTitle_schema": "Schema {name} löschen?",
+    "dropHint": "Alles darin geht verloren. Vorher ein pg-Backup machen. Zum Bestätigen den Namen eingeben.",
+    "typeDropName": "Name zur Bestätigung",
+    "dropped": "{name} gelöscht",
+    "dropFailed": "{name} konnte nicht gelöscht werden"
   },
   "mc": {
     "title": "Minecraft",
