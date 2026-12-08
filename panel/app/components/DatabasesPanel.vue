@@ -40,6 +40,7 @@ async function create() {
   }
 }
 
+const isGone = (e: unknown) => (e as { statusCode?: number }).statusCode === 404
 const deleting = ref<Login | null>(null)
 const confirmName = ref('')
 const dropData = ref(false)
@@ -53,6 +54,9 @@ async function remove() {
     await refresh()
   } catch (e) {
     toast.add({ title: t('db.deleteFailed'), description: errorMessage(e), color: 'error' })
+    // The login may be gone even on an error (a failed data drop runs after it), or already gone (404): show what is there now.
+    await refresh()
+    if (isGone(e) || !info.value?.logins.some(x => x.name === l.name)) deleting.value = null
   }
 }
 watch(deleting, () => {
@@ -74,6 +78,8 @@ async function drop() {
     await refresh()
   } catch (e) {
     toast.add({ title: t('db.dropFailed', { name: d.name }), description: errorMessage(e), color: 'error' })
+    if (isGone(e)) dropping.value = null
+    await refresh()
   }
 }
 
