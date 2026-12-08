@@ -21,7 +21,7 @@ export default defineEventHandler(async (event) => {
   // Files extension declared on this request (2026-07-28 envelope)? Decides which upload_file variant is listed and called.
   const msg = await req.clone().json().catch(() => null) as { params?: { _meta?: Record<string, unknown> } } | null
   const files = filesDeclared(msg?.params?._meta?.[CLIENT_CAPABILITIES_META_KEY])
-  const server = mcpServer(<T>(path: string, opts: ApiOpts = {}) => $fetch<T>(path, { ...opts, headers: { ...opts.headers, ...headers } } as never) as Promise<T>, p.id, files)
+  const server = mcpServer(<T>(path: string, opts: ApiOpts = {}) => $fetch<T>(path, { ...opts, headers: { ...opts.headers, ...headers } } as never) as Promise<T>, p.id, files, headers.authorization)
   ;(await mcpSkills()).attach(server)
   // Per request: the tools carry this caller's token. JSON answers for both protocol eras (no SSE needed: no
   // server-initiated messages), and room for upload_file's base64.
@@ -114,7 +114,7 @@ async function logLines(api: Api, stackId: string, service: string, n: number) {
 // eslint-disable-next-line no-control-regex
 const plain = (s: string) => s.replace(/\x1B(?:\[[0-?]*[ -/]*[@-~]|[=>]|\][^\x07]*\x07)/g, '').replace(/[\x00-\x08\x0B-\x1F\x7F]/g, '')
 
-function mcpServer(api: Api, principal: string, files: { upload: boolean } | null) {
+function mcpServer(api: Api, principal: string, files: { upload: boolean } | null, bearer: string) {
   // requestState is signed and bound to this token; the pending upload it names is single use (mcp-files.ts).
   const codec = createRequestStateCodec<{ u: string }>({ key: STATE_KEY, ttlSeconds: STATE_TTL_S, bind: () => principal })
   const server = new McpServer({ name: 'chronos', version: '1.0.0' }, {
@@ -350,6 +350,26 @@ function mcpServer(api: Api, principal: string, files: { upload: boolean } | nul
         throw e
       })
     return text(r.done ? `Wrote ${r.bytes} bytes to ${where}` : `Upload ${upload}: ${r.bytes} bytes so far; send the next piece with offset ${r.bytes}`)
+  }))
+
+  // ponytail: stopgap until clients (Claude Code) send FileInput; remove with the files extension's adoption.
+  if (!files) server.registerTool('create_upload_url', {
+    title: 'Create an upload URL',
+    description: `For a file on your machine (jar, zip, world) over a few MiB: returns a single-use URL valid 15 minutes; run the returned curl line in your shell (curl -T <file> <url>) and the bytes go straight to Chronos, never through you. The file appears at path once the upload completes (answer: {"bytes", "path"}). Give the exact size (wc -c) and, if you can, the sha256 (sha256sum). Up to ${FILE_MAX / 1024 ** 3} GiB. Treat the URL like a password.`,
+    inputSchema: {
+      stack: stackArg,
+      path: z.string().min(1),
+      area: areaArg,
+      size: z.number().int().min(1).max(FILE_MAX).describe('Exact size in bytes'),
+      sha256: z.string().regex(/^[0-9a-f]{64}$/).optional().describe('Hex sha256 of the file')
+    },
+    annotations: destructive
+  }, tool(async ({ stack, path, area, size, sha256 }: { stack: string, path: string, area: string, size: number, sha256?: string }) => {
+    const s = await findStack(stack)
+    // Write access is checked when the bytes arrive (files/chunk with this bearer), like the extension's targets.
+    const id = issueUpload({ principal, stackId: s.id, path, area, size, args: '', bearer, sha256Hex: sha256 })
+    const url = `${publicUrl()}/uploads/${id}`
+    return json({ url, expiresAt: new Date(Date.now() + TARGET_TTL_MS).toISOString(), curl: `curl -fsS -T <local file> '${url}'` })
   }))
 
   server.registerTool('extract_archive', {

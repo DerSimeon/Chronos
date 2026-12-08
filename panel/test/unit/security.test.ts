@@ -93,7 +93,9 @@ describe('§2.6 every endpoint checks access, every mutation audits', () => {
     'routes/.well-known/oauth-protected-resource.get.ts', 'routes/.well-known/oauth-protected-resource/mcp.get.ts', 'routes/.well-known/oauth-authorization-server.get.ts',
     'routes/oauth/register.post.ts', 'routes/oauth/token.post.ts',
     // Bearer only; every tool calls a REST handler in-process, which does its own access check and audit.
-    'routes/mcp.ts'])
+    'routes/mcp.ts',
+    // Pre-signed upload URL: the single-use id is the credential; files/chunk checks the issuing token's access.
+    'routes/uploads/[id].put.ts'])
   // Writes nothing (the client id is the signed registration), so nothing to audit.
   const NO_AUDIT = new Set(['routes/oauth/register.post.ts'])
   const GUARD = /requireScope|requirePrincipal|requireSessionUser|loadStack|loadSchedule/

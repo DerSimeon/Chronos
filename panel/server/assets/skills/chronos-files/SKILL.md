@@ -20,7 +20,10 @@ Pick the cheapest way in:
 1. **On the internet** (plugin jar, modpack, world zip from a release page): `fetch_url` with the https URL and the
    target path. Up to 2 GiB, no tokens spent on the content. Only public hosts.
 2. **You have the bytes** (small generated file, an image): `upload_file` with base64, up to 8 MiB per call.
-3. **Bigger than 8 MiB without a URL**: `upload_file` in pieces. Pick an upload id (e.g. a UUID), send
+3. **A file on your machine and a shell** (jar, zip, world; any size up to 2 GiB): `create_upload_url` with `path`,
+   the exact `size` (`wc -c`) and `sha256` (`sha256sum`), then run the returned `curl -T <file> '<url>'`. The bytes
+   skip your context; the answer is `{"bytes", "path"}`. One use, 15 minutes; don't show the URL to anyone.
+4. **Bigger than 8 MiB, no shell**: `upload_file` in pieces. Pick an upload id (e.g. a UUID), send
    `offset: 0, last: false`, then each next piece with `offset` = bytes sent so far, the final one with `last: true`.
    The file appears only after the last piece. If a piece fails, the answer names the offset to continue from.
    Base64 costs context: past a few pieces, ask the user to upload in the web UI or over SFTP instead.
