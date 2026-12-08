@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Postgres logins (own schema or own database) of a database stack, optionally handed to another stack as secret env. */
+/** Postgres logins (own schema, own or taken-over database, schemas in a database) of a database stack, optionally handed to another stack as secret env. */
 const props = defineProps<{ stack: Stack }>()
 const { t } = useI18n()
 const { can } = useScopes()
@@ -7,7 +7,7 @@ const toast = useToast()
 const { rows } = useFleet()
 
 interface PgObject { name: string, owner: string, droppable: boolean }
-interface Login { name: string, mode: 'schema' | 'database' | 'other', database: string, targets: { id: string, slug: string, name: string, envName: string }[] }
+interface Login { name: string, mode: 'schema' | 'database' | 'schemas' | 'other', database: string, targets: { id: string, slug: string, name: string, envName: string }[] }
 type PgInfo = { available: false } | { available: true, running: false, database: string, superuser: string }
   | { available: true, running: true, database: string, superuser: string, databases: (PgObject & { sizeBytes: number })[], schemas: PgObject[], logins: Login[] }
 
@@ -17,8 +17,20 @@ const canEdit = computed(() => can('stack:edit') && can('database:write'))
 const canHandOff = computed(() => can('stack:secrets') && can('network:write'))
 const targets = computed(() => rows.value.filter(r => r.stack.id !== props.stack.id).map(r => ({ label: r.stack.name, value: r.stack.id })))
 
-const form = reactive({ name: '', mode: 'schema' as 'schema' | 'database', targetStackId: undefined as string | undefined, envName: 'DATABASE_URL' })
-const modes = computed(() => [{ label: t('db.modeSchema'), value: 'schema' }, { label: t('db.modeDatabase'), value: 'database' }])
+const form = reactive({ name: '', mode: 'schema' as 'schema' | 'database' | 'schemas', adopt: false, database: undefined as string | undefined, schemas: '', targetStackId: undefined as string | undefined, envName: 'DATABASE_URL' })
+const modes = computed(() => [{ label: t('db.modeSchema'), value: 'schema' }, { label: t('db.modeDatabase'), value: 'database' }, { label: t('db.modeSchemas'), value: 'schemas' }])
+/** Databases a schemas login can go into (the server checks again). */
+const schemaHosts = computed(() => (info.value?.databases ?? []).filter(d => d.name !== 'postgres').map(d => ({ label: d.name, value: d.name })))
+/** The typed name matches a superuser-owned database other than the main one: offer to take it over. */
+const canAdopt = computed(() => {
+  const i = info.value
+  const n = form.name.trim()
+  return !!i && form.mode === 'database' && n !== i.database && n !== 'postgres' && i.databases.some(d => d.name === n && d.owner === i.superuser)
+})
+watch(canAdopt, (v) => {
+  if (!v) form.adopt = false
+})
+const schemaList = computed(() => form.schemas.split(',').map(x => x.trim()).filter(Boolean))
 const busy = ref(false)
 const shownPassword = ref<{ name: string, password: string } | null>(null)
 
@@ -27,11 +39,17 @@ async function create() {
   try {
     const r = await $fetch<{ name: string, password?: string, redeploy: string[] }>(`/api/v1/stacks/${props.stack.id}/pg/logins`, {
       method: 'POST',
-      body: { name: form.name.trim(), mode: form.mode, ...(form.targetStackId ? { targetStackId: form.targetStackId, envName: form.envName.trim() } : {}) }
+      body: {
+        name: form.name.trim(),
+        mode: form.mode,
+        ...(form.mode === 'database' && form.adopt ? { adopt: true } : {}),
+        ...(form.mode === 'schemas' ? { database: form.database, schemas: schemaList.value } : {}),
+        ...(form.targetStackId ? { targetStackId: form.targetStackId, envName: form.envName.trim() } : {})
+      }
     })
     shownPassword.value = r.password ? { name: r.name, password: r.password } : null
     toast.add({ title: t('db.created', { name: r.name }), description: r.redeploy.length ? t('db.redeployHint', { stacks: r.redeploy.join(', ') }) : undefined, color: 'success' })
-    Object.assign(form, { name: '', targetStackId: undefined, envName: 'DATABASE_URL' })
+    Object.assign(form, { name: '', adopt: false, schemas: '', targetStackId: undefined, envName: 'DATABASE_URL' })
     await refresh()
   } catch (e) {
     toast.add({ title: t('db.createFailed'), description: errorMessage(e), color: 'error' })
@@ -113,7 +131,7 @@ const copy = (s: string) => navigator.clipboard.writeText(s)
         class="flex flex-wrap items-center gap-3 border-b border-default py-2 text-sm last:border-b-0"
       >
         <span class="w-40 font-mono text-highlighted">{{ l.name }}</span>
-        <span class="w-36 text-muted">{{ t(`db.mode_${l.mode}`) }}</span>
+        <span class="w-52 text-muted">{{ t(`db.mode_${l.mode}`) }}</span>
         <span class="font-mono text-toned">{{ l.database }}</span>
         <span
           v-for="tg in l.targets"
@@ -172,9 +190,31 @@ const copy = (s: string) => navigator.clipboard.writeText(s)
           <USelect
             v-model="form.mode"
             :items="modes"
-            class="w-48"
+            class="w-64"
           />
         </UFormField>
+        <template v-if="form.mode === 'schemas'">
+          <UFormField :label="t('db.inDatabase')">
+            <USelect
+              v-model="form.database"
+              :items="schemaHosts"
+              class="w-44 font-mono"
+            />
+          </UFormField>
+          <UFormField :label="t('db.schemaNames')">
+            <UInput
+              v-model="form.schemas"
+              class="w-56 font-mono"
+              placeholder="bridge, discord"
+            />
+          </UFormField>
+        </template>
+        <UCheckbox
+          v-if="canAdopt"
+          v-model="form.adopt"
+          class="mb-2"
+          :label="t('db.adopt', { name: form.name.trim() })"
+        />
         <UFormField
           v-if="canHandOff"
           :label="t('db.target')"
@@ -198,7 +238,7 @@ const copy = (s: string) => navigator.clipboard.writeText(s)
         <UButton
           type="submit"
           :loading="busy"
-          :disabled="!form.name.trim()"
+          :disabled="!form.name.trim() || (form.mode === 'schemas' && (!form.database || !schemaList.length))"
         >
           {{ t('db.create') }}
         </UButton>

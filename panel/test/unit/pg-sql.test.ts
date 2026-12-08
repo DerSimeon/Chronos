@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  connectionUrl, createDatabaseSql, DB_VAR, dropDatabaseSql, dropIssue, dropSchemaSql, ownerLoginSql, parseLegacyRoles, restorePlan, restoreRolesSql, rollbackLoginSql, createRoleSql, createSchemaLoginSql, deleteLoginSql, generatePgPassword, ident,
+  adoptDatabaseSql, adoptIssue, connectionUrl, createDatabaseSql, createSchemasLoginSql, DB_VAR, dropOwnedSql, rollbackAdoptSql, schemasLoginsIn, schemasMarker, dropDatabaseSql, dropIssue, dropSchemaSql, ownerLoginSql, parseLegacyRoles, restorePlan, restoreRolesSql, rollbackLoginSql, createRoleSql, createSchemaLoginSql, deleteLoginSql, generatePgPassword, ident,
   loginsOf, loginVar, pairNetwork, pgNameIssue, pgPasswordSchema, scramVerifier, scrubPg
 } from '../../server/utils/pg-sql'
 import { NETWORK_NAME } from '../../server/utils/network-rules'
@@ -161,6 +161,63 @@ describe('drop rules', () => {
   })
 })
 
+describe('login types: take over, schemas', () => {
+  const inv = {
+    databases: [
+      { name: 'app', owner: 'app', sizeBytes: 1, connectable: true }, { name: 'postgres', owner: 'app', sizeBytes: 1, connectable: true },
+      { name: 'game', owner: 'app', sizeBytes: 1, connectable: true }, { name: 'x', owner: 'x', sizeBytes: 1, connectable: true },
+      { name: 'other', owner: 'helper', sizeBytes: 1, connectable: true }
+    ],
+    roles: [
+      { name: 'app', login: true, superuser: true, comment: null }, { name: 'x', login: true, superuser: false, comment: null },
+      { name: 'helper', login: false, superuser: false, comment: null },
+      { name: 'bot', login: true, superuser: false, comment: 'chronos:schemas:game' },
+      { name: 'evil', login: true, superuser: false, comment: 'chronos:schemas:postgres' },
+      { name: 'lost', login: true, superuser: false, comment: 'chronos:schemas:missing' },
+      { name: 'hi', login: true, superuser: false, comment: 'hello' },
+      { name: 'homebot', login: true, superuser: false, comment: 'chronos:schemas:app' }
+    ],
+    schemas: [{ name: 'public', owner: 'pg_database_owner' }, { name: 'stuff', owner: 'homebot' }]
+  }
+  it('loginsOf reads the schemas marker; bad or foreign comments are other', () => {
+    const by = Object.fromEntries(loginsOf(inv, 'app').map(l => [l.name, l]))
+    expect(by.bot).toEqual({ name: 'bot', mode: 'schemas', database: 'game' })
+    expect(by.homebot).toEqual({ name: 'homebot', mode: 'schemas', database: 'app' })
+    for (const n of ['evil', 'lost', 'hi']) expect(by[n]!.mode, n).toBe('other')
+    expect(by.x!.mode).toBe('database')
+  })
+  it.each([
+    ['game', null], ['app', 'main'], ['postgres', 'postgres'], ['x', 'owned'], ['other', 'owned'], ['missing', 'No database']
+  ] as const)('adoptIssue %s', (name, want) => {
+    const issue = adoptIssue(name, inv, 'app', 'app')
+    if (want === null) expect(issue).toBeNull()
+    else expect(issue).toMatch(new RegExp(want, 'i'))
+  })
+  it('a schema owned by a schemas login is not a leftover', () => {
+    expect(dropIssue('schema', 'stuff', inv, 'app')?.code).toBe('protected')
+  })
+  it('a database a schemas login lives in is not a leftover', () => {
+    expect(dropIssue('database', 'game', inv, 'app')).toMatchObject({ code: 'protected', message: expect.stringContaining('bot') })
+  })
+  it('schemasLoginsIn names the logins living in a database', () => {
+    expect(schemasLoginsIn(inv, 'app', 'game')).toEqual(['bot'])
+    expect(schemasLoginsIn(inv, 'app', 'x')).toEqual([])
+  })
+  it('schemas login: one transaction, connect grant, schemas, marker; password only as a psql variable', () => {
+    const sql = createSchemasLoginSql('bot', 'SCRAM-SHA-256$4096:c2FsdA==$a2V5:c2Vy', 'game', ['bridge', 'discord'])
+    expect(sql.match(/BEGIN;/g)).toHaveLength(1)
+    expect(sql.match(/COMMIT;/g)).toHaveLength(1)
+    for (const l of [`CREATE ROLE "bot" LOGIN PASSWORD :'pw';`, 'GRANT CONNECT ON DATABASE "game" TO "bot";', 'CREATE SCHEMA "bridge" AUTHORIZATION "bot";', 'CREATE SCHEMA "discord" AUTHORIZATION "bot";', `COMMENT ON ROLE "bot" IS 'chronos:schemas:game';`]) expect(sql).toContain(l)
+    expect(schemasMarker('game')).toBe('chronos:schemas:game')
+  })
+  it('take over: role, owner, connect closed; rollback gives it back', () => {
+    const sql = adoptDatabaseSql('game', 'SCRAM-SHA-256$4096:c2FsdA==$a2V5:c2Vy')
+    for (const l of [`CREATE ROLE "game" LOGIN PASSWORD :'pw';`, 'ALTER DATABASE "game" OWNER TO "game";', 'REVOKE CONNECT ON DATABASE "game" FROM PUBLIC;']) expect(sql).toContain(l)
+    expect(rollbackAdoptSql('game', 'app')).toBe('ALTER DATABASE "game" OWNER TO "app";\nDROP ROLE IF EXISTS "game";')
+    expect(dropOwnedSql('bot')).toBe('DROP OWNED BY "bot";')
+  })
+})
+
 describe('CHRONOS_DB_ vars survive variable saves', () => {
   const stored = [{ key: 'POSTGRES_USER', value: 'app', secret: false }, { key: 'CHRONOS_DB_APP1_URL', value: 'sealed:x', secret: true }]
   it('are carried over when the input leaves them out', () => {
@@ -189,6 +246,13 @@ describe('backup roles are data, never SQL', () => {
       'ALTER ROLE "app1" WITH LOGIN NOCREATEDB NOCREATEROLE INHERIT CONNECTION LIMIT -1 PASSWORD :\'pw0\';',
       'ALTER ROLE "app2" WITH LOGIN NOCREATEDB NOCREATEROLE INHERIT CONNECTION LIMIT -1 PASSWORD NULL;'
     ].join('\n'))
+  })
+  it('brings back the schemas marker, and only that', () => {
+    const { sql } = restoreRolesSql([{ ...role('bot'), comment: 'chronos:schemas:game' }, { ...role('x'), comment: `chronos:schemas:a'; DROP ROLE app; --` }, { ...role('y'), comment: 'hello' }], [])
+    expect(sql).toContain(`\\set c0 'chronos:schemas:game'\nCOMMENT ON ROLE "bot" IS :'c0';`)
+    expect(sql).not.toContain('COMMENT ON ROLE "x"')
+    expect(sql).not.toContain('COMMENT ON ROLE "y"')
+    expect(sql).not.toContain('DROP ROLE')
   })
   it.each(['x$d$\\! sh -c evil #', 'a"b', 'line\nbreak', 'pg_signal_backend', '', 'x'.repeat(64)])('skips role name %j', (name) => {
     const r = restoreRolesSql([role(name)], [])
