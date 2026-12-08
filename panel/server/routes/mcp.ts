@@ -424,23 +424,26 @@ function mcpServer(api: Api, principal: string, files: { upload: boolean } | nul
 
   server.registerTool('create_db_login', {
     title: 'Create database login',
-    description: 'Creates a Postgres login on a database stack and hands its connection URL to another stack as secret env (default DATABASE_URL). mode schema = a schema named after the login in the database of the stack; database = its own database. The password never leaves Chronos. Needs stack:secrets on both stacks (an elevated scope the user must have granted this sign-in). Both stacks join a shared network and need a deploy redeploy (listed in the answer) before the app sees the URL.',
+    description: 'Creates a Postgres login on a database stack and hands its connection URL to another stack as secret env (default DATABASE_URL). mode schema = a schema named after the login in the database of the stack; database = its own database (adopt: take over the existing superuser-owned database of the same name); schemas = new schemas it owns in an existing database of the stack (database + schemas), e.g. an app sharing a game database. The password never leaves Chronos. Needs stack:secrets on both stacks (an elevated scope the user must have granted this sign-in). Both stacks join a shared network and need a deploy redeploy (listed in the answer) before the app sees the URL.',
     inputSchema: {
       stack: stackArg.describe('The database stack'),
       name: z.string().describe('Login name: lowercase letters, digits, _'),
-      mode: z.enum(['schema', 'database']).default('schema'),
+      mode: z.enum(['schema', 'database', 'schemas']).default('schema'),
+      adopt: z.boolean().default(false).describe('database mode: take over the existing database named like the login'),
+      database: z.string().optional().describe('schemas mode: the existing database'),
+      schemas: z.array(z.string()).optional().describe('schemas mode: new schema names (1-8)'),
       target: stackArg.describe('The stack that gets the URL'),
       envName: z.string().default('DATABASE_URL')
     },
     annotations: additive
-  }, tool(async ({ stack, name, mode, target, envName }: { stack: string, name: string, mode: string, target: string, envName: string }) => {
+  }, tool(async ({ stack, name, mode, adopt, database, schemas, target, envName }: { stack: string, name: string, mode: string, adopt: boolean, database?: string, schemas?: string[], target: string, envName: string }) => {
     const [s, tg] = [await findStack(stack), await findStack(target)]
-    return json(await api(`/api/v1/stacks/${s.id}/pg/logins`, { method: 'POST', body: { name, mode, targetStackId: tg.id, envName } }))
+    return json(await api(`/api/v1/stacks/${s.id}/pg/logins`, { method: 'POST', body: { name, mode, adopt, database, schemas, targetStackId: tg.id, envName } }))
   }))
 
   server.registerTool('delete_db_login', {
     title: 'Delete database login',
-    description: 'Drops a Postgres login. Its tables, schema and database stay (owned by the superuser) unless dropData, which deletes its schema or database with everything in it; stacks using its URL lose that secret env.',
+    description: 'Drops a Postgres login. Its tables, schema and database stay (owned by the superuser) unless dropData, which deletes its schema, database or (schemas mode) everything it owns in its database; stacks using its URL lose that secret env.',
     inputSchema: { stack: stackArg, name: z.string(), dropData: z.boolean().default(false).describe('Also delete its schema or database (data is lost)') },
     annotations: destructive
   }, tool(async ({ stack, name, dropData }: { stack: string, name: string, dropData: boolean }) => {

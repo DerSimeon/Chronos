@@ -99,7 +99,7 @@ export function createSchemasLoginSql(name: string, verifier: string, database: 
     `GRANT CONNECT ON DATABASE ${ident(database)} TO ${u};`,
     ...schemas.map(s => `CREATE SCHEMA ${ident(s)} AUTHORIZATION ${u};`),
     // The marker is fixed text plus a name that passed the inventory lookup; quotes doubled as a second guard.
-    `COMMENT ON ROLE ${u} IS '${schemasMarker(database).replace(/'/g, "''")}';`,
+    `COMMENT ON ROLE ${u} IS '${schemasMarker(database).replaceAll('\'', '\'\'')}';`,
     'COMMIT;'
   ].join('\n')
 }

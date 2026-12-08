@@ -160,6 +160,38 @@ describe.skipIf(!URL_ || !process.env.CHRONOS_PG_IT)('database logins via the AP
     expect((await api('DELETE', `/stacks/${dbStack.id}/pg/schemas/public`)).status).toBe(409)
   })
 
+  const game = `game_${tag}`
+  it('takes over a superuser-owned database', async () => {
+    await shIn(dbStack.slug, `psql -U app -d app -v ON_ERROR_STOP=1 -c 'CREATE DATABASE ${game}'`)
+    expect((await api('POST', `/stacks/${dbStack.id}/pg/logins`, { name: game, mode: 'database' })).status).toBe(422)
+    const r = await api('POST', `/stacks/${dbStack.id}/pg/logins`, { name: game, mode: 'database', adopt: true, password: 'game-pass-123' })
+    expect(r.status, JSON.stringify(r.json)).toBe(200)
+    expect(r.json).toMatchObject({ name: game, mode: 'database', database: game })
+    expect((await api('GET', `/stacks/${dbStack.id}/pg`)).json.logins).toContainEqual(expect.objectContaining({ name: game, mode: 'database', database: game }))
+    expect(await shIn(dbStack.slug, `PGPASSWORD=game-pass-123 psql -h 127.0.0.1 -U ${game} -d ${game} -q -v ON_ERROR_STOP=1 -Atc "create table public.t(x int); select current_user"`)).toBe(game)
+    // taking over the main database is refused
+    expect((await api('POST', `/stacks/${dbStack.id}/pg/logins`, { name: 'app', mode: 'database', adopt: true })).status).toBe(422)
+  })
+
+  it('creates a schemas login in another database, handed to the app', async () => {
+    const r = await api('POST', `/stacks/${dbStack.id}/pg/logins`, { name: 'bot', mode: 'schemas', database: game, schemas: ['bridge', 'discord'], targetStackId: app.id })
+    expect(r.status, JSON.stringify(r.json)).toBe(200)
+    expect(r.json).toMatchObject({ name: 'bot', mode: 'schemas', database: game })
+    expect((await api('GET', `/stacks/${dbStack.id}/pg`)).json.logins).toContainEqual(expect.objectContaining({ name: 'bot', mode: 'schemas', database: game }))
+    for (const s of [dbStack, app]) expect((await job(await api('POST', `/stacks/${s.id}/redeploy`))).status).toBe('success')
+    expect(await shIn(app.slug, 'psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -Atc "create table bridge.t(x int); select current_database()"')).toBe(game)
+    const clash = await api('POST', `/stacks/${dbStack.id}/pg/logins`, { name: 'bot2', mode: 'schemas', database: game, schemas: ['bridge'] })
+    expect(clash.status, JSON.stringify(clash.json)).toBe(422)
+    expect((await api('POST', `/stacks/${dbStack.id}/pg/logins`, { name: 'bot3', mode: 'schemas', database: 'postgres', schemas: ['x'] })).status).toBe(422)
+  })
+
+  it('deletes a schemas login with its data', async () => {
+    const d = await api('DELETE', `/stacks/${dbStack.id}/pg/logins/bot?dropData=1`)
+    expect(d.status, JSON.stringify(d.json)).toBe(200)
+    expect(d.json).toMatchObject({ name: 'bot', dropped: 'schemas' })
+    expect(await shIn(dbStack.slug, `psql -U app -d ${game} -Atc "select count(*) from pg_namespace where nspname in ('bridge', 'discord')"`)).toBe('0')
+  })
+
   it('cleanup', async () => {
     for (const id of ids) expect((await api('DELETE', `/stacks/${id}?purge=true`)).status).toBeLessThan(300)
     const nets = (await api('GET', '/networks')).json as { name: string }[]
