@@ -50,6 +50,7 @@ export interface NodeDriver {
     pgRestore(slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void): Promise<void>
     read(rel: string): Promise<{ size: number, stream: NodeJS.ReadableStream }>
     exists(rel: string): Promise<boolean>
+    sha256(rel: string): Promise<string>
     remove(rel: string): Promise<void>
   }
   /** Postgres inside a stack's service (local socket, the image's trust rule): the panel holds no database password. */

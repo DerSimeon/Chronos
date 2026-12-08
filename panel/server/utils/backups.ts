@@ -131,7 +131,7 @@ async function prune(stack: BackupStack, scheduleId: string, r: Retention, log: 
 }
 
 /** Job work for a restore. Files: stop, swap volumes/, start again if it was running. pg: pg_restore into the running db. */
-export function restoreWork(stack: BackupStack, backup: { path: string, kind: string, offsiteSnapshot: string | null }): JobWork {
+export function restoreWork(stack: BackupStack, backup: { path: string, kind: string, offsiteSnapshot: string | null, sha256: string | null }): JobWork {
   return async (log) => {
     const node = useNode(stack.nodeId)
     if (!(await node.backups.exists(backup.path))) {
@@ -139,6 +139,12 @@ export function restoreWork(stack: BackupStack, backup: { path: string, kind: st
       if (!repo) throw new Error('The backup file is gone and there is no off-site copy')
       log(`local file missing, downloading snapshot ${backup.offsiteSnapshot!.slice(0, 8)} from off-site\n`)
       await node.offsite.pull(repo, backup.offsiteSnapshot!, backup.path, log)
+    }
+    // The archive must be the one Chronos wrote: restores trust its contents (a pg dump's owners, a files archive's paths).
+    // pg restores rely on it (the dump's owners decide who runs what): no recorded checksum, no pg restore.
+    if (backup.kind === 'pg' && !backup.sha256) throw new Error('This backup has no recorded checksum; restore it by hand')
+    if (backup.sha256 && (await node.backups.sha256(backup.path)) !== backup.sha256) {
+      throw new Error('The backup file does not match the checksum recorded when it was made; not restoring it')
     }
     if (backup.kind === 'pg') {
       const pg = await pgTarget(stack)

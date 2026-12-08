@@ -151,15 +151,17 @@ const VERIFIER = /^(SCRAM-SHA-256\$\d{1,7}:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Z
 /**
  * The script that brings backed-up roles back (missing ones created, all get attributes and password from the
  * backup), plus the names it skipped. Nothing from the archive is used as SQL: names are checked and quoted,
- * verifiers checked and passed as psql variables. `existing` = roles already in the cluster.
+ * verifiers checked and passed as psql variables. A role that is a superuser in the cluster is never touched
+ * (a tampered backup could otherwise set its password).
  */
-export function restoreRolesSql(roles: readonly BackupRole[], existing: readonly string[]) {
+export function restoreRolesSql(roles: readonly BackupRole[], cluster: readonly ClusterRole[]) {
   const lines: string[] = []
   const skipped: string[] = []
   roles.forEach((r, i) => {
-    if (!SAFE_ROLE.test(r.name) || r.name.startsWith('pg_')) return skipped.push(r.name)
+    const have = cluster.find(c => c.name === r.name)
+    if (!SAFE_ROLE.test(r.name) || r.name.startsWith('pg_') || have?.super) return skipped.push(r.name)
     const u = ident(r.name)
-    if (!existing.includes(r.name)) lines.push(`CREATE ROLE ${u};`)
+    if (!have) lines.push(`CREATE ROLE ${u};`)
     const attrs = [r.login ? 'LOGIN' : 'NOLOGIN', r.createdb ? 'CREATEDB' : 'NOCREATEDB', r.createrole ? 'CREATEROLE' : 'NOCREATEROLE', r.inherit ? 'INHERIT' : 'NOINHERIT', `CONNECTION LIMIT ${r.connlimit}`]
     if (r.password && VERIFIER.test(r.password)) {
       lines.push(setVar(`pw${i}`, r.password), `ALTER ROLE ${u} WITH ${attrs.join(' ')} PASSWORD :'pw${i}';`)
@@ -182,6 +184,71 @@ export function parseLegacyRoles(text: string): BackupRole[] {
     const name = m[1]!.startsWith('"') ? m[1]!.slice(1, -1).replace(/""/g, '"') : m[1]!
     return [{ name, login: !m[2], createdb: !m[3], createrole: !m[4], inherit: !m[5], connlimit: Number(m[6]), password: m[7] ?? null }]
   })
+}
+
+/** Roles in the cluster, as JSON (parse with clusterRoleSchema). */
+export const clusterRolesSql = `SELECT coalesce(json_agg(json_build_object('name', rolname, 'super', rolsuper, 'login', rolcanlogin, 'connlimit', rolconnlimit)), '[]') FROM pg_roles;`
+export const clusterRoleSchema = z.object({ name: z.string(), super: z.boolean(), login: z.boolean(), connlimit: z.number().int() })
+export type ClusterRole = z.infer<typeof clusterRoleSchema>
+
+/**
+ * Entry types the superuser restores whatever their owner: they create containers and settings and run no code
+ * a login wrote (the database itself, schemas a login may not create, extensions, grants, comments, large objects).
+ */
+const SUPERUSER_ENTRY = /^(ENCODING|STDSTRINGS|SEARCHPATH|DATABASE PROPERTIES|DATABASE|SCHEMA|EXTENSION|ACL|COMMENT|DEFAULT ACL|BLOB METADATA|BLOBS) /
+
+/**
+ * How to restore one database from its dump's table of contents (`pg_restore -l`): the entries in TOC order, cut
+ * into runs that share a connection. `as: null` = the superuser; otherwise the entries' owner, over a connection
+ * authenticated as that owner, so nothing a login wrote (CHECKs, domain checks, defaults, index expressions,
+ * casts) ever runs in a session that could switch to the superuser. Throws rather than guess.
+ * TOC line: `<id>; <catalog oid> <oid> <TYPE> <schema> <name> <owner>` (owner may be empty).
+ */
+export function restorePlan(toc: string, dbName: string, roles: readonly ClusterRole[]) {
+  // The owner is the line's last word: a role name with whitespace could pose as another role.
+  if (roles.some(r => /\s/.test(r.name))) throw new Error('A role name contains whitespace; restore it by hand')
+  const byName = new Map(roles.map(r => [r.name, r]))
+  const runs: { as: string | null, lines: string[] }[] = []
+  let sawDatabase = false
+  const ids = new Set<string>()
+  for (const line of toc.split('\n')) {
+    if (!line || line.startsWith(';')) continue
+    const m = /^\d+; \d+ \d+ (.+)$/.exec(line)
+    if (!m) throw new Error('Unexpected line in the dump\'s table of contents')
+    const rest = m[1]!
+    // A name that smuggled a line break into the listing would show up as a second line with a repeated id.
+    const id = line.slice(0, line.indexOf(';'))
+    if (ids.has(id)) throw new Error('Repeated entry in the dump\'s table of contents')
+    ids.add(id)
+    const owner = rest.endsWith(' ') ? '' : rest.slice(rest.lastIndexOf(' ') + 1)
+    if (rest.startsWith('DATABASE - ')) {
+      if (rest.slice('DATABASE - '.length, rest.length - owner.length - 1) !== dbName) throw new Error('The dump is of a different database than the backup says')
+      if (runs.length > 1 || runs[0]?.as) throw new Error('Unexpected entry order in the dump')
+      sawDatabase = true
+    }
+    let as: string | null = null
+    if (!SUPERUSER_ENTRY.test(rest) && owner) {
+      const role = byName.get(owner)
+      if (!role) throw new Error('The dump names an owner that is not in the cluster')
+      if (!role.super) {
+        if (role.name.startsWith('pg_')) throw new Error('The dump has objects owned by a built-in role')
+        as = role.name
+      }
+    }
+    const last = runs.at(-1)
+    if (last && last.as === as) last.lines.push(line)
+    else runs.push({ as, lines: [line] })
+  }
+  if (!sawDatabase) throw new Error('The dump has no database entry')
+  return runs
+}
+
+/** Lets an owner log in over the local socket for its data load (NOLOGIN or CONNECTION LIMIT 0), and the way back. */
+export function ownerLoginSql(r: ClusterRole) {
+  if (r.super || (r.login && r.connlimit !== 0)) return null
+  if (!SAFE_ROLE.test(r.name)) throw new Error('Table owner with an unsupported name')
+  const u = ident(r.name)
+  return { grant: `ALTER ROLE ${u} LOGIN CONNECTION LIMIT -1;`, revert: `ALTER ROLE ${u} ${r.login ? 'LOGIN' : 'NOLOGIN'} CONNECTION LIMIT ${r.connlimit};` }
 }
 
 /** Databases a pg backup dumps (one name per line). */

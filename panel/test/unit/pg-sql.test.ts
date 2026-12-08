@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  connectionUrl, createDatabaseSql, DB_VAR, parseLegacyRoles, restoreRolesSql, rollbackLoginSql, createRoleSql, createSchemaLoginSql, deleteLoginSql, generatePgPassword, ident,
+  connectionUrl, createDatabaseSql, DB_VAR, ownerLoginSql, parseLegacyRoles, restorePlan, restoreRolesSql, rollbackLoginSql, createRoleSql, createSchemaLoginSql, deleteLoginSql, generatePgPassword, ident,
   loginsOf, loginVar, pairNetwork, pgNameIssue, pgPasswordSchema, scramVerifier, scrubPg
 } from '../../server/utils/pg-sql'
 import { NETWORK_NAME } from '../../server/utils/network-rules'
@@ -155,9 +155,10 @@ describe('CHRONOS_DB_ vars survive variable saves', () => {
 
 describe('backup roles are data, never SQL', () => {
   const v = 'SCRAM-SHA-256$4096:c2FsdA==$a2V5:c2Vy'
+  const have = (name: string, sup = false) => ({ name, super: sup, login: true, connlimit: -1 })
   const role = (name: string, password: string | null = v) => ({ name, login: true, createdb: false, createrole: false, inherit: true, connlimit: -1, password })
   it('creates missing roles, updates existing ones, passes verifiers as psql variables', () => {
-    const { sql, skipped } = restoreRolesSql([role('app1'), role('app2', null)], ['app2'])
+    const { sql, skipped } = restoreRolesSql([role('app1'), role('app2', null)], [have('app2')])
     expect(skipped).toEqual([])
     expect(sql).toBe([
       'CREATE ROLE "app1";',
@@ -172,9 +173,13 @@ describe('backup roles are data, never SQL', () => {
     expect(r.sql).toBe('')
   })
   it.each([`x'; DROP TABLE t; --`, 'SCRAM-SHA-256$4096:a$b:c\'d', 'plain-password'])('drops a password that is not a verifier: %j', (pw) => {
-    const { sql } = restoreRolesSql([role('app1', pw)], ['app1'])
+    const { sql } = restoreRolesSql([role('app1', pw)], [have('app1')])
     expect(sql).toContain('PASSWORD NULL')
     expect(sql).not.toContain(pw)
+  })
+  it('never touches a role that is a superuser in the cluster', () => {
+    const r = restoreRolesSql([role('postgres'), role('admin2')], [have('postgres', true), have('admin2', true)])
+    expect(r).toEqual({ sql: '', skipped: ['postgres', 'admin2'] })
   })
   it('reads v1.12.0 roles.sql as data and ignores anything else in it', () => {
     const text = [
@@ -199,5 +204,72 @@ describe('scrubPg catches verifiers anywhere', () => {
     'PASSWORD \'md5d41d8cd98f00b204e9800998ecf8427e\''
   ])('%j', (input) => {
     expect(scrubPg(input)).not.toMatch(/c2Vy|secret-ish|d41d8cd98f/)
+  })
+})
+
+describe('restore plan: every entry as its owner', () => {
+  const cluster = [
+    { name: 'postgres', super: true, login: true, connlimit: -1 },
+    { name: 'app1', super: false, login: true, connlimit: -1 },
+    { name: 'app2', super: false, login: true, connlimit: -1 },
+    { name: 'pg_database_owner', super: false, login: false, connlimit: -1 }
+  ]
+  // Lines as pg_restore -l -C prints them (Postgres 18).
+  const toc = [
+    ';',
+    '; Archive created at 2026-12-08 00:03:25 UTC',
+    '3470; 1262 5 DATABASE - app postgres',
+    '3471; 0 0 COMMENT - DATABASE app postgres',
+    '6; 2615 16385 SCHEMA - app1 app1',
+    '7; 2615 2200 SCHEMA - public pg_database_owner',
+    '230; 1255 16400 FUNCTION app1 g(integer) app1',
+    '220; 1259 16386 TABLE app1 t app1',
+    '221; 1259 16390 TABLE public p postgres',
+    '3482; 0 0 COMMENT app1 TABLE t app1',
+    '3483; 0 0 ACL app1 TABLE t app1',
+    '3472; 0 16386 TABLE DATA app1 t app1',
+    '3473; 2613 16392 BLOB METADATA - 16392 postgres',
+    '3474; 0 0 BLOBS - BLOBS ',
+    '3324; 2606 16391 CONSTRAINT app1 t t_pkey app1',
+    '3325; 2606 16393 CHECK CONSTRAINT app1 t c3 app1'
+  ].join('\n')
+  it('cuts the TOC into runs: superuser for the database, schemas, grants, comments, its own objects; owners for the rest', () => {
+    expect(restorePlan(toc, 'app', cluster).map(r => [r.as, r.lines.map(l => l.split(';')[0])])).toEqual([
+      [null, ['3470', '3471', '6', '7']],
+      ['app1', ['230', '220']],
+      [null, ['221', '3482', '3483']],
+      ['app1', ['3472']],
+      [null, ['3473', '3474']],
+      ['app1', ['3324', '3325']]
+    ])
+  })
+  it.each([
+    ['a dump of another database', toc, 'other', /different database/],
+    ['no database entry', toc.replace(/^3470;.*$/m, ''), 'app', /no database entry/],
+    ['an unknown owner', `${toc}\n231; 1255 16401 FUNCTION app1 x() ghost`, 'app', /not in the cluster/],
+    ['a built-in owner on a non-schema entry', `${toc}\n231; 1255 16401 FUNCTION public x() pg_database_owner`, 'app', /built-in role/],
+    ['a line it cannot read', `${toc}\ncontinued name`, 'app', /Unexpected line/],
+    ['a repeated entry id (a name that smuggled a line break)', `${toc}\n230; 1255 16400 FUNCTION app1 g(integer) postgres`, 'app', /Repeated entry/]
+  ])('refuses %s', (_, text, db, err) => {
+    expect(() => restorePlan(text, db, cluster)).toThrow(err)
+  })
+  it('refuses when a role name has whitespace (it could pose as another owner)', () => {
+    expect(() => restorePlan(toc, 'app', [...cluster, { name: 'x postgres', super: false, login: true, connlimit: -1 }])).toThrow(/whitespace/)
+  })
+  it('refuses a database entry that is not at the start', () => {
+    const moved = toc.replace(/^3470;.*\n/m, '') + '\n3470; 1262 5 DATABASE - app postgres'
+    expect(() => restorePlan(moved, 'app', cluster)).toThrow(/entry order/)
+  })
+  it.each([
+    [{ name: 'app1', super: false, login: true, connlimit: -1 }, null],
+    [{ name: 'app1', super: false, login: true, connlimit: 5 }, null],
+    [{ name: 'postgres', super: true, login: false, connlimit: 0 }, null],
+    [{ name: 'owner', super: false, login: false, connlimit: 3 }, { grant: 'ALTER ROLE "owner" LOGIN CONNECTION LIMIT -1;', revert: 'ALTER ROLE "owner" NOLOGIN CONNECTION LIMIT 3;' }],
+    [{ name: 'app1', super: false, login: true, connlimit: 0 }, { grant: 'ALTER ROLE "app1" LOGIN CONNECTION LIMIT -1;', revert: 'ALTER ROLE "app1" LOGIN CONNECTION LIMIT 0;' }]
+  ])('owner login %j', (role, want) => {
+    expect(ownerLoginSql(role)).toEqual(want)
+  })
+  it('refuses an owner name it cannot quote safely', () => {
+    expect(() => ownerLoginSql({ name: 'a\b', super: false, login: false, connlimit: -1 })).toThrow()
   })
 })

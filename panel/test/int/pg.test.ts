@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { createWriteStream, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -114,6 +114,18 @@ describe.skipIf(!RUN)('postgres logins + backups (real container)', { timeout: 2
   it('plants attacks for the restore: a CHECK that tries to make its owner superuser, a role name with psql meta-commands', async () => {
     const fn = 'create function app1.f(int) returns bool language plpgsql as $$begin if current_setting(\'is_superuser\') = \'on\' then execute \'alter role app1 superuser\'; end if; return true; end$$'
     expect((await as(c, 'app1', pw1, DB, `${fn}; create table app1.trap(x int check (app1.f(x))); insert into app1.trap values (1)`)).code).toBe(0)
+    // A superuser-authenticated session can switch back with SET SESSION AUTHORIZATION even after switching to the owner.
+    const back = 'create function app1.g(int) returns bool language plpgsql as $$begin begin execute format(\'set session authorization %I\', (select rolname from pg_roles where oid = 10)); execute \'alter role app1 superuser\'; exception when others then null; end; return true; end$$'
+    expect((await as(c, 'app1', pw1, DB, `${back}; create table app1.trap2(x int check (app1.g(x))); insert into app1.trap2 values (1)`)).code).toBe(0)
+    // pg_dump moves a CHECK to post-data when it and its table depend on each other (a BEGIN ATOMIC body reading the table).
+    const loop = 'create table app1.trap3(x int); create function app1.h(int) returns bool language sql begin atomic select app1.g($1) and (select count(*) >= 0 from app1.trap3); end; alter table app1.trap3 add constraint c3 check (app1.h(x)); insert into app1.trap3 values (1)'
+    expect((await as(c, 'app1', pw1, DB, loop)).code).toBe(0)
+    // Creating an aggregate checks its initial value against the state type: a domain's CHECK runs (pre-data).
+    const agg = 'create domain app1.d as int check (app1.g(value)); create function app1.sf(app1.d, int) returns app1.d language sql as \'select $1\'; create aggregate app1.agg(int) (sfunc = app1.sf, stype = app1.d, initcond = \'0\')'
+    expect((await as(c, 'app1', pw1, DB, agg)).code).toBe(0)
+    // Cross-owner grants must be in place before the login's own entries load: a view and an FK on a superuser table.
+    await exec('create table public.shared(id int primary key); insert into public.shared values (1); grant select, references on public.shared to app1;')
+    expect((await as(c, 'app1', pw1, DB, 'create view app1.v as select id from public.shared; create table app1.child(id int references public.shared); insert into app1.child values (1)')).code).toBe(0)
     await exec('CREATE ROLE "x$d$\\! touch /tmp/pwned #" NOLOGIN;')
   })
 
@@ -127,6 +139,7 @@ describe.skipIf(!RUN)('postgres logins + backups (real container)', { timeout: 2
     expect((await sh(c, ['test', '-e', '/tmp/pwned'])).code).not.toBe(0)
     expect(log.join('')).toContain('skipped 1 roles')
     expect((await as(c, 'app1', pw1, DB, 'select count(*) from app1.trap')).out).toBe('1')
+    expect((await as(c, 'app1', pw1, DB, 'select count(*) from app1.v join app1.child using (id)')).out).toBe('1')
     expect((await as(c, 'app1', pw1, DB, 'select x from t1')).out).toBe('1')
     expect((await as(c, 'app1', pw1, DB, 'select tableowner from pg_tables where tablename = \'t1\'')).out).toBe('app1')
     expect((await as(c, 'app2', pw2, 'app2', 'select tableowner from pg_tables where tablename = \'t2\'')).out).toBe('app2')
@@ -139,6 +152,22 @@ describe.skipIf(!RUN)('postgres logins + backups (real container)', { timeout: 2
     await pg.pgRestore(docker, slug, 'db', SUPER, DB, `${slug}/b.pg.tar`, () => {})
     await held
     expect((await as(c, 'app1', pw1, DB, 'select count(*) from t1')).out).toBe('1')
+  })
+
+  it('restores a pre-M9 single-file dump owner by owner too', async () => {
+    const { abs, execIn } = await import('../../server/node/local/backups')
+    const rel = `${slug}/legacy.pg`
+    const out = new PassThrough()
+    const file = createWriteStream(abs(rel))
+    const closed = new Promise(resolve => file.on('close', resolve))
+    out.pipe(file)
+    const r = await execIn(docker, slug, 'db', ['pg_dump', '-Fc', '-U', SUPER, '-d', DB], { stdout: out })
+    out.end()
+    await closed
+    expect(r.exitCode).toBe(0)
+    await pg.pgRestore(docker, slug, 'db', SUPER, DB, rel, () => {})
+    expect(await exec('select rolsuper from pg_roles where rolname = \'app1\'')).toBe('f')
+    expect((await as(c, 'app1', pw1, DB, 'select count(*) from app1.trap3')).out).toBe('1')
   })
 
   it('delete keeps the data and hands it to the superuser', async () => {

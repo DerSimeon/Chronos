@@ -147,6 +147,13 @@ export async function readBackup(rel: string) {
   return { size: s.size, stream: createReadStream(p) }
 }
 
+/** sha256 hex of a backup file, to check it against what was recorded when it was written. */
+export async function hashBackup(rel: string) {
+  const hash = createHash('sha256')
+  for await (const b of createReadStream(abs(rel))) hash.update(b as Buffer)
+  return hash.digest('hex')
+}
+
 export async function removeBackup(rel: string) {
   await rm(abs(rel), { force: true })
 }

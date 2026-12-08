@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises'
 import type Docker from 'dockerode'
 import tarStream from 'tar-stream'
 import * as z from 'zod'
-import { backupRoleSchema, databasesSql, parseLegacyRoles, restoreRolesSql, rolesDumpSql, scrubPg, type BackupRole } from '../../utils/pg-sql'
+import { backupRoleSchema, clusterRoleSchema, clusterRolesSql, databasesSql, ident, ownerLoginSql, parseLegacyRoles, restorePlan, restoreRolesSql, rolesDumpSql, scrubPg, type BackupRole } from '../../utils/pg-sql'
 import { abs, execIn, writeHashed } from './backups'
 
 /**
@@ -25,7 +25,8 @@ export async function pgExec(docker: Docker, slug: string, service: string, user
   return Buffer.concat(chunks).toString().trim()
 }
 
-const databasesEntry = z.array(z.object({ name: z.string(), file: z.string().regex(/^db-\d+\.dump$/) })).max(10_000)
+// eslint-disable-next-line no-control-regex -- control characters are exactly what the name must not hold
+const databasesEntry = z.array(z.object({ name: z.string().regex(/^[^\x00-\x1f\\"]{1,63}$/), file: z.string().regex(/^db-\d+\.dump$/) })).max(10_000)
 /** chronos-pg-2 carries the roles as data; chronos-pg-1 (v1.12.0) had them in roles.sql, read by parseLegacyRoles. */
 const manifestSchema = z.discriminatedUnion('format', [
   z.object({ format: z.literal('chronos-pg-2'), roles: z.array(backupRoleSchema).max(10_000), databases: databasesEntry }),
@@ -82,13 +83,6 @@ export async function pgDump(docker: Docker, slug: string, service: string, user
   }
 }
 
-/** Single-database backups from before M9 (a bare pg_dump -Fc file): restored as they always were. */
-async function legacyRestore(docker: Docker, slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void) {
-  const r = await execIn(docker, slug, service, ['pg_restore', '--clean', '--if-exists', '--no-owner', '-U', user, '-d', dbArg(db)], { stdin: createReadStream(abs(rel)) })
-  if (r.stderr) log(`${r.stderr}\n`)
-  if (r.exitCode !== 0) throw new Error(`pg_restore exited with ${r.exitCode}`)
-}
-
 /** Small archive entries (manifest, legacy roles.sql) as text; a tampered archive can't make the panel buffer more than 16 MiB. */
 async function readAll(s: AsyncIterable<unknown>) {
   const chunks: Buffer[] = []
@@ -102,34 +96,77 @@ async function readAll(s: AsyncIterable<unknown>) {
 }
 
 /**
- * Roles first (so owners exist), then each database in two passes: the structure as superuser (`--schema-only`:
- * `--clean --if-exists` in place, so open connections don't block it, or `--create` when the database is missing),
- * then the data with each table loaded as its owner (`--use-set-session-authorization`; triggers are switched off
- * as the superuser). Owners are kept. Loading as the superuser would run a login's CHECK or default expressions
- * with superuser rights and let that login make itself a superuser.
+ * Roles first (so owners exist), then each database: its dump's entries in order, every entry restored by its
+ * owner over a connection authenticated as that owner (restorePlan). Only the superuser's own entries and those
+ * that run no user code (database, schemas, extensions, grants) use the superuser connection. Postgres runs user
+ * code in many DDL paths (CHECKs validated in post-data, domain checks on an aggregate's initial value, casts in
+ * FK checks), and a session authenticated as the superuser can always SET SESSION AUTHORIZATION back to it, so no
+ * login-owned entry ever goes through one. The dump is checked before the old database is dropped.
  */
 export async function pgRestore(docker: Docker, slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void) {
+  const maint = 'template1' // never in a backup (templates are skipped), so it can stay connected while databases are dropped
+  const sql = (script: string, on = maint) => pgExec(docker, slug, service, user, on, script)
+  const clusterRoles = async () => clusterRoleSchema.array().parse(JSON.parse(await sql(clusterRolesSql)))
+  const run = async (what: string, cmd: string[], stdin?: Readable) => {
+    const out = new PassThrough()
+    const chunks: Buffer[] = []
+    out.on('data', (b: Buffer) => chunks.push(b))
+    try {
+      const r = await execIn(docker, slug, service, cmd, { stdin, stdout: out })
+      // COPY context lines quote table rows: keep them out of the job log.
+      const err = scrubPg(r.stderr).split('\n').filter(l => !/^CONTEXT:\s+COPY /.test(l)).join('\n').trim()
+      if (err) log(`${err}\n`)
+      if (r.exitCode !== 0) throw new Error(`${what} exited with ${r.exitCode}`)
+      return Buffer.concat(chunks).toString()
+    } finally {
+      stdin?.destroy()
+    }
+  }
+  const applyRoles = async (roles: BackupRole[]) => {
+    if (!roles.length) return
+    const { sql: script, skipped } = restoreRolesSql(roles, await clusterRoles())
+    if (skipped.length) log(`skipped ${skipped.length} roles (unsupported names or superusers)\n`)
+    log(`restoring ${roles.length - skipped.length} roles\n`)
+    if (script) await sql(script)
+  }
+  const restoreDb = async (name: string, file: string) => {
+    const toc = await run(`pg_restore -l ${name}`, ['pg_restore', '-l', '-C'], createReadStream(file)) // -C: lists the DATABASE entry too
+    const roles = await clusterRoles()
+    const plan = restorePlan(toc, name, roles) // checked before anything is dropped
+    log(`pg_restore ${name} (${plan.length} steps)\n`)
+    await sql(`DROP DATABASE IF EXISTS ${ident(name)} WITH (FORCE);`)
+    try {
+      for (const [i, step] of plan.entries()) {
+        const login = step.as ? ownerLoginSql(roles.find(r => r.name === step.as)!) : null
+        if (login) await sql(login.grant)
+        try {
+          // The entry list goes in a temp file inside the container (stdin carries the dump).
+          const list = (await run('mktemp', ['sh', '-c', 'f=$(mktemp) && cat > "$f" && echo "$f"'], Readable.from([step.lines.join('\n') + '\n']))).trim()
+          try {
+            const target = i === 0 ? ['--create', '-d', dbArg(maint)] : ['-d', dbArg(name)]
+            await run(`pg_restore ${name} step ${i + 1}`, ['pg_restore', '-U', step.as ?? user, '--exit-on-error', '-L', list, ...target], createReadStream(file))
+          } finally {
+            await run('rm', ['rm', '-f', list]).catch(e => log(`could not remove ${list}: ${(e as Error).message}
+`))
+          }
+        } finally {
+          // A failed revert must not hide the restore's own error; it is logged loudly instead.
+          if (login) await sql(login.revert).catch(e => log(`WARNING: could not take login back from ${step.as}: ${(e as Error).message}\n`))
+        }
+      }
+    } catch (e) {
+      log(`restore of ${name} stopped part-way: the database is incomplete\n`)
+      throw e
+    }
+  }
+
+  // Single-database backups from before M9 (a bare pg_dump -Fc file of the main database): same owner-by-owner restore.
   const fh = await open(abs(rel), 'r')
   const head = Buffer.alloc(5)
   await fh.read(head, 0, 5, 0).finally(() => fh.close())
-  if (head.toString() === 'PGDMP') return legacyRestore(docker, slug, service, user, db, rel, log)
+  if (head.toString() === 'PGDMP') return restoreDb(db, abs(rel))
 
-  const existing = new Set((await pgExec(docker, slug, service, user, db, 'SELECT datname FROM pg_database;')).split('\n'))
-  const applyRoles = async (roles: BackupRole[]) => {
-    if (!roles.length) return
-    const have = (await pgExec(docker, slug, service, user, db, 'SELECT rolname FROM pg_roles;')).split('\n')
-    const { sql, skipped } = restoreRolesSql(roles, have)
-    if (skipped.length) log(`skipped ${skipped.length} roles with unsupported names\n`)
-    log(`restoring ${roles.length - skipped.length} roles\n`)
-    if (sql) await pgExec(docker, slug, service, user, db, sql)
-  }
-  const restore = async (name: string, args: string[], file: string) => {
-    const r = await execIn(docker, slug, service, ['pg_restore', '-U', user, ...args], { stdin: createReadStream(file) })
-    if (r.stderr) log(`${r.stderr}\n`)
-    if (r.exitCode !== 0) throw new Error(`pg_restore ${name} exited with ${r.exitCode}`)
-  }
-
-  // Each dump is read twice (structure, then data): staged next to the backup first.
+  // Each dump is read several times: staged next to the backup first.
   const parts = `${abs(rel)}.restore`
   await rm(parts, { recursive: true, force: true })
   await mkdir(parts, { recursive: true, mode: 0o700 })
@@ -160,10 +197,7 @@ export async function pgRestore(docker: Docker, slug: string, service: string, u
       }
       const file = path.join(parts, d.file)
       await pipeline(Readable.from(entry), createWriteStream(file, { mode: 0o600 }))
-      const inPlace = existing.has(d.name)
-      log(inPlace ? `pg_restore --clean into ${d.name}\n` : `pg_restore --create ${d.name}\n`)
-      await restore(d.name, ['--schema-only', ...(inPlace ? ['--clean', '--if-exists', '-d', dbArg(d.name)] : ['--create', '-d', dbArg(db)])], file)
-      await restore(d.name, ['--data-only', '--use-set-session-authorization', '--disable-triggers', `--superuser=${user}`, '-d', dbArg(d.name)], file)
+      await restoreDb(d.name, file)
       await rm(file, { force: true })
     }
   } finally {
