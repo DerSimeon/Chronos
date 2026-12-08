@@ -73,7 +73,8 @@ export interface PendingUpload {
 const pending = new Map<string, PendingUpload>()
 
 export function issueUpload(p: Omit<PendingUpload, 'targetExpires' | 'stateExpires'>, now = Date.now()) {
-  for (const [k, v] of pending) if (v.stateExpires < now) pending.delete(k)
+  // A URL target has no retry, so it (and the bearer it holds) goes as soon as the URL expires.
+  for (const [k, v] of pending) if ((v.bearer ? v.targetExpires : v.stateExpires) < now) pending.delete(k)
   const id = randomBytes(16).toString('base64url')
   pending.set(id, { ...p, targetExpires: now + TARGET_TTL_MS, stateExpires: now + STATE_TTL_S * 1000 })
   return id
@@ -92,6 +93,8 @@ export function claimTarget(id: string, principal: string | null, now = Date.now
   u.received = 'writing'
   return u
 }
+
+export const isPending = (id: string) => pending.has(id)
 
 /** A URL target is finished (written or failed): forget it and the bearer it holds. */
 export const dropUpload = (id: string) => void pending.delete(id)

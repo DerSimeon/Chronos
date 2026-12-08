@@ -369,7 +369,7 @@ function mcpServer(api: Api, principal: string, files: { upload: boolean } | nul
     // Write access is checked when the bytes arrive (files/chunk with this bearer), like the extension's targets.
     const id = issueUpload({ principal, stackId: s.id, path, area, size, args: '', bearer, sha256Hex: sha256 })
     const url = `${publicUrl()}/uploads/${id}`
-    return json({ url, expiresAt: new Date(Date.now() + TARGET_TTL_MS).toISOString(), curl: `curl -fsS -T <local file> '${url}'` })
+    return json({ url, expiresAt: new Date(Date.now() + TARGET_TTL_MS).toISOString(), curl: `curl -sS --fail-with-body -T <local file> '${url}'` })
   }))
 
   server.registerTool('extract_archive', {

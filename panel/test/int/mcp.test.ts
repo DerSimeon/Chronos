@@ -350,6 +350,14 @@ describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () 
     for (const f of ['bin/url-bad.dat', 'bin/url-big.dat']) {
       expect((await fetch(`${URL_}/api/v1/stacks/${stackId}/files/content?path=${f}`, { headers: { cookie } })).status, f).toBe(404)
     }
+    // Finalizing fails (the path is a directory): a mapped error, and no hidden temp file left in the volume.
+    const dir = await issue({ path: 'bin', size: 5 })
+    const fin = await put(dir.url, randomBytes(5))
+    expect(fin.status).toBeGreaterThanOrEqual(400)
+    expect(fin.status).toBeLessThan(500)
+    expect((await fin.json()).data?.code).toBe('upload_failed')
+    const root = (await (await fetch(`${URL_}/api/v1/stacks/${stackId}/files?path=`, { headers: { cookie } })).json()) as { name: string }[]
+    expect(root.map(e => e.name).filter(n => n.includes('chronos-upload'))).toEqual([])
     // Clients with the files extension get upload_file's FileInput instead.
     const ext = await call('POST', '/mcp', {
       jsonrpc: '2.0', id: ++rpcId, method: 'tools/list',
