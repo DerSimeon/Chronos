@@ -27,3 +27,4 @@ logs
 server/generated
 playwright-report
 test-results
+.vitest

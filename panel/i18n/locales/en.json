@@ -331,7 +331,8 @@
     "schedules": "Schedules",
     "runs": "Runs",
     "backups": "Backups",
-    "configuration": "Configuration"
+    "configuration": "Configuration",
+    "databases": "Databases"
   },
   "logs": {
     "console": "Console",

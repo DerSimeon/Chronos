@@ -148,11 +148,15 @@ async function remove() {
   }
 }
 
+// Same key as DatabasesPanel's fetch: one request decides whether the tab shows and fills it.
+const { data: pgInfo } = await useFetch<{ available: boolean }>(`/api/v1/stacks/${id}/pg`, { key: `pg-${id}`, immediate: can('database:read') })
+
 const tabs = computed<TabsItem[]>(() => [
   ...(stack.value?.primaryService ? [{ label: t('tab.console'), slot: 'console' as const, value: 'console' }] : []),
   ...(can('server:files:read') ? [{ label: t('tab.files'), slot: 'files' as const, value: 'files' }] : []),
   { label: t('tab.services'), slot: 'services' as const, value: 'services' },
   { label: t('tab.configuration'), slot: 'configuration' as const, value: 'configuration' },
+  ...(can('database:read') && pgInfo.value?.available ? [{ label: t('tab.databases'), slot: 'databases' as const, value: 'databases' }] : []),
   ...(can('schedule:read') ? [{ label: t('tab.schedules'), slot: 'schedules' as const, value: 'schedules' }] : [{ label: t('tab.runs'), slot: 'schedules' as const, value: 'schedules' }]),
   ...(can('backup:read') ? [{ label: t('tab.backups'), slot: 'backups' as const, value: 'backups' }] : [])
 ])
@@ -536,11 +540,6 @@ const composeLines = computed(() => composeText.value.split('\n').length)
               :stack="stack"
             />
 
-            <DatabasesPanel
-              v-if="stack && can('database:read')"
-              :stack="stack"
-            />
-
             <DeckPanel :title="t('stack.composeSection')">
               <div class="flex flex-col gap-3">
                 <div
@@ -588,6 +587,15 @@ const composeLines = computed(() => composeText.value.split('\n').length)
                 />
               </div>
             </DeckPanel>
+          </div>
+        </template>
+
+        <template #databases>
+          <div class="flex max-w-4xl flex-col gap-4 pt-3">
+            <DatabasesPanel
+              v-if="stack"
+              :stack="stack"
+            />
           </div>
         </template>
 

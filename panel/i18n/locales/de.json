@@ -331,7 +331,8 @@
     "schedules": "Zeitpläne",
     "runs": "Läufe",
     "backups": "Backups",
-    "configuration": "Konfiguration"
+    "configuration": "Konfiguration",
+    "databases": "Datenbanken"
   },
   "logs": {
     "console": "Konsole",
