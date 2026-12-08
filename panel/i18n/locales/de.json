@@ -838,7 +838,7 @@
     "envName": "Env-Variable",
     "create": "Login anlegen",
     "clearTarget": "Kein Stack",
-    "hint": "Eigenes Schema: ein Schema mit dem Namen des Logins in {database}. Eigene Datenbank: eine Datenbank, mit der sich nur dieser Login verbinden darf. Mit einem Stack wird die Verbindungs-URL dessen geheime Env-Variable; beide Stacks neu deployen, damit es greift.",
+    "hint": "Eigenes Schema: ein Schema mit dem Namen des Logins in {database}. Eigene Datenbank: eine Datenbank, mit der sich nur dieser Login verbinden kann; eine gleichnamige Datenbank des Superusers lässt sich übernehmen. Schemas in einer Datenbank: neue Schemas dieses Logins in einer bestehenden Datenbank, für Apps, die sie teilen. Mit einem Stack wird seine Verbindungs-URL zur geheimen Env-Variable dieses Stacks; danach beide Stacks neu ausrollen.",
     "databases": "Datenbanken",
     "created": "Login {name} angelegt",
     "createFailed": "Login konnte nicht angelegt werden",
@@ -857,7 +857,12 @@
     "dropHint": "Alles darin geht verloren. Vorher ein pg-Backup machen. Zum Bestätigen den Namen eingeben.",
     "typeDropName": "Name zur Bestätigung",
     "dropped": "{name} gelöscht",
-    "dropFailed": "{name} konnte nicht gelöscht werden"
+    "dropFailed": "{name} konnte nicht gelöscht werden",
+    "mode_schemas": "Schemas in einer Datenbank",
+    "modeSchemas": "Schemas in einer Datenbank",
+    "inDatabase": "Datenbank",
+    "schemaNames": "Schemas (durch Komma getrennt)",
+    "adopt": "Bestehende Datenbank {name} übernehmen"
   },
   "mc": {
     "title": "Minecraft",

@@ -838,7 +838,7 @@
     "envName": "Env var",
     "create": "Create login",
     "clearTarget": "No stack",
-    "hint": "Own schema: a schema named after the login in {database}. Own database: a database only this login can connect to. With a stack, its connection URL becomes that stack's secret env; redeploy both stacks to apply.",
+    "hint": "Own schema: a schema named after the login in {database}. Own database: a database only this login can connect to; a database of the same name owned by the superuser can be taken over. Schemas in a database: new schemas this login owns in an existing database, for apps that share it. With a stack, its connection URL becomes that stack's secret env; redeploy both stacks to apply.",
     "databases": "Databases",
     "created": "Login {name} created",
     "createFailed": "Could not create the login",
@@ -857,7 +857,12 @@
     "dropHint": "Everything in it is lost. Make a pg backup first. Type the name to confirm.",
     "typeDropName": "Name to confirm",
     "dropped": "{name} deleted",
-    "dropFailed": "Could not delete {name}"
+    "dropFailed": "Could not delete {name}",
+    "mode_schemas": "Schemas in a database",
+    "modeSchemas": "Schemas in a database",
+    "inDatabase": "Database",
+    "schemaNames": "Schemas (comma-separated)",
+    "adopt": "Take over the existing database {name}"
   },
   "mc": {
     "title": "Minecraft",
