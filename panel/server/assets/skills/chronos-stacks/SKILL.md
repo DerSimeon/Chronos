@@ -25,7 +25,7 @@ Chronos is a self-hosted panel. Each **stack** is one Docker Compose project (`c
   next `deploy up` or `redeploy` (a restart keeps the old values). Never put tokens or passwords there: those go into secret env, which the user sets in the Secrets panel.
 - Databases: on a Postgres stack, `list_databases` shows logins; `create_db_login` makes a login for an app stack and
   puts its URL into that stack's secret env (no password reaches you). Two apps sharing one database: the owner gets
-  `mode: database, adopt: true` (takes over an existing database of the same name), the other `mode: schemas` with
+  `mode: database, adopt: true` (takes over an existing, empty database of the same name), the other `mode: schemas` with
   `database` and its `schemas`; grants between them belong in the apps' own migrations. It needs the elevated stack:secrets scope: on a 403, ask the user to grant it. Then `deploy redeploy` both stacks it names.
   `delete_db_login` keeps the data but cuts the app off; with `dropData` the login's schema or database is gone for good:
   both only on the user's explicit request (suggest a pg `create_backup` before `dropData`).

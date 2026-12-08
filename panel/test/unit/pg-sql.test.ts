@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  adoptDatabaseSql, adoptIssue, connectionUrl, createDatabaseSql, createSchemasLoginSql, DB_VAR, dropOwnedSql, rollbackAdoptSql, schemasMarker, dropDatabaseSql, dropIssue, dropSchemaSql, ownerLoginSql, parseLegacyRoles, restorePlan, restoreRolesSql, rollbackLoginSql, createRoleSql, createSchemaLoginSql, deleteLoginSql, generatePgPassword, ident,
+  adoptDatabaseSql, adoptIssue, connectionUrl, createDatabaseSql, createSchemasLoginSql, DB_VAR, dropOwnedSql, rollbackAdoptSql, schemasLoginsIn, schemasMarker, dropDatabaseSql, dropIssue, dropSchemaSql, ownerLoginSql, parseLegacyRoles, restorePlan, restoreRolesSql, rollbackLoginSql, createRoleSql, createSchemaLoginSql, deleteLoginSql, generatePgPassword, ident,
   loginsOf, loginVar, pairNetwork, pgNameIssue, pgPasswordSchema, scramVerifier, scrubPg
 } from '../../server/utils/pg-sql'
 import { NETWORK_NAME } from '../../server/utils/network-rules'
@@ -195,6 +195,13 @@ describe('login types: take over, schemas', () => {
   })
   it('a schema owned by a schemas login is not a leftover', () => {
     expect(dropIssue('schema', 'stuff', inv, 'app')?.code).toBe('protected')
+  })
+  it('a database a schemas login lives in is not a leftover', () => {
+    expect(dropIssue('database', 'game', inv, 'app')).toMatchObject({ code: 'protected', message: expect.stringContaining('bot') })
+  })
+  it('schemasLoginsIn names the logins living in a database', () => {
+    expect(schemasLoginsIn(inv, 'app', 'game')).toEqual(['bot'])
+    expect(schemasLoginsIn(inv, 'app', 'x')).toEqual([])
   })
   it('schemas login: one transaction, connect grant, schemas, marker; password only as a psql variable', () => {
     const sql = createSchemasLoginSql('bot', 'SCRAM-SHA-256$4096:c2FsdA==$a2V5:c2Vy', 'game', ['bridge', 'discord'])

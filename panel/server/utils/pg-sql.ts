@@ -72,6 +72,14 @@ export function createDatabaseSql(name: string) {
   return [`CREATE DATABASE ${u} OWNER ${u};`, `REVOKE CONNECT ON DATABASE ${u} FROM PUBLIC;`].join('\n')
 }
 
+/** Schemas logins whose schemas live in `database`: dropping it would strand them (their marker would name nothing). */
+export const schemasLoginsIn = (inv: PgInventory, home: string, database: string) =>
+  loginsOf(inv, home).filter(l => l.mode === 'schemas' && l.database === database).map(l => l.name)
+
+/** Tables, views, sequences outside the system schemas, as one number (run in the database to take over). */
+export const userObjectsSql = `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f');`
+
 /** Take over: an existing database (superuser-owned, see adoptIssue) gets a new login as owner, closed to others. */
 export function adoptDatabaseSql(name: string, verifier: string) {
   const u = ident(name)
@@ -133,6 +141,8 @@ export function dropIssue(kind: 'database' | 'schema', name: string, inv: PgInve
   if (logins.some(l => l.name === name && l.mode === kind)) {
     return { code: 'protected', message: `${name} belongs to login ${name}: delete the login with its data` }
   }
+  const tenants = kind === 'database' ? schemasLoginsIn(inv, home, name) : []
+  if (tenants.length) return { code: 'protected', message: `${name} holds the schemas of login ${tenants.join(', ')}: delete those logins first` }
   const owner = kind === 'schema' ? inv.schemas.find(x => x.name === name)!.owner : null
   if (owner && logins.some(l => l.name === owner && l.mode !== 'other')) {
     return { code: 'protected', message: `${name} belongs to login ${owner}: delete the login with its data` }

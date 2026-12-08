@@ -37,6 +37,10 @@ export default defineEventHandler(async (event) => {
   if (input.adopt) {
     const why = adoptIssue(input.name, inv, pg.db, pg.user)
     if (why) throw unprocessable('name', why)
+    // ALTER DATABASE moves only the database: existing tables would stay the superuser's, unusable to the login.
+    if (Number((await pgRun(stack, pg, userObjectsSql, input.name)).trim()) > 0) {
+      throw unprocessable('name', `${input.name} already holds tables; only an empty database can be taken over`)
+    }
   }
   const schemas = input.mode === 'schemas' ? [...new Set(input.schemas!)] : []
   if (input.mode === 'schemas') {

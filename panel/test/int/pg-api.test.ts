@@ -185,6 +185,16 @@ describe.skipIf(!URL_ || !process.env.CHRONOS_PG_IT)('database logins via the AP
     expect((await api('POST', `/stacks/${dbStack.id}/pg/logins`, { name: 'bot3', mode: 'schemas', database: 'postgres', schemas: ['x'] })).status).toBe(422)
   })
 
+  it('refuses what would strand a schemas login, and taking over a database with tables', async () => {
+    const r = await api('DELETE', `/stacks/${dbStack.id}/pg/logins/${game}?dropData=1`)
+    expect(r.status, JSON.stringify(r.json)).toBe(409)
+    expect((await api('GET', `/stacks/${dbStack.id}/pg`)).json.logins.map((l: { name: string }) => l.name)).toContain(game)
+    await shIn(dbStack.slug, `psql -U app -d app -v ON_ERROR_STOP=1 -c 'CREATE DATABASE full_${tag}' && psql -U app -d full_${tag} -v ON_ERROR_STOP=1 -c 'create table t(x int)'`)
+    const a = await api('POST', `/stacks/${dbStack.id}/pg/logins`, { name: `full_${tag}`, mode: 'database', adopt: true })
+    expect(a.status, JSON.stringify(a.json)).toBe(422)
+    expect((await api('GET', `/stacks/${dbStack.id}/pg`)).json.databases.find((d: { name: string }) => d.name === `full_${tag}`).owner).toBe('app')
+  })
+
   it('deletes a schemas login with its data', async () => {
     const d = await api('DELETE', `/stacks/${dbStack.id}/pg/logins/bot?dropData=1`)
     expect(d.status, JSON.stringify(d.json)).toBe(200)

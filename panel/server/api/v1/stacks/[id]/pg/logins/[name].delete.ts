@@ -25,6 +25,10 @@ export default defineEventHandler(async (event) => {
   if (mode === 'other') {
     throw createError({ statusCode: 409, statusMessage: 'This role was not created by Chronos', data: { code: 'protected' } })
   }
+  const tenants = dropData === '1' && mode === 'database' ? schemasLoginsIn(inv, pg.db, name) : []
+  if (tenants.length) {
+    throw createError({ statusCode: 409, statusMessage: `${name} holds the schemas of login ${tenants.join(', ')}: delete those logins first`, data: { code: 'protected' } })
+  }
   const key = loginVar(name)
   // Removing the URL secret and other stacks' env from it is a secret change.
   if (stack.vars.some(v => v.key === key)) await requireScope(event, 'stack:secrets', stack.id)
