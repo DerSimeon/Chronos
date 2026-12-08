@@ -20,6 +20,8 @@ const { data: template } = await useFetch<Template | null>(() => `/api/v1/templa
 })
 
 // Template settings
+// The template's compose changed since this stack last saved its settings (saving copies the current one over).
+const templateUpdated = computed(() => !!template.value && !!stack.value && template.value.compose !== stack.value.compose)
 const values = ref<TemplateValues>(template.value ? templateValues(template.value, stack.value?.vars) : {})
 const valueIssues = ref<LintIssue[]>([])
 async function saveValues() {
@@ -453,6 +455,14 @@ const composeLines = computed(() => composeText.value.split('\n').length)
               :title="t('stack.templateSettings')"
             >
               <div class="flex flex-col gap-4">
+                <UAlert
+                  v-if="templateUpdated"
+                  icon="i-lucide-refresh-cw"
+                  color="info"
+                  variant="subtle"
+                  :title="t('stack.templateUpdated')"
+                  :description="t('stack.templateUpdatedHint')"
+                />
                 <TemplateForm
                   v-model="values"
                   :template="template"

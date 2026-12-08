@@ -317,7 +317,9 @@
       "label": "Gestaffelte Deploys",
       "hint": "Uploads und Änderungen warten in einem Staging-Bereich und gehen beim nächsten Start über Chronos live.",
       "failed": "Gestaffelte Deploys konnten nicht geändert werden"
-    }
+    },
+    "templateUpdated": "Die Vorlage hat sich seit der Einrichtung dieses Stacks geändert",
+    "templateUpdatedHint": "Speichere die Einstellungen, um die neue Vorlage zu übernehmen, und deploye dann neu."
   },
   "tab": {
     "console": "Konsole",

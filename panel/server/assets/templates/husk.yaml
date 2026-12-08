@@ -2,10 +2,10 @@ slug: husk
 name: Husk (limbo)
 description: Husk limbo server (ghcr.io/dersimeon/husk), Minecraft 1.8 to 26.3, offline mode. Behind Velocity, set forwarding to velocity and add the secret env HUSK_FORWARDING_SECRET from the proxy's forwarding secret (Secrets panel).
 kind: server
-version: 2
+version: 3
 icon: i-lucide-moon
 primaryService: server
-console: false
+console: true
 variables:
   - key: MEMORY
     label: Memory
@@ -33,6 +33,8 @@ compose: |
       restart: unless-stopped
       # The image runs as root; run as the panel user so husk.conf and roots/ stay editable.
       user: "1000:1000"
+      stdin_open: true
+      tty: true
       stop_grace_period: 15s
       environment:
         JAVA_TOOL_OPTIONS: -Xmx${MEMORY}

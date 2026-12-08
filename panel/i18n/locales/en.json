@@ -317,7 +317,9 @@
       "label": "Staged deploys",
       "hint": "Uploads and edits wait in a staged area and go live on the next start through Chronos.",
       "failed": "Could not change staged deploys"
-    }
+    },
+    "templateUpdated": "The template has changed since this stack was set up",
+    "templateUpdatedHint": "Save the settings to apply the new template, then redeploy."
   },
   "tab": {
     "console": "Console",
