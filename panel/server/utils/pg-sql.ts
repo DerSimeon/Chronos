@@ -72,6 +72,41 @@ export function createDatabaseSql(name: string) {
   return [`CREATE DATABASE ${u} OWNER ${u};`, `REVOKE CONNECT ON DATABASE ${u} FROM PUBLIC;`].join('\n')
 }
 
+/** Take over: an existing database (superuser-owned, see adoptIssue) gets a new login as owner, closed to others. */
+export function adoptDatabaseSql(name: string, verifier: string) {
+  const u = ident(name)
+  return [setVar('pw', verifier), `CREATE ROLE ${u} LOGIN PASSWORD :'pw';`, `ALTER DATABASE ${u} OWNER TO ${u};`, `REVOKE CONNECT ON DATABASE ${u} FROM PUBLIC;`].join('\n')
+}
+export const rollbackAdoptSql = (name: string, superuser: string) => `ALTER DATABASE ${ident(name)} OWNER TO ${ident(superuser)};\nDROP ROLE IF EXISTS ${ident(name)};`
+
+/** Why `name` can't be taken over, or null: only a superuser-owned database other than the main one and postgres. */
+export function adoptIssue(name: string, inv: PgInventory, home: string, superuser: string): string | null {
+  const d = inv.databases.find(x => x.name === name)
+  if (!d) return `No database ${name}`
+  if (name === home) return 'The main database cannot be taken over'
+  if (name === 'postgres') return 'postgres cannot be taken over'
+  if (d.owner !== superuser) return `${name} is owned by ${d.owner}`
+  return null
+}
+
+/** Schemas login: run connected to `database`. One transaction, so a failure leaves nothing behind. */
+export function createSchemasLoginSql(name: string, verifier: string, database: string, schemas: readonly string[]) {
+  const u = ident(name)
+  return [
+    setVar('pw', verifier),
+    'BEGIN;',
+    `CREATE ROLE ${u} LOGIN PASSWORD :'pw';`,
+    `GRANT CONNECT ON DATABASE ${ident(database)} TO ${u};`,
+    ...schemas.map(s => `CREATE SCHEMA ${ident(s)} AUTHORIZATION ${u};`),
+    // The marker is fixed text plus a name that passed the inventory lookup; quotes doubled as a second guard.
+    `COMMENT ON ROLE ${u} IS '${schemasMarker(database).replace(/'/g, "''")}';`,
+    'COMMIT;'
+  ].join('\n')
+}
+
+/** Everything the role owns in the connected database (its schemas with their tables), and its grants there. */
+export const dropOwnedSql = (name: string) => `DROP OWNED BY ${ident(name)};`
+
 export const dropRoleSql = (name: string) => `DROP ROLE IF EXISTS ${ident(name)};`
 
 /** Undo a login that was just created (its schema/database is new and empty). One statement at a time: DROP DATABASE can't be in a transaction. */
@@ -94,8 +129,13 @@ export function dropIssue(kind: 'database' | 'schema', name: string, inv: PgInve
   if (!list.some(x => x.name === name)) return { code: 'not_found', message: `No ${kind} ${name}` }
   if (kind === 'database' && (name === home || name === 'postgres')) return { code: 'protected', message: `${name} is a system database` }
   if (kind === 'schema' && name === 'public') return { code: 'protected', message: 'public is a system schema' }
-  if (loginsOf(inv, home).some(l => l.name === name && l.mode === kind)) {
+  const logins = loginsOf(inv, home)
+  if (logins.some(l => l.name === name && l.mode === kind)) {
     return { code: 'protected', message: `${name} belongs to login ${name}: delete the login with its data` }
+  }
+  const owner = kind === 'schema' ? inv.schemas.find(x => x.name === name)!.owner : null
+  if (owner && logins.some(l => l.name === owner && l.mode !== 'other')) {
+    return { code: 'protected', message: `${name} belongs to login ${owner}: delete the login with its data` }
   }
   return null
 }
@@ -118,7 +158,7 @@ export function deleteLoginSql(name: string, superuser: string, databases: reado
 export const inventorySql = `SELECT json_build_object(
   'databases', (SELECT coalesce(json_agg(json_build_object('name', d.datname, 'owner', r.rolname, 'sizeBytes', pg_database_size(d.oid), 'connectable', d.datallowconn) ORDER BY d.datname), '[]')
     FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba WHERE NOT d.datistemplate),
-  'roles', (SELECT coalesce(json_agg(json_build_object('name', rolname, 'login', rolcanlogin, 'superuser', rolsuper) ORDER BY rolname), '[]')
+  'roles', (SELECT coalesce(json_agg(json_build_object('name', rolname, 'login', rolcanlogin, 'superuser', rolsuper, 'comment', shobj_description(oid, 'pg_authid')) ORDER BY rolname), '[]')
     FROM pg_roles WHERE rolname !~ '^pg_'),
   'schemas', (SELECT coalesce(json_agg(json_build_object('name', n.nspname, 'owner', r.rolname) ORDER BY n.nspname), '[]')
     FROM pg_namespace n JOIN pg_roles r ON r.oid = n.nspowner WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema')
@@ -126,18 +166,27 @@ export const inventorySql = `SELECT json_build_object(
 
 export const inventorySchema = z.object({
   databases: z.array(z.object({ name: z.string(), owner: z.string(), sizeBytes: z.number(), connectable: z.boolean() })),
-  roles: z.array(z.object({ name: z.string(), login: z.boolean(), superuser: z.boolean() })),
+  roles: z.array(z.object({ name: z.string(), login: z.boolean(), superuser: z.boolean(), comment: z.string().nullish() })),
   schemas: z.array(z.object({ name: z.string(), owner: z.string() }))
 })
 export type PgInventory = z.infer<typeof inventorySchema>
 
-export interface PgLogin { name: string, mode: 'schema' | 'database' | 'other', database: string }
+export interface PgLogin { name: string, mode: 'schema' | 'database' | 'schemas' | 'other', database: string }
 
-/** Non-superuser logins, and how each was set up: own database, own schema in `home`, or neither (made elsewhere). */
+/** Role comment marking a schemas login (its schemas live in `database`): the record lives in Postgres, not in Chronos. */
+export const schemasMarker = (database: string) => `chronos:schemas:${database}`
+const MARKER = /^chronos:schemas:(.{1,63})$/
+
+/**
+ * Non-superuser logins, and how each was set up: own database, own schema in `home`, schemas in a database (role
+ * comment), or neither (made elsewhere). A marker naming postgres or a missing database counts as made elsewhere.
+ */
 export function loginsOf(inv: PgInventory, home: string): PgLogin[] {
   return inv.roles.filter(r => r.login && !r.superuser).map((r) => {
     if (inv.databases.some(d => d.name === r.name && d.owner === r.name)) return { name: r.name, mode: 'database' as const, database: r.name }
     if (inv.schemas.some(s => s.name === r.name && s.owner === r.name)) return { name: r.name, mode: 'schema' as const, database: home }
+    const db = MARKER.exec(r.comment ?? '')?.[1]
+    if (db && db !== 'postgres' && inv.databases.some(d => d.name === db)) return { name: r.name, mode: 'schemas' as const, database: db }
     return { name: r.name, mode: 'other' as const, database: home }
   })
 }
@@ -150,7 +199,7 @@ export function loginsOf(inv: PgInventory, home: string): PgLogin[] {
  */
 export const rolesDumpSql = `SELECT coalesce(json_agg(json_build_object(
   'name', rolname, 'login', rolcanlogin, 'createdb', rolcreatedb, 'createrole', rolcreaterole,
-  'inherit', rolinherit, 'connlimit', rolconnlimit, 'password', rolpassword) ORDER BY rolname), '[]')
+  'inherit', rolinherit, 'connlimit', rolconnlimit, 'password', rolpassword, 'comment', shobj_description(oid, 'pg_authid')) ORDER BY rolname), '[]')
 FROM pg_authid WHERE NOT rolsuper AND rolname !~ '^pg_' AND oid <> 10;`
 
 export const backupRoleSchema = z.object({
@@ -160,12 +209,14 @@ export const backupRoleSchema = z.object({
   createrole: z.boolean(),
   inherit: z.boolean(),
   connlimit: z.number().int().min(-1).max(1_000_000),
-  password: z.string().nullable()
+  password: z.string().nullable(),
+  comment: z.string().nullish()
 })
 export type BackupRole = z.infer<typeof backupRoleSchema>
 
 /** Role names and stored passwords a restore will apply; anything else is skipped and logged. */
 const SAFE_ROLE = /^[A-Za-z0-9_.@-]{1,63}$/
+const SAFE_MARKER = /^chronos:schemas:[A-Za-z0-9_-]{1,63}$/
 const VERIFIER = /^(SCRAM-SHA-256\$\d{1,7}:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+|md5[0-9a-f]{32})$/
 
 /**
@@ -188,6 +239,8 @@ export function restoreRolesSql(roles: readonly BackupRole[], cluster: readonly 
     } else {
       lines.push(`ALTER ROLE ${u} WITH ${attrs.join(' ')} PASSWORD NULL;`)
     }
+    // Only the schemas marker comes back (it makes the login Chronos's), in its strict shape, as a psql variable.
+    if (r.comment && SAFE_MARKER.test(r.comment)) lines.push(setVar(`c${i}`, r.comment), `COMMENT ON ROLE ${u} IS :'c${i}';`)
   })
   return { sql: lines.join('\n'), skipped }
 }
