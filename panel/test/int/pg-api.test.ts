@@ -126,6 +126,40 @@ describe.skipIf(!URL_ || !process.env.CHRONOS_PG_IT)('database logins via the AP
     expect((await api('DELETE', `/stacks/${dbStack.id}/pg/logins/app`)).status).toBe(409)
   })
 
+  it('delete with dropData removes the login and its database while the app is connected', async () => {
+    const r = await api('POST', `/stacks/${dbStack.id}/pg/logins`, { name: 'app3', mode: 'database', targetStackId: app.id })
+    expect(r.status, JSON.stringify(r.json)).toBe(200)
+    for (const s of [dbStack, app]) expect((await job(await api('POST', `/stacks/${s.id}/redeploy`))).status).toBe('success')
+    await shIn(app.slug, 'psql "$DATABASE_URL" -Atc "select 1"')
+    await shIn(app.slug, '(psql "$DATABASE_URL" -c "select pg_sleep(300)" >/dev/null 2>&1 &) ; sleep 1')
+    const d = await api('DELETE', `/stacks/${dbStack.id}/pg/logins/app3?dropData=1`)
+    expect(d.status, JSON.stringify(d.json)).toBe(200)
+    expect(d.json).toMatchObject({ name: 'app3', envRemoved: 1, dropped: 'database' })
+    const pg = (await api('GET', `/stacks/${dbStack.id}/pg`)).json
+    expect(pg.databases.map((x: { name: string }) => x.name)).not.toContain('app3')
+    expect(pg.logins.map((x: { name: string }) => x.name)).not.toContain('app3')
+  })
+
+  it('drops leftover databases and schemas, refuses protected ones', async () => {
+    await shIn(dbStack.slug, `psql -U app -d app -v ON_ERROR_STOP=1 -c 'CREATE DATABASE "Left-${tag}"' -c 'CREATE SCHEMA left_${tag}'`)
+    const pg = (await api('GET', `/stacks/${dbStack.id}/pg`)).json
+    const flag = (list: { name: string, droppable: boolean }[], n: string) => list.find(x => x.name === n)?.droppable
+    expect(flag(pg.databases, `Left-${tag}`)).toBe(true)
+    expect(flag(pg.databases, 'app')).toBe(false)
+    expect(flag(pg.databases, 'app2')).toBe(false) // app2's own database: goes with the login
+    expect(flag(pg.schemas, `left_${tag}`)).toBe(true)
+    expect(flag(pg.schemas, 'app1')).toBe(true) // app1's login was deleted earlier, its schema stayed
+    expect(flag(pg.schemas, 'public')).toBe(false)
+    for (const [kind, name] of [['databases', `Left-${tag}`], ['schemas', `left_${tag}`]] as const) {
+      const path = `/stacks/${dbStack.id}/pg/${kind}/${encodeURIComponent(name)}`
+      expect((await api('DELETE', path)).status, `${kind} ${name}`).toBe(200)
+      expect((await api('DELETE', path)).status, `${kind} ${name} again`).toBe(404)
+    }
+    expect((await api('DELETE', `/stacks/${dbStack.id}/pg/databases/app`)).status).toBe(409)
+    expect((await api('DELETE', `/stacks/${dbStack.id}/pg/databases/app2`)).status).toBe(409)
+    expect((await api('DELETE', `/stacks/${dbStack.id}/pg/schemas/public`)).status).toBe(409)
+  })
+
   it('cleanup', async () => {
     for (const id of ids) expect((await api('DELETE', `/stacks/${id}?purge=true`)).status).toBeLessThan(300)
     const nets = (await api('GET', '/networks')).json as { name: string }[]
