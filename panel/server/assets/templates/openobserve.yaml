@@ -1,17 +1,25 @@
 slug: openobserve
 name: OpenObserve
-description: Logs, metrics and traces (single node, local disk).
+description: Logs, metrics and traces (single node, local disk). Open source or the Enterprise edition (free without a license key up to 50 GB ingested per day).
 kind: service
-version: 2
+version: 3
 icon: i-lucide-activity
 primaryService: openobserve
 console: false
 variables:
+  - key: EDITION
+    label: Edition
+    description: openobserve = open source (AGPL, no limits). openobserve-enterprise = Enterprise features, free without a license key up to 50 GB ingested per day across all your installations; a paid key above that. Take a backup before switching an existing stack.
+    type: select
+    options: [openobserve, openobserve-enterprise]
+    default: openobserve
   - key: ROOT_EMAIL
     label: Admin email
+    description: Lowercase, e.g. admin@example.com. OpenObserve refuses to start with an address its own check rejects.
     type: string
     required: true
-    pattern: '^[^@\s]+@[^@\s]+$'
+    # OpenObserve's own check (from its startup error), anchored.
+    pattern: '^[a-z0-9_+]([a-z0-9_+.-]*[a-z0-9_+])?@[a-z0-9]+([-.][a-z0-9]+)*\.[a-z]{2,6}$'
   - key: ROOT_PASSWORD
     label: Admin password
     description: 8-128 characters with a lowercase and uppercase letter, a digit and a symbol. Leave empty to generate one. Read only on first start; change it in OpenObserve after that.
@@ -32,7 +40,8 @@ variables:
 compose: |
   services:
     openobserve:
-      image: public.ecr.aws/zinclabs/openobserve:v1.2.0
+      # Both editions are published with the same version tags.
+      image: public.ecr.aws/zinclabs/${EDITION}:v1.2.0
       restart: unless-stopped
       # Runs as the panel user so the files stay editable in Chronos.
       user: "1000:1000"
