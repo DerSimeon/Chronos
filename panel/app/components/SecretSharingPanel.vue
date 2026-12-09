@@ -61,6 +61,28 @@ async function saveEnv() {
   }
 }
 
+/** Template stacks: secrets beyond the template's variables. An empty value keeps the stored one. */
+const custom = ref<{ key: string, value: string, stored: boolean }[]>([])
+const customKeys = () => custom.value.map(c => c.key)
+function resetCustom(keys: string[] | null | undefined) {
+  custom.value = (keys ?? []).map(key => ({ key, value: '', stored: true }))
+}
+watch(() => data.value?.custom, (c, old) => {
+  if (!custom.value.some(x => x.value) && JSON.stringify(customKeys()) === JSON.stringify(old ?? [])) resetCustom(c)
+}, { immediate: true })
+const customDirty = computed(() => custom.value.some(c => c.value) || JSON.stringify(customKeys()) !== JSON.stringify(data.value?.custom ?? []))
+const customValid = computed(() => custom.value.every(c => /^[A-Za-z_][A-Za-z0-9_]*$/.test(c.key.trim()) && (c.stored || c.value)))
+async function saveCustom() {
+  try {
+    await $fetch(`/api/v1/stacks/${props.stack.id}/secrets/custom`, { method: 'PUT', body: { secrets: custom.value.map(c => ({ key: c.key.trim(), value: c.value || undefined })) } })
+    await refresh()
+    resetCustom(data.value?.custom)
+    toast.add({ title: t('stack.settingsSaved'), description: t('secrets.envApplyHint'), color: 'success' })
+  } catch (e) {
+    toast.add({ title: t('stack.saveFailed'), description: errorMessage(e), color: 'error' })
+  }
+}
+
 async function copy(text: string) {
   await navigator.clipboard.writeText(text)
   toast.add({ title: t('secrets.copied'), color: 'success' })
@@ -76,6 +98,60 @@ async function copy(text: string) {
       >
         {{ t('secrets.notConfigured') }}
       </p>
+
+      <template v-if="data.custom">
+        <p class="label-caps mb-2">
+          {{ t('secrets.customTitle') }}
+        </p>
+        <div
+          v-for="(c, i) in custom"
+          :key="i"
+          class="flex flex-wrap items-center gap-2 py-1"
+        >
+          <UInput
+            v-model="c.key"
+            placeholder="OPENAI_API_KEY"
+            class="min-w-56 flex-1 font-mono"
+            :disabled="!canEdit || c.stored"
+          />
+          <UInput
+            v-model="c.value"
+            type="password"
+            autocomplete="new-password"
+            :placeholder="c.stored ? t('secrets.customKeep') : t('secrets.customValue')"
+            class="min-w-64 flex-1"
+            :disabled="!canEdit"
+          />
+          <UButton
+            v-if="canEdit"
+            icon="i-lucide-x"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            :aria-label="t('secrets.removeCustom')"
+            @click="custom.splice(i, 1)"
+          />
+        </div>
+        <div
+          v-if="canEdit"
+          class="mt-2 flex flex-wrap items-center gap-2"
+        >
+          <UButton
+            :label="t('secrets.addCustom')"
+            color="neutral"
+            variant="outline"
+            @click="custom.push({ key: '', value: '', stored: false })"
+          />
+          <UButton
+            :label="t('common.save')"
+            :disabled="!customDirty || !customValid"
+            @click="saveCustom"
+          />
+        </div>
+        <p class="mt-3 mb-5 text-xs text-muted">
+          {{ t('secrets.customHint') }}
+        </p>
+      </template>
 
       <p class="label-caps mb-2">
         {{ t('secrets.ownTitle', { stack: data.slug }) }}

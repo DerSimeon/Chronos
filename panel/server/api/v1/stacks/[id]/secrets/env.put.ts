@@ -14,7 +14,7 @@ export default defineEventHandler(async (event) => {
   const { env } = await readValidatedBody(event, body.parse)
   const custom = stack.primaryService ? envOf(stack)[stack.primaryService] ?? {} : {}
   const issues = env.flatMap((e, i) => {
-    const issue = secretEnvNameIssue(e.name, stack.vars.map(v => v.key))
+    const issue = secretEnvNameIssue(e.name, stack.vars.map(v => v.key), e.ref === `${stack.slug}/${e.name}`)
       ?? (Object.hasOwn(custom, e.name) ? 'Already set as custom env' : null)
       ?? (parseSecretRef(e.ref) ? null : 'Reference must be <stack>/<VAR> or <stack>/<VAR>#password')
     return issue ? [{ path: `env.${i}`, message: `${e.name}: ${issue}` }] : []

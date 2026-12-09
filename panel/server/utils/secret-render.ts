@@ -106,10 +106,11 @@ export function parseSecretRef(ref: string): SecretRef | null {
  * Why `name` can't be a secret env var, or null. The value is compose's own child env, so it must not shadow a
  * stack variable (compose interpolates those from the same env) or anything compose and docker read themselves.
  */
-export function secretEnvNameIssue(name: string, stackVarKeys: readonly string[]): string | null {
+export function secretEnvNameIssue(name: string, stackVarKeys: readonly string[], sameVar = false): string | null {
   if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)) return 'Letters, digits and _ only, not starting with a digit'
   if (/^(COMPOSE_|DOCKER_|BUILDKIT_)/i.test(name) || ['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'SYSTEMROOT'].includes(name.toUpperCase())) return 'Reserved name'
-  if (stackVarKeys.includes(name)) return 'Already a variable of this stack'
+  // sameVar: the env is this stack's own secret var of the same name (`<slug>/<name>`), so both carry one value.
+  if (stackVarKeys.includes(name) && !sameVar) return 'Already a variable of this stack'
   return null
 }
 

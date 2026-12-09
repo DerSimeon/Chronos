@@ -10,8 +10,11 @@ export default defineEventHandler(async (event) => {
     db.secretFile.findMany({ where: { stackId: stack.id }, orderBy: { path: 'asc' } }),
     db.secretEnv.findMany({ where: { stackId: stack.id }, orderBy: { name: 'asc' } })
   ])
+  const template = stack.templateSlug ? await getTemplate(stack.templateSlug) : null
   return {
     slug: stack.slug,
+    /** Template stacks: keys of the custom secrets (null = not a template stack). */
+    custom: template ? customSecrets(template, stack.vars).map(v => v.key) : null,
     configured: useNode(stack.nodeId).secrets.configured(),
     own: stack.vars.filter(v => v.secret && (dbNames || !isDbVar(v))).map(v => ({ key: v.key, sharedWith: shares.filter(s => s.key === v.key).map(s => s.target) })),
     shared: incoming.map(s => ({ slug: s.owner.slug, name: s.owner.name, key: s.key })),

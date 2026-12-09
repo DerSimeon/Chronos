@@ -63,7 +63,7 @@ async function secretEnvValues(stack: RenderStack, env: { name: string, ref: str
   const refs = env.map(e => parseSecretRef(e.ref) ?? fail(`Invalid secret reference ${e.ref}.`))
   const values = await resolveRefs(stack, refs)
   env.forEach((e, i) => {
-    const issue = secretEnvNameIssue(e.name, stack.vars.map(v => v.key))
+    const issue = secretEnvNameIssue(e.name, stack.vars.map(v => v.key), e.ref === `${stack.slug}/${e.name}`)
     if (issue) fail(`Secret env ${e.name}: ${issue}.`)
     out[e.name] = values.get(refId(refs[i]!))!
   })

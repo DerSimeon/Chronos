@@ -90,6 +90,12 @@ describe('secret env', () => {
     ['MEMORY', 'Already a variable of this stack']
   ])('name %s', (name, issue) => expect(secretEnvNameIssue(name, ['MEMORY', 'EULA'])).toBe(issue))
 
+  it.each([
+    ['MEMORY', true, null], // own secret var of the same name: one value
+    ['MEMORY', false, 'Already a variable of this stack'],
+    ['PATH', true, 'Reserved name']
+  ])('name %s sameVar=%s', (name, sameVar, issue) => expect(secretEnvNameIssue(name, ['MEMORY'], sameVar)).toBe(issue))
+
   it('override lists names only, sorted, on the primary service', () => {
     const y = parse(secretOverride([], { service: 'server', names: ['B', 'A'] }))
     expect(y).toEqual({ services: { server: { environment: ['A', 'B'] } } })
