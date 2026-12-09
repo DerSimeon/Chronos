@@ -22,7 +22,7 @@ Chronos is a self-hosted panel. Each **stack** is one Docker Compose project (`c
 - `deploy` acts on the whole stack: `up` (create/start), `pull`, `redeploy` (pull + up), `down` (containers go, files stay).
 - Ports: `add_port` / `remove_port` change extra ports of the main service; they apply on the next `deploy up` or `redeploy`.
 - Environment: `set_env` adds or changes plain env vars on a service (they override the template's); they apply on the
-  next `deploy up` or `redeploy` (a restart keeps the old values). Never put tokens or passwords there: those go into secret env, which the user sets in the Secrets panel.
+  next `deploy up` or `redeploy` (a restart keeps the old values). Never put tokens or passwords there: those go into secret env, which the user sets in the Secrets panel (on a template stack, a secret the template doesn't ask for is a custom secret there, injected as an env var of the same name).
 - Databases: on a Postgres stack, `list_databases` shows logins; `create_db_login` makes a login for an app stack and
   puts its URL into that stack's secret env (no password reaches you). An app that wants host, database, user and
   password separately (e.g. LuckPerms): pass `passwordEnvName` (e.g. `LUCKPERMS_DATA_PASSWORD`) and set the other three

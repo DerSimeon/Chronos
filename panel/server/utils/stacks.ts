@@ -116,7 +116,16 @@ export async function buildTemplateVars(t: Template, values: Record<string, unkn
   const allocations = await allocatePorts(stack, resolved.ports.filter(r => !internal.includes(r.key)))
   const unpublished = resolved.ports.filter(r => internal.includes(r.key)).map(r => ({ key: r.key, value: r.requested ? String(r.requested) : '', secret: false }))
   const input = [...resolved.vars, ...unpublished, ...allocations.map(a => ({ key: a.key, value: String(a.port), secret: false }))]
-  return { vars: mergeVars(stored, input), allocations }
+  return { vars: [...mergeVars(stored, input), ...customSecrets(t, stored)], allocations }
+}
+
+/**
+ * A template stack's secret vars beyond its template's variables (Secrets panel, custom secrets). Saving the
+ * settings keeps them; database login URLs are handled by mergeVars.
+ */
+export function customSecrets<V extends { key: string, secret: boolean }>(t: Pick<Template, 'variables'>, vars: V[]): V[] {
+  const keys = new Set(t.variables.map(v => v.key))
+  return vars.filter(v => v.secret && !isDbVar(v) && !keys.has(v.key))
 }
 
 /** 422 unless every shared network name exists. */

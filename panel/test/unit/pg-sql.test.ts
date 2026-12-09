@@ -8,7 +8,20 @@ import { NETWORK_NAME } from '../../server/utils/network-rules'
 vi.stubGlobal('DB_VAR', DB_VAR)
 vi.stubGlobal('seal', (s: string) => `sealed:${s}`)
 vi.stubGlobal('createError', (o: { statusCode: number }) => Object.assign(new Error('err'), o))
-const { mergeVars, varSchema, isDbVar } = await import('../../server/utils/stacks')
+const { mergeVars, varSchema, isDbVar, customSecrets } = await import('../../server/utils/stacks')
+
+describe('customSecrets (template stacks keep them on settings saves)', () => {
+  const t = { variables: [{ key: 'DISCORD_TOKEN' }, { key: 'JAR' }] } as Parameters<typeof customSecrets>[0]
+  it.each([
+    ['API_KEY', true, true],
+    ['DISCORD_TOKEN', true, false], // a template variable, not custom
+    ['JAR', false, false],
+    ['EXTRA', false, false], // not secret
+    ['CHRONOS_DB_APP_URL', true, false] // database login: mergeVars keeps it
+  ])('%s secret=%s -> custom %s', (key, secret, custom) => {
+    expect(customSecrets(t, [{ key, value: 'v', secret }]).length).toBe(custom ? 1 : 0)
+  })
+})
 
 describe('pgNameIssue', () => {
   it.each([

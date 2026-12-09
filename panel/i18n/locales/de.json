@@ -608,7 +608,13 @@
     "envRef": "Secret",
     "addEnv": "Variable hinzufügen",
     "envApplyHint": "Gilt beim nächsten Starten (Up).",
-    "removeEnv": "Variable entfernen"
+    "removeEnv": "Variable entfernen",
+    "customTitle": "Eigene Secrets",
+    "customValue": "Wert",
+    "customKeep": "Unverändert",
+    "addCustom": "Secret hinzufügen",
+    "removeCustom": "Secret entfernen",
+    "customHint": "Secrets, nach denen die Vorlage nicht fragt, etwa ein API-Schlüssel. Jedes erreicht den Hauptdienst beim Starten (Up) als Umgebungsvariable mit demselben Namen und lässt sich wie jedes andere Secret teilen oder in Secret-Dateien nutzen. Leer lassen, um den gespeicherten Wert zu behalten."
   },
   "resources": {
     "title": "Ressourcen",

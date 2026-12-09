@@ -608,7 +608,13 @@
     "envRef": "Secret",
     "addEnv": "Add variable",
     "envApplyHint": "Applies on the next Up.",
-    "removeEnv": "Remove variable"
+    "removeEnv": "Remove variable",
+    "customTitle": "Custom secrets",
+    "customValue": "Value",
+    "customKeep": "Unchanged",
+    "addCustom": "Add secret",
+    "removeCustom": "Remove secret",
+    "customHint": "Secrets the template doesn't ask for, such as an API key. Each one reaches the primary service as an env var of the same name when the stack goes Up, and can be shared or used in secret files like any other secret. Leave the value empty to keep the stored one."
   },
   "resources": {
     "title": "Resources",

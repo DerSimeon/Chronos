@@ -23,6 +23,8 @@ export interface ResourceOptions {
 export interface StackSecrets {
   slug: string
   configured: boolean
+  /** Template stacks: custom secret keys (each also a secret env of the same name); null otherwise. */
+  custom: string[] | null
   own: { key: string, sharedWith: { id: string, slug: string, name: string }[] }[]
   shared: { slug: string, name: string, key: string }[]
   files: { path: string, writable: boolean }[]
