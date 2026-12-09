@@ -111,4 +111,9 @@ describe('generateSecret', () => {
   it('key32 is 32 bytes', () => {
     expect(Buffer.from(generateSecret('key32'), 'base64')).toHaveLength(32)
   })
+  it('key64 is 64 bytes and matches the openobserve master key pattern', () => {
+    const k = generateSecret('key64')
+    expect(Buffer.from(k, 'base64')).toHaveLength(64)
+    expect(k).toMatch(/^[A-Za-z0-9+/]{85}[AQgw]==$/)
+  })
 })

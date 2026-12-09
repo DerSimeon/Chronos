@@ -20,9 +20,9 @@ const variableSchema = z.object({
   protocol: z.enum(['tcp', 'udp']).default('tcp'),
   /** secret: generate a random value when left empty */
   generate: z.boolean().default(false),
-  /** secret: token = 24 URL-safe characters; key32 = 32 random bytes in standard base64 (encryption keys) */
+  /** secret: token = 24 URL-safe characters; key32 / key64 = 32 / 64 random bytes in standard base64 (encryption keys; key64 for AES-256-SIV) */
   /** password: like token, but always has a lower, upper, digit and symbol (apps with a strength policy, e.g. OpenObserve) */
-  generateFormat: z.enum(['token', 'key32', 'password']).default('token')
+  generateFormat: z.enum(['token', 'key32', 'key64', 'password']).default('token')
 })
 
 export const templateSchema = z.object({
@@ -81,8 +81,9 @@ export interface PortRequest {
  * (value undefined, see mergeVars). Ports are returned as requests for the allocator.
  */
 /** A generated secret. Base64url only: no $ (compose interpolation), quotes or spaces. */
-export function generateSecret(format: 'token' | 'key32' | 'password') {
+export function generateSecret(format: TemplateVariable['generateFormat']) {
   if (format === 'key32') return randomBytes(32).toString('base64')
+  if (format === 'key64') return randomBytes(64).toString('base64')
   for (;;) {
     const s = randomBytes(18).toString('base64url')
     // About half of all tokens lack - or _; drawing again keeps the value uniform among the ones that pass.

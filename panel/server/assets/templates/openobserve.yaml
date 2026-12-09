@@ -2,7 +2,7 @@ slug: openobserve
 name: OpenObserve
 description: Logs, metrics and traces (single node, local disk). Open source or the Enterprise edition (free without a license key up to 50 GB ingested per day).
 kind: service
-version: 3
+version: 4
 icon: i-lucide-activity
 primaryService: openobserve
 console: false
@@ -27,6 +27,14 @@ variables:
     generate: true
     generateFormat: password
     pattern: '^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,128}$'
+  - key: MASTER_ENCRYPTION_KEY
+    label: Master encryption key
+    description: Enterprise only. Encrypts the keys stored under Management, Cipher keys (AES-256-SIV). Leave empty to generate one; to set it, paste 64 bytes in base64 (openssl rand -base64 64 | tr -d '\n'). Never change it afterwards, and keep your own copy if you set it yourself; stored keys only unwrap with it.
+    type: secret
+    generate: true
+    generateFormat: key64
+    # 64 bytes: 85 characters, one whose trailing bits are zero, then ==. OpenObserve rejects anything else at start.
+    pattern: '^[A-Za-z0-9+/]{85}[AQgw]==$'
   - key: BIND_ADDRESS
     label: Listen address
     description: 127.0.0.1 keeps the web UI on this host only; 0.0.0.0 exposes it on every interface. For a Cloudflare Tunnel on a shared network, mark the port internal instead (the tunnel reaches it on 5080).
@@ -49,6 +57,8 @@ compose: |
         ZO_ROOT_USER_EMAIL: ${ROOT_EMAIL}
         ZO_ROOT_USER_PASSWORD: ${ROOT_PASSWORD}
         ZO_DATA_DIR: /data
+        # Read by the Enterprise edition only.
+        O2_MASTER_ENCRYPTION_KEY: ${MASTER_ENCRYPTION_KEY}
       ports:
         - "${BIND_ADDRESS}:${HTTP_PORT}:5080"
       volumes:
