@@ -3,7 +3,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { templateSchema } from '../../server/utils/templates'
 import { lintRawCompose } from '../../server/utils/compose-lint'
-import { composeVarRefs, parseTemplate, resolveTemplateValues, type Template } from '../../server/utils/templates'
+import { composeVarRefs, parseTemplate, resolveTemplateValues, templateCompose, type Template } from '../../server/utils/templates'
 import { toSample } from '../../server/node/local/containers'
 
 const dir = path.resolve(__dirname, '../../server/assets/templates')
@@ -25,6 +25,12 @@ describe('built-in templates', () => {
     expect(new Set(t.variables.map(v => v.key)).size).toBe(t.variables.length)
     const mounted = [...t.compose.matchAll(/\.\/volumes\/([^:\s]+):/g)].map(m => m[1]!)
     for (const f of t.configFiles) expect(mounted.some(m => f.path.startsWith(`${m}/`))).toBe(true)
+    for (const [svc, key] of Object.entries(t.optionalServices)) {
+      expect(services).toContain(svc)
+      expect(t.variables.find(v => v.key === key)?.type).toBe('boolean')
+    }
+    // With every optional service off, the rest still lints (no depends_on left on a removed service)
+    expect(lintRawCompose(templateCompose(t, [])).issues).toEqual([])
   })
 })
 
@@ -72,6 +78,27 @@ describe('resolveTemplateValues', () => {
     const r = resolveTemplateValues(t, { EULA: 'true', PASS: '', PORT: '25600' }, new Set(['PASS']))
     expect(r.vars.find(v => v.key === 'PASS')).toEqual({ key: 'PASS', secret: true })
     expect(r.ports[0]).toEqual({ key: 'PORT', protocol: 'tcp', requested: 25600, explicit: true })
+  })
+})
+
+describe('templateCompose', () => {
+  const opt = {
+    optionalServices: { b: 'ON', c: 'ON' },
+    compose: 'services:\n  a:\n    image: x\n    # kept\n    depends_on:\n      b: { condition: service_healthy }\n      d: { condition: service_started }\n  b:\n    image: y\n  c:\n    image: z\n    depends_on:\n      b: { condition: service_started }\n  d:\n    image: w\n'
+  }
+  const services = (vars: { key: string, value?: string }[]) => {
+    const doc = lintRawCompose(templateCompose(opt, vars)).doc as { services: Record<string, { depends_on?: object }> }
+    return Object.fromEntries(Object.entries(doc.services).map(([k, v]) => [k, Object.keys(v.depends_on ?? {})]))
+  }
+  it.each([
+    ['on', [{ key: 'ON', value: 'true' }], { a: ['b', 'd'], b: [], c: ['b'], d: [] }],
+    ['off', [{ key: 'ON', value: 'false' }], { a: ['d'], d: [] }],
+    ['missing', [], { a: ['d'], d: [] }],
+    ['secret kept without value', [{ key: 'ON' }], { a: ['d'], d: [] }]
+  ])('%s', (_n, vars, expected) => expect(services(vars)).toEqual(expected))
+  it('returns the compose untouched when nothing is off, and keeps comments', () => {
+    expect(templateCompose(opt, [{ key: 'ON', value: 'true' }])).toBe(opt.compose)
+    expect(templateCompose(opt, [])).toContain('# kept')
   })
 })
 

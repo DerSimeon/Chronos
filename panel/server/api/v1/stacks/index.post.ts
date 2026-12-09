@@ -38,12 +38,12 @@ export default defineEventHandler(async (event) => {
   let template: Template | undefined
   if (input.template) {
     template = await getTemplate(input.template)
-    compose = template.compose
     const portKeys = template.variables.filter(v => v.type === 'port').map(v => v.key)
     const notPorts = input.internalPorts.filter(k => !portKeys.includes(k))
     if (notPorts.length) throw createError({ statusCode: 422, statusMessage: `Not a port variable: ${notPorts.join(', ')}`, data: { code: 'invalid_values', issues: notPorts.map(k => ({ path: k, message: 'Not a port variable' })) } })
     const built = await buildTemplateVars(template, input.values, { slug, nodeId }, [], input.internalPorts)
     vars = built.vars
+    compose = templateCompose(template, vars)
     allocations = built.allocations.map(a => ({ ...a, kind: 'var' }))
     if (template.variables.some(v => v.type === 'secret')) await requireScope(event, 'stack:secrets')
     if (input.extraPorts.length) {

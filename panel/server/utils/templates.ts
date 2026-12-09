@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import * as z from 'zod'
-import { parse } from 'yaml'
+import { isMap, parse, parseDocument } from 'yaml'
 
 const variableSchema = z.object({
   key: z.string().regex(/^[A-Z_][A-Z0-9_]*$/).refine(k => !/^CHRONOS_DB_[A-Z0-9_]+_URL$/.test(k), 'CHRONOS_DB_<NAME>_URL is reserved for database logins'),
@@ -40,6 +40,8 @@ export const templateSchema = z.object({
   variables: z.array(variableSchema),
   /** Shortcuts in the file manager, relative to the stack's volumes/ dir. */
   configFiles: z.array(z.object({ path: z.string(), label: z.string() })).default([]),
+  /** Service -> boolean variable: the service is left out of the stack's compose unless the variable is true. */
+  optionalServices: z.record(z.string(), z.string()).default({}),
   backup: z.object({
     files: z.object({
       /** Paths under volumes/ left out of file backups (and kept as they are on restore), e.g. a database's data dir. */
@@ -61,6 +63,25 @@ export type TemplateVariable = z.infer<typeof variableSchema>
 
 export function parseTemplate(text: string): Template {
   return templateSchema.parse(parse(text))
+}
+
+/** The stack's compose: the template's, minus the optional services whose variable is not true. Keeps comments. */
+export function templateCompose(t: Pick<Template, 'compose' | 'optionalServices'>, vars: { key: string, value?: string | null }[]): string {
+  const off = Object.entries(t.optionalServices).filter(([, key]) => vars.find(v => v.key === key)?.value !== 'true').map(([svc]) => svc)
+  if (!off.length) return t.compose
+  const doc = parseDocument(t.compose)
+  for (const svc of off) doc.deleteIn(['services', svc])
+  // depends_on on a removed service would make compose refuse the file (map form; the list form is left alone)
+  const services = doc.get('services')
+  if (isMap(services)) {
+    for (const { value: svc } of services.items) {
+      const deps = isMap(svc) ? svc.get('depends_on') : null
+      if (!isMap(svc) || !isMap(deps)) continue
+      for (const name of off) deps.delete(name)
+      if (!deps.items.length) svc.delete('depends_on')
+    }
+  }
+  return doc.toString()
 }
 
 /** ${VAR} / ${VAR:-x} references in a compose file ($$ escapes excluded). */
