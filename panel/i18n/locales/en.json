@@ -313,6 +313,14 @@
     "templateSettings": "Template settings",
     "variablesSection": "Variables",
     "composeSection": "compose.yml",
+    "rename": {
+      "title": "Name",
+      "label": "Display name",
+      "hint": "Only the label changes; the slug {slug} (project, folder, network alias) stays.",
+      "save": "Rename",
+      "saved": "Stack renamed",
+      "failed": "Could not rename the stack"
+    },
     "staging": {
       "title": "Staged deploys",
       "label": "Staged deploys",
