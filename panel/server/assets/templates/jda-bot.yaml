@@ -5,7 +5,7 @@ kind: service
 version: 3
 icon: i-lucide-bot
 primaryService: bot
-console: false
+console: true
 # Upload a new jar into staged/app/ while the bot runs; a restart swaps it in.
 staging: true
 variables:
@@ -36,6 +36,8 @@ compose: |
     bot:
       image: eclipse-temurin:25-jre
       restart: unless-stopped
+      stdin_open: true
+      tty: true
       # Runs as the panel user so files the bot writes stay editable in Chronos.
       user: "1000:1000"
       working_dir: /app
