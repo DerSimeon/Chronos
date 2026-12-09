@@ -103,6 +103,15 @@ async function setStaging(enabled: boolean) {
     toast.add({ title: t('stack.staging.failed'), description: errorMessage(e), color: 'error' })
   }
 }
+const newName = ref(stack.value?.name ?? '')
+async function rename() {
+  try {
+    stack.value = await $fetch<Stack>(`/api/v1/stacks/${id}/name`, { method: 'PUT', body: { name: newName.value } })
+    toast.add({ title: t('stack.rename.saved'), color: 'success' })
+  } catch (e) {
+    toast.add({ title: t('stack.rename.failed'), description: errorMessage(e), color: 'error' })
+  }
+}
 const composeText = ref(stack.value?.compose ?? '')
 const composeIssues = ref<LintIssue[]>([])
 async function saveCompose() {
@@ -496,6 +505,33 @@ const composeLines = computed(() => composeText.value.split('\n').length)
                   @click="saveVars"
                 />
               </div>
+            </DeckPanel>
+
+            <DeckPanel
+              v-if="stack && can('stack:edit')"
+              :title="t('stack.rename.title')"
+            >
+              <form
+                class="flex flex-wrap items-end gap-2"
+                @submit.prevent="rename"
+              >
+                <UFormField
+                  :label="t('stack.rename.label')"
+                  :hint="t('stack.rename.hint', { slug: stack.slug })"
+                  class="min-w-64 flex-1"
+                >
+                  <UInput
+                    v-model="newName"
+                    maxlength="64"
+                    class="w-full"
+                  />
+                </UFormField>
+                <UButton
+                  type="submit"
+                  :label="t('stack.rename.save')"
+                  :disabled="!newName.trim() || newName.trim() === stack.name"
+                />
+              </form>
             </DeckPanel>
 
             <DeckPanel

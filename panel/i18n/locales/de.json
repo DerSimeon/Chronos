@@ -313,6 +313,14 @@
     "templateSettings": "Vorlagen-Einstellungen",
     "variablesSection": "Variablen",
     "composeSection": "compose.yml",
+    "rename": {
+      "title": "Name",
+      "label": "Anzeigename",
+      "hint": "Nur die Bezeichnung ändert sich; der Slug {slug} (Projekt, Ordner, Netzwerk-Alias) bleibt.",
+      "save": "Umbenennen",
+      "saved": "Stack umbenannt",
+      "failed": "Stack konnte nicht umbenannt werden"
+    },
     "staging": {
       "title": "Gestaffelte Deploys",
       "label": "Gestaffelte Deploys",
