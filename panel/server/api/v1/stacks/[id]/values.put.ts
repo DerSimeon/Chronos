@@ -15,18 +15,19 @@ export default defineEventHandler(async (event) => {
   if (secretKeys.some(k => values[k] !== undefined && values[k] !== '')) await requireScope(event, 'stack:secrets', stack.id)
 
   const { vars, allocations } = await buildTemplateVars(template, values, stack, stack.vars, stack.internalPorts)
-  await validateCompose(composeProject({ slug: stack.slug, vars }), template.compose, stack.unsafe)
+  const compose = templateCompose(template, vars)
+  await validateCompose(composeProject({ slug: stack.slug, vars }), compose, stack.unsafe)
 
   const db = usePrisma()
   await db.$transaction([
-    db.stack.update({ where: { id: stack.id }, data: { compose: template.compose } }),
+    db.stack.update({ where: { id: stack.id }, data: { compose } }),
     db.stackVar.deleteMany({ where: { stackId: stack.id } }),
     db.stackVar.createMany({ data: vars.map(v => ({ ...v, stackId: stack.id })) }),
     db.portAllocation.deleteMany({ where: { stackId: stack.id, kind: 'var' } }), // extra ports stay
     db.portAllocation.createMany({ data: allocations.map(a => ({ nodeId: stack.nodeId, port: a.port, protocol: a.protocol, varKey: a.key, stackId: stack.id })) })
   ])
   await pruneSecretShares(stack.id, vars)
-  await audit(event, { action: 'stack.values.update', resourceType: 'stack', resourceId: stack.id, detail: { keys: Object.keys(values), ports: allocations, composeUpdated: template.compose !== stack.compose } })
+  await audit(event, { action: 'stack.values.update', resourceType: 'stack', resourceId: stack.id, detail: { keys: Object.keys(values), ports: allocations, composeUpdated: compose !== stack.compose } })
   const updated = await db.stack.findUniqueOrThrow({ where: { id: stack.id }, include: { vars: true, ports: true } })
   return toStackDto(updated)
 })
