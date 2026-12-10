@@ -201,6 +201,7 @@ async function onScheduleRan(run: JobRun) {
   await refreshRuns()
 }
 const lamp = computed(() => stackLamp(containers.value))
+const issues = computed(() => stackIssues(containers.value))
 const running = computed(() => lamp.value !== 'off')
 const moreActions = computed(() => [
   ...(can('stack:deploy')
@@ -294,6 +295,35 @@ const composeLines = computed(() => composeText.value.split('\n').length)
     </template>
 
     <template #body>
+      <ul
+        v-if="issues.length"
+        :aria-label="t('reason.title')"
+        class="card shrink-0 divide-y divide-muted"
+      >
+        <li
+          v-for="i in issues"
+          :key="i.container.name"
+          class="flex items-center gap-3 px-4 py-2.5 text-[13px]"
+        >
+          <span
+            class="size-2 shrink-0 rounded-full"
+            :class="lampTone[i.lamp].lamp"
+          />
+          <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <span class="font-mono text-highlighted">{{ i.container.service }}</span>
+            <span :class="lampText[i.lamp]">{{ lampReason(t, i.container) }}</span>
+            <span class="font-mono text-xs text-muted">{{ i.container.status }}</span>
+          </span>
+          <UButton
+            :label="t('stack.logs')"
+            :aria-label="t('stack.logsTitle', { service: i.container.service })"
+            color="neutral"
+            variant="outline"
+            size="xs"
+            @click="logsFor = i.container.service"
+          />
+        </li>
+      </ul>
       <UTabs
         v-model="tab"
         :items="tabs"
