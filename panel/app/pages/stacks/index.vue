@@ -92,6 +92,10 @@ const columns = computed<TableColumn<Row>[]>(() => [
               :class="lampTone[row.original.lamp].lamp"
             />{{ t(`lamp.${row.original.lamp}`) }}
           </span>
+          <span
+            v-if="issueSummary(t, row.original.containers)"
+            class="block max-w-72 text-xs whitespace-normal text-muted wrap-anywhere"
+          >{{ issueSummary(t, row.original.containers) }}</span>
         </template>
         <template #ports-cell="{ row }">
           <span class="font-mono text-toned">{{ stackPorts(row.original.containers).join(' ') || '—' }}</span>

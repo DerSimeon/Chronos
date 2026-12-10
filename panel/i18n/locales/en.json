@@ -44,6 +44,18 @@
     "ok": "Running",
     "off": "Stopped"
   },
+  "reason": {
+    "title": "Services that need attention",
+    "exited": "exited with code {code}",
+    "killed": "killed (exit code 137), possibly out of memory",
+    "restarting": "keeps restarting",
+    "restartingCode": "keeps restarting, last exit code {code}",
+    "dead": "dead, Docker could not remove it",
+    "paused": "paused",
+    "unhealthy": "health check failing",
+    "starting": "health check still starting",
+    "more": "(+{n} more)"
+  },
   "login": {
     "title": "Sign in",
     "username": "Username",

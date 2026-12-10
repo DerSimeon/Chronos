@@ -106,6 +106,33 @@ export function stackLamp(cs: Container[]): Lamp {
   return order.find(l => cs.some(c => lampState(c) === l)) ?? 'off'
 }
 
+type Translate = (key: string, params?: Record<string, unknown>) => string
+
+/** Containers behind a stack's caution/fault, worst first. */
+export function stackIssues(cs: Container[]) {
+  return (['fault', 'caution'] as const).flatMap(lamp => cs.filter(c => lampState(c) === lamp).map(container => ({ lamp, container })))
+}
+
+/** Why a container is in caution/fault, in plain words; Docker's own status when there is no better text. */
+export function lampReason(t: Translate, c: Pick<Container, 'state' | 'status' | 'health'>): string {
+  const code = /^(?:Exited|Restarting) \((\d+)\)/.exec(c.status)?.[1]
+  if (c.state === 'exited' && code) return code === '137' ? t('reason.killed') : t('reason.exited', { code })
+  if (c.state === 'restarting') return code ? t('reason.restartingCode', { code }) : t('reason.restarting')
+  if (c.state === 'dead') return t('reason.dead')
+  if (c.state === 'paused') return t('reason.paused')
+  if (c.health === 'unhealthy') return t('reason.unhealthy')
+  if (c.health === 'starting') return t('reason.starting')
+  return c.status || c.state
+}
+
+/** One line for lists: the worst service and why, plus how many more; '' when nothing is wrong. */
+export function issueSummary(t: Translate, cs: Container[]): string {
+  const [first, ...rest] = stackIssues(cs)
+  if (!first) return ''
+  const text = `${first.container.service}: ${lampReason(t, first.container)}`
+  return rest.length ? `${text} ${t('reason.more', { n: rest.length })}` : text
+}
+
 /** "Up 3 hours (healthy)" -> "UP 3H"; "Exited (137) 2 minutes ago" -> "EXIT 137". */
 export function shortStatus(c: Pick<Container, 'status' | 'state'>) {
   const up = /^Up (?:About )?(?:an? )?(\d+)?\s*(second|minute|hour|day|week|month)/i.exec(c.status)

@@ -118,7 +118,7 @@ function cardUsage(c: { stack: Stack, lamp: Lamp }) {
             >{{ lampLabel(a.lamp) }}</span>
             <span class="flex min-w-0 flex-1 flex-col">
               <span class="font-mono text-highlighted">{{ a.stack.name }}</span>
-              <span class="truncate text-xs text-muted">{{ a.containers.filter(c => !['ok', 'off'].includes(lampState(c))).map(c => `${c.service}: ${c.status}`).join(' · ') }}</span>
+              <span class="text-xs wrap-anywhere text-muted">{{ stackIssues(a.containers).map(i => `${i.container.service}: ${lampReason(t, i.container)}`).join(' · ') }}</span>
             </span>
             <UButton
               :to="`/stacks/${a.stack.id}`"
@@ -224,6 +224,11 @@ function cardUsage(c: { stack: Stack, lamp: Lamp }) {
                 :class="lampText[c.lamp]"
               >{{ lampLabel(c.lamp) }}</span>
             </span>
+            <span
+              v-if="issueSummary(t, c.containers)"
+              class="text-xs wrap-anywhere"
+              :class="lampText[c.lamp]"
+            >{{ issueSummary(t, c.containers) }}</span>
             <span class="text-xs text-muted">
               {{ c.stack.templateSlug ?? t('stacks.raw') }} · {{ t('stacks.services', { n: c.containers.length }) }}<template v-if="stackPorts(c.containers).length"> · <span class="font-mono">{{ stackPorts(c.containers).join(' ') }}</span></template>
             </span>

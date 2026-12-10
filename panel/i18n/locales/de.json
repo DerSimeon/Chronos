@@ -44,6 +44,18 @@
     "ok": "Läuft",
     "off": "Gestoppt"
   },
+  "reason": {
+    "title": "Dienste, die Aufmerksamkeit brauchen",
+    "exited": "mit Code {code} beendet",
+    "killed": "abgebrochen (Exit-Code 137), möglicherweise zu wenig Speicher",
+    "restarting": "startet immer wieder neu",
+    "restartingCode": "startet immer wieder neu, letzter Exit-Code {code}",
+    "dead": "tot, Docker konnte ihn nicht entfernen",
+    "paused": "pausiert",
+    "unhealthy": "Health-Check schlägt fehl",
+    "starting": "Health-Check startet noch",
+    "more": "(+{n} weitere)"
+  },
   "login": {
     "title": "Anmelden",
     "username": "Benutzername",
