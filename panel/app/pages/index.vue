@@ -118,7 +118,7 @@ function cardUsage(c: { stack: Stack, lamp: Lamp }) {
             >{{ lampLabel(a.lamp) }}</span>
             <span class="flex min-w-0 flex-1 flex-col">
               <span class="font-mono text-highlighted">{{ a.stack.name }}</span>
-              <span class="truncate text-xs text-muted">{{ a.containers.filter(c => lampState(c) !== 'ok').map(c => `${c.service}: ${c.status}`).join(' · ') }}</span>
+              <span class="truncate text-xs text-muted">{{ a.containers.filter(c => !['ok', 'off'].includes(lampState(c))).map(c => `${c.service}: ${c.status}`).join(' · ') }}</span>
             </span>
             <UButton
               :to="`/stacks/${a.stack.id}`"
