@@ -1,3 +1,5 @@
+<img src="panel/public/logo.svg" alt="" width="96">
+
 # Chronos
 
 A self-hosted panel for game servers and Docker Compose stacks on one Linux host.

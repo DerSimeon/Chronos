@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" stroke-linejoin="round">
+  <title>Chronos</title>
+  <mask id="hands" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+    <path fill="#fff" d="M0 0h64v64H0z"/>
+    <path fill="none" stroke="#000" stroke-width="7" stroke-linecap="round" d="M32 17v15l12 7"/>
+  </mask>
+  <path mask="url(#hands)" fill="#4FAEF5" stroke="#4FAEF5" stroke-width="6" d="M32 6 54.5 19v26L32 58 9.5 45V19z"/>
+</svg>
