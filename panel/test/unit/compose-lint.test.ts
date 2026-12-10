@@ -14,6 +14,9 @@ describe('lintRawCompose', () => {
     ['build', 'services:\n  app:\n    build: .\n', ['services.app.build']],
     ['include', 'include:\n  - /etc/x.yml\nservices:\n  app:\n    image: nginx\n', ['include']],
     ['extends file', 'services:\n  app:\n    extends:\n      file: /etc/x.yml\n      service: a\n', ['services.app.extends.file']],
+    ['inline config', 'services:\n  app:\n    image: nginx\nconfigs:\n  c:\n    content: x\n', ['configs.c.content']],
+    ['secret from env', 'services:\n  app:\n    image: nginx\nsecrets:\n  s:\n    environment: X\n', ['secrets.s.environment']],
+    ['config from file', 'services:\n  app:\n    image: nginx\nconfigs:\n  c:\n    file: ./volumes/c\n', []],
     ['no services', 'volumes: {}\n', ['services']],
     ['bad yaml', 'services: [\n', ['']]
   ])('%s', (_name, text, want) => {

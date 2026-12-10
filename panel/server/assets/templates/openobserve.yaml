@@ -2,7 +2,7 @@ slug: openobserve
 name: OpenObserve
 description: Logs, metrics and traces (single node, local disk). Open source or the Enterprise edition (free without a license key up to 50 GB ingested per day), optionally with invite-only Discord login.
 kind: service
-version: 6
+version: 7
 icon: i-lucide-activity
 primaryService: openobserve
 console: false
@@ -120,19 +120,69 @@ compose: |
     dex:
       image: ghcr.io/dexidp/dex:v2.46.1
       restart: unless-stopped
-      command: ["dex", "serve", "/etc/dex/config.yaml"]
+      # Files come from the environment: the socket proxy blocks the API call compose needs for inline configs.
+      command:
+        - sh
+        - -ec
+        - |
+          rm -rf /tmp/web
+          cp -r /srv/dex/web /tmp/web
+          printf '%s\n' "$$DEX_THEME_CSS" >> /tmp/web/themes/light/styles.css
+          printf '%s\n' "$$DEX_CONFIG" > /tmp/config.yaml
+          exec dex serve /tmp/config.yaml
       environment:
         DEX_CLIENT_SECRET: ${DEX_CLIENT_SECRET}
         DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID}
         DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET}
+        # $$VAR: Dex reads the value from its env (compose would otherwise fill it in here).
+        DEX_CONFIG: |
+          issuer: ${PUBLIC_URL}/dex
+          # Memory: a Dex restart only means logging in again; accounts and Discord bindings live in OpenObserve.
+          storage:
+            type: memory
+          web:
+            http: 0.0.0.0:5556
+          frontend:
+            dir: /tmp/web
+            theme: light
+            issuer: OpenObserve
+          oauth2:
+            responseTypes: [code]
+            skipApprovalScreen: true
+          staticClients:
+            - id: openobserve
+              name: OpenObserve
+              secretEnv: DEX_CLIENT_SECRET
+              redirectURIs:
+                - ${PUBLIC_URL}/config/redirect
+          connectors:
+            - type: oauth
+              id: discord
+              name: Discord
+              config:
+                clientID: $$DISCORD_CLIENT_ID
+                clientSecret: $$DISCORD_CLIENT_SECRET
+                redirectURI: ${PUBLIC_URL}/dex/callback
+                authorizationURL: https://discord.com/oauth2/authorize
+                tokenURL: https://discord.com/api/oauth2/token
+                userInfoURL: https://discord.com/api/users/@me
+                scopes: [identify, email]
+                userIDKey: id
+                claimMapping:
+                  userNameKey: username
+                  preferredUsernameKey: username
+                  emailKey: email
+                  emailVerifiedKey: verified
+        # Added to Dex's light theme: a Discord icon (Dex has none for its generic oauth connector).
+        DEX_THEME_CSS: |
+          .dex-btn-icon--oauth {
+            background-color: #5865F2;
+            background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTIwLjMxNyA0LjM3YTE5LjggMTkuOCAwIDAgMC00Ljg4NS0xLjUxNWEuMDc0LjA3NCAwIDAgMC0uMDc5LjAzN2MtLjIxLjM3NS0uNDQ0Ljg2NC0uNjA4IDEuMjVhMTguMyAxOC4zIDAgMCAwLTUuNDg3IDBhMTMgMTMgMCAwIDAtLjYxNy0xLjI1YS4wOC4wOCAwIDAgMC0uMDc5LS4wMzdBMTkuNyAxOS43IDAgMCAwIDMuNjc3IDQuMzdhLjEuMSAwIDAgMC0uMDMyLjAyN0MuNTMzIDkuMDQ2LS4zMiAxMy41OC4wOTkgMTguMDU3YS4wOC4wOCAwIDAgMCAuMDMxLjA1N2ExOS45IDE5LjkgMCAwIDAgNS45OTMgMy4wM2EuMDguMDggMCAwIDAgLjA4NC0uMDI4YTE0IDE0IDAgMCAwIDEuMjI2LTEuOTk0YS4wNzYuMDc2IDAgMCAwLS4wNDEtLjEwNmExMyAxMyAwIDAgMS0xLjg3Mi0uODkyYS4wNzcuMDc3IDAgMCAxLS4wMDgtLjEyOGExMCAxMCAwIDAgMCAuMzcyLS4yOTJhLjA3LjA3IDAgMCAxIC4wNzctLjAxYzMuOTI4IDEuNzkzIDguMTggMS43OTMgMTIuMDYyIDBhLjA3LjA3IDAgMCAxIC4wNzguMDFxLjE4MS4xNDkuMzczLjI5MmEuMDc3LjA3NyAwIDAgMS0uMDA2LjEyN2ExMi4zIDEyLjMgMCAwIDEtMS44NzMuODkyYS4wNzcuMDc3IDAgMCAwLS4wNDEuMTA3Yy4zNi42OTguNzcyIDEuMzYyIDEuMjI1IDEuOTkzYS4wOC4wOCAwIDAgMCAuMDg0LjAyOGExOS44IDE5LjggMCAwIDAgNi4wMDItMy4wM2EuMDguMDggMCAwIDAgLjAzMi0uMDU0Yy41LTUuMTc3LS44MzgtOS42NzQtMy41NDktMTMuNjZhLjA2LjA2IDAgMCAwLS4wMzEtLjAzTTguMDIgMTUuMzNjLTEuMTgyIDAtMi4xNTctMS4wODUtMi4xNTctMi40MTljMC0xLjMzMy45NTYtMi40MTkgMi4xNTctMi40MTljMS4yMSAwIDIuMTc2IDEuMDk2IDIuMTU3IDIuNDJjMCAxLjMzMy0uOTU2IDIuNDE4LTIuMTU3IDIuNDE4bTcuOTc1IDBjLTEuMTgzIDAtMi4xNTctMS4wODUtMi4xNTctMi40MTljMC0xLjMzMy45NTUtMi40MTkgMi4xNTctMi40MTljMS4yMSAwIDIuMTc2IDEuMDk2IDIuMTU3IDIuNDJjMCAxLjMzMy0uOTQ2IDIuNDE4LTIuMTU3IDIuNDE4Ii8+PC9zdmc+");
+            background-size: 60%;
+          }
       ports:
         # Loopback only, independent of BIND_ADDRESS: the reverse proxy on this host serves it under /dex.
         - "127.0.0.1:${DEX_PORT}:5556"
-      configs:
-        - source: dex-config
-          target: /etc/dex/config.yaml
-        - source: dex-theme
-          target: /srv/dex/web/themes/light/styles.css
     # Creates or upgrades OpenFGA's tables, then exits.
     openfga-migrate:
       image: openfga/openfga:v1.23.0
@@ -157,195 +207,3 @@ compose: |
         interval: 5s
         timeout: 3s
         retries: 20
-  configs:
-    dex-config:
-      # $$VAR: Dex reads the value from its env (compose would otherwise fill it in here).
-      content: |
-        issuer: ${PUBLIC_URL}/dex
-        # Memory: a Dex restart only means logging in again; accounts and Discord bindings live in OpenObserve.
-        storage:
-          type: memory
-        web:
-          http: 0.0.0.0:5556
-        frontend:
-          dir: /srv/dex/web
-          theme: light
-          issuer: OpenObserve
-        oauth2:
-          responseTypes: [code]
-          skipApprovalScreen: true
-        staticClients:
-          - id: openobserve
-            name: OpenObserve
-            secretEnv: DEX_CLIENT_SECRET
-            redirectURIs:
-              - ${PUBLIC_URL}/config/redirect
-        connectors:
-          - type: oauth
-            id: discord
-            name: Discord
-            config:
-              clientID: $$DISCORD_CLIENT_ID
-              clientSecret: $$DISCORD_CLIENT_SECRET
-              redirectURI: ${PUBLIC_URL}/dex/callback
-              authorizationURL: https://discord.com/oauth2/authorize
-              tokenURL: https://discord.com/api/oauth2/token
-              userInfoURL: https://discord.com/api/users/@me
-              scopes: [identify, email]
-              userIDKey: id
-              claimMapping:
-                userNameKey: username
-                preferredUsernameKey: username
-                emailKey: email
-                emailVerifiedKey: verified
-    dex-theme:
-      # Dex's light theme plus a Discord icon (Dex has none for its generic oauth connector).
-      content: |
-        .theme-body {
-          background-color: #f4f5f7;
-          color: #1a1a1a;
-          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-        }
-
-        .theme-navbar {
-          background-color: #fff;
-          border-bottom: 1px solid #e1e4e8;
-          color: #1a1a1a;
-          font-size: 13px;
-          font-weight: 400;
-          height: 52px;
-          overflow: hidden;
-          padding: 0 16px;
-        }
-
-        .theme-navbar__logo-wrap {
-          display: inline-block;
-          height: 100%;
-          overflow: hidden;
-          padding: 12px 15px;
-          width: 300px;
-        }
-
-        .theme-navbar__logo {
-          height: 100%;
-          max-height: 26px;
-        }
-
-        .theme-heading {
-          font-size: 20px;
-          font-weight: 600;
-          margin-bottom: 16px;
-          margin-top: 0;
-        }
-
-        .theme-panel {
-          background-color: #fff;
-          border: 1px solid #e1e4e8;
-          border-radius: 12px;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.06);
-          padding: 32px;
-        }
-
-        /* A width rather than a minimum: the button has to be the same size whatever
-         * the connector is called, and it has to give way on a screen too narrow to
-         * hold it rather than push out of the panel. */
-        .theme-btn-provider {
-          background-color: #fff;
-          border: 1px solid #d0d5dd;
-          color: #1a1a1a;
-          max-width: 100%;
-          width: 260px;
-        }
-
-        .theme-btn-provider:hover {
-          background-color: #f9fafb;
-          border-color: #b0b5bd;
-          color: #1a1a1a;
-        }
-
-        .theme-btn--primary {
-          background-color: #1a1a1a;
-          border: none;
-          color: #fff;
-          min-width: 200px;
-          padding: 8px 16px;
-        }
-
-        .theme-btn--primary:hover {
-          background-color: #333;
-          color: #fff;
-        }
-
-        .theme-btn--success {
-          background-color: #16a34a;
-          color: #fff;
-          width: 260px;
-        }
-
-        .theme-btn--success:hover {
-          background-color: #15803d;
-        }
-
-        .theme-form-row {
-          display: block;
-          margin: 16px auto;
-        }
-
-        .theme-form-input {
-          border-radius: 8px;
-          border: 1px solid #d0d5dd;
-          color: #1a1a1a;
-          display: block;
-          font-size: 14px;
-          height: 40px;
-          line-height: 1.5;
-          margin: auto;
-          padding: 8px 12px;
-          transition: border-color 0.15s ease, box-shadow 0.15s ease;
-          width: 260px;
-        }
-
-        .theme-form-input:focus,
-        .theme-form-input:active {
-          border-color: #4A90D9;
-          box-shadow: 0 0 0 3px rgba(74, 144, 217, 0.15);
-          outline: none;
-        }
-
-        .theme-form-label {
-          font-size: 14px;
-          font-weight: 500;
-          margin: 4px auto;
-          position: relative;
-          text-align: left;
-          width: 260px;
-        }
-
-        .theme-link-back {
-          margin-top: 8px;
-        }
-
-        .theme-remember-me {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          cursor: pointer;
-          font-size: 14px;
-          width: 260px;
-          margin: 4px auto;
-        }
-
-        /* Palette the shared stylesheet reads for the home page. */
-        .theme-body {
-          --dex-fg: #1a1a1a;
-          --dex-fg-muted: #6b7280;
-          --dex-border: #e8eaed;
-          --dex-accent: #2f6fb0;
-        }
-
-        /* Discord (generic oauth connector) */
-        .dex-btn-icon--oauth {
-          background-color: #5865F2;
-          background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTIwLjMxNyA0LjM3YTE5LjggMTkuOCAwIDAgMC00Ljg4NS0xLjUxNWEuMDc0LjA3NCAwIDAgMC0uMDc5LjAzN2MtLjIxLjM3NS0uNDQ0Ljg2NC0uNjA4IDEuMjVhMTguMyAxOC4zIDAgMCAwLTUuNDg3IDBhMTMgMTMgMCAwIDAtLjYxNy0xLjI1YS4wOC4wOCAwIDAgMC0uMDc5LS4wMzdBMTkuNyAxOS43IDAgMCAwIDMuNjc3IDQuMzdhLjEuMSAwIDAgMC0uMDMyLjAyN0MuNTMzIDkuMDQ2LS4zMiAxMy41OC4wOTkgMTguMDU3YS4wOC4wOCAwIDAgMCAuMDMxLjA1N2ExOS45IDE5LjkgMCAwIDAgNS45OTMgMy4wM2EuMDguMDggMCAwIDAgLjA4NC0uMDI4YTE0IDE0IDAgMCAwIDEuMjI2LTEuOTk0YS4wNzYuMDc2IDAgMCAwLS4wNDEtLjEwNmExMyAxMyAwIDAgMS0xLjg3Mi0uODkyYS4wNzcuMDc3IDAgMCAxLS4wMDgtLjEyOGExMCAxMCAwIDAgMCAuMzcyLS4yOTJhLjA3LjA3IDAgMCAxIC4wNzctLjAxYzMuOTI4IDEuNzkzIDguMTggMS43OTMgMTIuMDYyIDBhLjA3LjA3IDAgMCAxIC4wNzguMDFxLjE4MS4xNDkuMzczLjI5MmEuMDc3LjA3NyAwIDAgMS0uMDA2LjEyN2ExMi4zIDEyLjMgMCAwIDEtMS44NzMuODkyYS4wNzcuMDc3IDAgMCAwLS4wNDEuMTA3Yy4zNi42OTguNzcyIDEuMzYyIDEuMjI1IDEuOTkzYS4wOC4wOCAwIDAgMCAuMDg0LjAyOGExOS44IDE5LjggMCAwIDAgNi4wMDItMy4wM2EuMDguMDggMCAwIDAgLjAzMi0uMDU0Yy41LTUuMTc3LS44MzgtOS42NzQtMy41NDktMTMuNjZhLjA2LjA2IDAgMCAwLS4wMzEtLjAzTTguMDIgMTUuMzNjLTEuMTgyIDAtMi4xNTctMS4wODUtMi4xNTctMi40MTljMC0xLjMzMy45NTYtMi40MTkgMi4xNTctMi40MTljMS4yMSAwIDIuMTc2IDEuMDk2IDIuMTU3IDIuNDJjMCAxLjMzMy0uOTU2IDIuNDE4LTIuMTU3IDIuNDE4bTcuOTc1IDBjLTEuMTgzIDAtMi4xNTctMS4wODUtMi4xNTctMi40MTljMC0xLjMzMy45NTUtMi40MTkgMi4xNTctMi40MTljMS4yMSAwIDIuMTc2IDEuMDk2IDIuMTU3IDIuNDJjMCAxLjMzMy0uOTQ2IDIuNDE4LTIuMTU3IDIuNDE4Ii8+PC9zdmc+");
-          background-size: 60%;
-        }

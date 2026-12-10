@@ -51,6 +51,15 @@ export function lintRawCompose(text: string): { issues: LintIssue[], doc?: Obj }
     if ('build' in svc) issues.push({ path: `${at}.build`, message: 'build is not allowed; use a published image' })
     if (isObj(svc.extends) && 'file' in svc.extends) issues.push({ path: `${at}.extends.file`, message: 'extends from another file is not allowed' })
   }
+  // Compose copies these into the container (PUT /containers/<id>/archive), which the socket proxy blocks: up fails with
+  // "Method Not Allowed". `file` sources are bind mounts and work.
+  for (const kind of ['configs', 'secrets'] as const) {
+    for (const [name, item] of entries(doc[kind])) {
+      for (const key of ['content', 'environment']) {
+        if (isObj(item) && key in item) issues.push({ path: `${kind}.${name}.${key}`, message: `${kind} from ${key} are not supported; use a file in the stack directory or environment variables` })
+      }
+    }
+  }
   return { issues, doc }
 }
 
