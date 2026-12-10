@@ -80,8 +80,10 @@ export interface Container {
 }
 
 /** Annunciator state of a container: nominal / caution / fault / off. */
-export function lampState(c?: Pick<Container, 'state' | 'health'>): 'ok' | 'caution' | 'fault' | 'off' {
+export function lampState(c?: Pick<Container, 'state' | 'status' | 'health'>): 'ok' | 'caution' | 'fault' | 'off' {
   if (!c) return 'off'
+  // Exit 0 = finished (one-shot services like migrations) or stopped cleanly.
+  if (c.state === 'exited' && c.status.startsWith('Exited (0)')) return 'off'
   if (c.state === 'exited' || c.state === 'dead' || c.health === 'unhealthy') return 'fault'
   if (c.state === 'running' && (!c.health || c.health === 'healthy')) return 'ok'
   return 'caution'
