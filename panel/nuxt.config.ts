@@ -1,7 +1,15 @@
 export default defineNuxtConfig({
   modules: ['@nuxt/eslint', '@nuxt/ui', 'nuxt-auth-utils', '@nuxtjs/i18n'],
   devtools: { enabled: true },
-  app: { head: { htmlAttrs: { class: 'dark' } } },
+  app: {
+    head: {
+      htmlAttrs: { class: 'dark' },
+      link: [
+        { rel: 'icon', href: '/favicon.ico', sizes: '32x32' },
+        { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' }
+      ]
+    }
+  },
   css: ['~/assets/css/main.css'],
   // Flight Deck is dark only: no color-mode module, `dark` pinned on <html> so dark: variants apply.
   ui: { colorMode: false },
