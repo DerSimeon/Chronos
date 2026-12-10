@@ -2,7 +2,7 @@ slug: openobserve
 name: OpenObserve
 description: Logs, metrics and traces (single node, local disk). Open source or the Enterprise edition (free without a license key up to 50 GB ingested per day), optionally with invite-only Discord login.
 kind: service
-version: 5
+version: 6
 icon: i-lucide-activity
 primaryService: openobserve
 console: false
@@ -43,7 +43,7 @@ variables:
     pattern: '^https?://[a-z0-9.-]+(:[0-9]{1,5})?$'
   - key: SSO
     label: Discord login
-    description: Enterprise only. Runs Dex (Discord login under <public URL>/dex) and OpenFGA (needed for roles other than admin). Invite-only. Before turning it on, create a database login for this stack on your Postgres stack with the secret env name OPENFGA_DATASTORE_URI, and route <public URL>/dex to this stack's dex service (port 5556), the rest to openobserve (port 5080). To let someone in, create their account in OpenObserve, then bind their Discord id to it (POST /api/_meta/sso_bindings/allow with email, connector_id discord and subject = the Discord user id).
+    description: Enterprise only. Runs Dex (Discord login under <public URL>/dex) and OpenFGA (needed for roles other than admin). Invite-only. Before turning it on, create a database login for this stack on your Postgres stack with the secret env name OPENFGA_DATASTORE_URI, and route <public URL>/dex to Dex and the rest to openobserve. A reverse proxy on this host reaches Dex on 127.0.0.1 at the Dex port below; a Cloudflare Tunnel on a shared network reaches the dex service on 5556 and openobserve on 5080. To let someone in, create their account in OpenObserve, then bind their Discord id to it (POST /api/_meta/sso_bindings/allow with email, connector_id discord and subject = the Discord user id).
     type: boolean
     default: false
   - key: DISCORD_CLIENT_ID
@@ -70,6 +70,11 @@ variables:
     label: Web UI / API port
     type: port
     default: 5080
+  - key: DEX_PORT
+    label: Dex port
+    description: Only used with Discord login. Always on 127.0.0.1, whatever the listen address, for a reverse proxy on this host (<public URL>/dex).
+    type: port
+    default: 5556
 optionalServices:
   dex: SSO
   openfga: SSO
@@ -120,6 +125,9 @@ compose: |
         DEX_CLIENT_SECRET: ${DEX_CLIENT_SECRET}
         DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID}
         DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET}
+      ports:
+        # Loopback only, independent of BIND_ADDRESS: the reverse proxy on this host serves it under /dex.
+        - "127.0.0.1:${DEX_PORT}:5556"
       configs:
         - source: dex-config
           target: /etc/dex/config.yaml
