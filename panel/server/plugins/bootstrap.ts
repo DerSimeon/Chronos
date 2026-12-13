@@ -12,7 +12,7 @@ export default defineNitroPlugin(() => {
 
 async function bootstrap() {
   const db = usePrisma()
-  await db.node.upsert({ where: { id: 'local' }, create: { id: 'local', name: 'local' }, update: {} })
+  await ensureLocalNode()
   await failOrphanedJobs()
   await useNode().checkStorage()
 

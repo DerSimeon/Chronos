@@ -13,8 +13,9 @@ const limiter = createLoginLimiter()
 /** Host key: generated once, stored sealed on the local node row, so fingerprints survive restarts. */
 async function hostKey() {
   const db = usePrisma()
-  // upsert, not find: plugins run concurrently, so bootstrap may not have created the row yet
-  const node = await db.node.upsert({ where: { id: 'local' }, create: { id: 'local', name: 'local' }, update: {} })
+  // plugins run concurrently, so bootstrap may not have created the row yet
+  await ensureLocalNode()
+  const node = await db.node.findUniqueOrThrow({ where: { id: 'local' } })
   if (node.sftpHostKey) return unseal(node.sftpHostKey)
   const key = utils.generateKeyPairSync('ed25519').private
   await db.node.update({ where: { id: 'local' }, data: { sftpHostKey: seal(key) } })
