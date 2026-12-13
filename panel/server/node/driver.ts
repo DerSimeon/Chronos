@@ -92,6 +92,8 @@ export interface NodeDriver {
     apply(slug: string, plan: StagedPlan, log: (s: string) => void): Promise<void>
     /** rm -rf staged/ (discard, stack delete). */
     clear(slug: string): Promise<void>
+    /** Discards one staged file or folder at rel plus its .del marker; ENOENT if neither exists, PathDenied on escapes. */
+    remove(slug: string, rel: string): Promise<void>
   }
   /** File manager, rooted at the stack's volumes/ or staged/ dir (area, default volumes). Paths are relative; escapes throw PathDenied. */
   files: {

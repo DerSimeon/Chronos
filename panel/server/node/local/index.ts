@@ -8,7 +8,7 @@ import { hostStats } from './host'
 import { abs as backupAbs, backupFiles, hashBackup, readBackup, removeBackup, restoreFiles } from './backups'
 import { pgDump, pgExec, pgRestore } from './pg'
 import { offsiteForget, offsiteInit, offsitePull, offsitePush } from './offsite'
-import { stagedApply, stagedCheck, stagedClear } from './staged'
+import { stagedApply, stagedCheck, stagedClear, stagedRemove } from './staged'
 import { clearSecretFiles, secretsConfigured, secretsHostDir, writeSecretFiles } from './secrets'
 import { checkStorage, compose, composeConfig, composeLogs, ensureBindDirs, removeStackDir, stackDir, writeCompose } from './compose'
 
@@ -53,7 +53,7 @@ export function createLocalDriver(): NodeDriver {
     pg: { exec: (slug, service, user, db, script) => pgExec(docker, slug, service, user, db, script) },
     offsite: { init: offsiteInit, push: offsitePush, pull: offsitePull, forget: offsiteForget },
     secrets: { configured: secretsConfigured, hostDir: secretsHostDir, write: writeSecretFiles, clear: clearSecretFiles },
-    staged: { check: stagedCheck, apply: stagedApply, clear: stagedClear },
+    staged: { check: stagedCheck, apply: stagedApply, clear: stagedClear, remove: stagedRemove },
     files: { list: listDir, read: readFile, write: writeFile, writeChunk, mkdir: makeDir, move, remove, stat: statPath, open: openFile, extract: extractArchive },
     networks: {
       async ensure(name) {
