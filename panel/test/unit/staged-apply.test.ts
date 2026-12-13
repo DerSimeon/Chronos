@@ -2,7 +2,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { stagedApply, stagedCheck, stagedClear } from '../../server/node/local/staged'
+import { stagedApply, stagedCheck, stagedClear, stagedRemove } from '../../server/node/local/staged'
+import { PathDenied } from '../../server/node/driver'
 
 // Real temp dir: <base>/stacks/<slug>/{volumes,staged}; each case uses its own slug.
 const base = mkdtempSync(path.join(tmpdir(), 'chronos-staged-'))
@@ -168,5 +169,50 @@ describe('staged check + apply', () => {
     await stagedClear('c')
     expect(existsSync(stg('c'))).toBe(false)
     await stagedClear('c')
+  })
+
+  describe('remove one entry', () => {
+    const cases: { name: string, staged: string[], path: string, left: string[] }[] = [
+      { name: 'a file and its marker (the 409 case)', staged: ['data/x.jar', 'data/x.jar.del', 'data/y.jar'], path: 'data/x.jar', left: ['data/y.jar'] },
+      { name: 'a folder with everything in it', staged: ['world/a', 'world/sub/b', 'keep'], path: 'world', left: ['keep'] },
+      { name: 'only the .del marker', staged: ['data/gone.jar.del', 'keep'], path: 'data/gone.jar', left: ['keep'] },
+      { name: 'the marker named directly', staged: ['data/gone.jar.del', 'keep'], path: 'data/gone.jar.del', left: ['keep'] }
+    ]
+    for (const [i, c] of cases.entries()) {
+      it(c.name, async () => {
+        const slug = `rm${i}`
+        for (const p of c.staged) put(stg(slug, p))
+        await stagedRemove(slug, c.path)
+        expect((await stagedCheck(slug)).replace.map(r => r.path).concat((await stagedCheck(slug)).remove)).toEqual(c.left)
+        // emptied folders go too
+        expect(existsSync(stg(slug, 'data'))).toBe(c.left.some(p => p.startsWith('data/')))
+      })
+    }
+
+    it('nothing staged at path is ENOENT', async () => {
+      put(stg('rmn', 'data/x.jar'))
+      await expect(stagedRemove('rmn', 'data/y.jar')).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(stagedRemove('rmn', 'nope/deeper/y.jar')).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(stagedRemove('rmmissing', 'x')).rejects.toMatchObject({ code: 'ENOENT' })
+    })
+
+    it('rejects traversal and the root', async () => {
+      put(stg('rmt', 'x'))
+      put(vol('rmt', 'live'))
+      for (const p of ['../volumes/live', '../../rmt/volumes/live', '/etc/passwd', 'C:/x', '', '.', 'a/../../x']) {
+        await expect(stagedRemove('rmt', p)).rejects.toBeInstanceOf(PathDenied)
+      }
+      expect(existsSync(vol('rmt', 'live'))).toBe(true)
+      expect(existsSync(stg('rmt', 'x'))).toBe(true)
+    })
+
+    it.skipIf(process.platform === 'win32')('removes a staged link itself, never its target', async () => {
+      put(vol('rml', 'live/keep'), 'k')
+      mkdirSync(stg('rml'), { recursive: true })
+      symlinkSync(vol('rml', 'live'), stg('rml', 'link'))
+      await stagedRemove('rml', 'link')
+      expect(existsSync(stg('rml', 'link'))).toBe(false)
+      expect(readFileSync(vol('rml', 'live/keep'), 'utf8')).toBe('k')
+    })
   })
 })

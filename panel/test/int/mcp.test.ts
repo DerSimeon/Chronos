@@ -224,6 +224,16 @@ describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () 
     expect(plain.isError, plain.content[0]!.text).toBeFalsy()
     expect(JSON.parse(plain.content[0]!.text).staged).toBeNull()
 
+    // discard_staged: X plus X.del is a conflict; dropping X clears both, the live file stays
+    expect((await tool(bearer, 'write_file', { stack: stackId, path: 'b.txt', content: 'new', area: 'staged' })).isError).toBeFalsy()
+    expect(JSON.parse((await tool(bearer, 'stack_status', { stack: stackId })).content[0]!.text).staged.conflicts).not.toEqual([])
+    expect((await tool(bearer, 'discard_staged', { stack: stackId, path: 'b.txt' })).content[0]!.text).toBe('Discarded staged b.txt')
+    const after = JSON.parse((await tool(bearer, 'stack_status', { stack: stackId })).content[0]!.text).staged
+    expect(after).toMatchObject({ count: 1, files: [{ path: 'a.txt', action: 'replace' }], conflicts: [] })
+    expect((await tool(bearer, 'read_file', { stack: stackId, path: 'b.txt' })).content[0]!.text).toBe('live')
+    expect((await tool(bearer, 'discard_staged', { stack: stackId, path: 'b.txt' })).content[0]!.text).toMatch(/^404/)
+    expect((await tool(bearer, 'discard_staged', { stack: stackId, path: '../volumes/b.txt' })).content[0]!.text).toMatch(/^4\d\d/)
+
     expect((await session('DELETE', `/api/v1/stacks/${stackId}/staged`)).status).toBeLessThan(300)
   })
 

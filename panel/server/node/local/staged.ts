@@ -205,3 +205,23 @@ export async function stagedApply(slug: string, plan: StagedPlan, log: (s: strin
 export async function stagedClear(slug: string) {
   await rm(stagedRoot(slug), { recursive: true, force: true })
 }
+
+/** Discards one staged entry: the file or folder at rel and its `.del` marker. ENOENT when neither is staged. */
+export async function stagedRemove(slug: string, rel: string) {
+  let found = false
+  for (const p of [rel, `${rel}.del`]) {
+    await inParent(slug, p, async (dir, name) => {
+      const st = await orMissing(lstat(dir.at(name)))
+      if (!st) return
+      found = true
+      // A link is removed itself, never followed (lstat); folders hold only panel-written files.
+      if (st.isDirectory()) await rm(dir.at(name), { recursive: true })
+      else await unlink(dir.at(name))
+    }, false, 'staged').catch((e) => {
+      // A parent that is missing or no folder: nothing staged there.
+      if (code(e) !== 'ENOENT' && code(e) !== 'ENOTDIR') throw e
+    })
+  }
+  if (!found) throw Object.assign(new Error(`${rel}: nothing staged`), { code: 'ENOENT' })
+  await pruneEmpty(slug).catch(() => {}) // cosmetic
+}

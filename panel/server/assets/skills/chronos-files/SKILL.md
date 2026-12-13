@@ -49,5 +49,6 @@ running server must not see change: plugin jars, worlds, mod folders.
 - **Swap a folder for a fresh one**: stage `world.del` plus the new `world/...` files. Deletes run before staged files are
   placed, so the result is exactly the new folder.
 - Don't stage both `x.jar` and `x.jar.del`: that is a conflict and blocks the start. `stack_status` lists conflicts;
-  fix them before restarting.
+  fix them before restarting. `discard_staged` with `path: "x.jar"` drops the staged file and its marker (the live
+  file stays), then stage again what you meant.
 - Without staging, writes go live at once: stop the service first if it would read a half-changed folder.
