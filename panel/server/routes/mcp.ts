@@ -274,6 +274,17 @@ function mcpServer(api: Api, principal: string, files: { upload: boolean } | nul
     return text(`Wrote ${r.bytes} bytes to ${area === 'staged' ? 'staged ' : ''}${path}`)
   }))
 
+  server.registerTool('discard_staged', {
+    title: 'Discard staged change',
+    description: 'Drops one staged change: the staged file or folder at path and its <path>.del marker (e.g. to fix a conflict where both x.jar and x.jar.del are staged). Only the staged change goes; the live file stays as it is.',
+    inputSchema: { stack: stackArg, path: z.string().min(1).describe('Staged path, without the .del suffix') },
+    annotations: destructive
+  }, tool(async ({ stack, path }: { stack: string, path: string }) => {
+    const s = await findStack(stack)
+    await api(`/api/v1/stacks/${s.id}/staged`, { method: 'DELETE', query: { path } })
+    return text(`Discarded staged ${path}`)
+  }))
+
   // Clients with the files extension send a FileInput (inline base64, or out of band for big files).
   const uploadInput = { stack: stackArg, path: z.string().min(1), area: areaArg, file: fileInputSchema }
   // Listed through McpServer; called through the tools/call override at the end (it needs JSON-RPC errors and upload_required).

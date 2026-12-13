@@ -317,6 +317,7 @@ Goal: AI agents (Claude Code, Claude Desktop, other MCP clients) operate Chronos
 | `list_backups`, `create_backup`, `restore_backup` | backup:* | restore marked destructive |
 | `list_schedules`, `run_schedule` | schedule:read / run | |
 | `list_templates`, `create_stack` | template:read / stack:create (+ stack:secrets for templates with secrets) | templates only, no raw compose (that stays in the UI); `extraPorts` adds ports to the primary service; does not start the stack. Added 2026-12-05 |
+| `discard_staged` | server:files:write | `DELETE /staged?path=`: drops one staged file or folder plus its `.del` marker, the live file stays; path required (no clear-all over MCP); destructive |
 | `add_port`, `remove_port` | stack:edit | extra ports only (template / compose ports change through their settings); remove is destructive |
 Resources: stack compose (secrets masked) and the template list. No tool returns secret values.
 
