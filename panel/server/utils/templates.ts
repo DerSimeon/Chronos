@@ -2,20 +2,23 @@ import { randomBytes } from 'node:crypto'
 import * as z from 'zod'
 import { isMap, parse, parseDocument } from 'yaml'
 
+/** `$year` in a template's default/min/max = the current year (re-read when the year changes, see listTemplates). */
+const year = <T extends z.ZodType>(schema: T) => z.preprocess(v => v === '$year' ? new Date().getFullYear() : v, schema)
+
 const variableSchema = z.object({
   key: z.string().regex(/^[A-Z_][A-Z0-9_]*$/).refine(k => !/^CHRONOS_DB_[A-Z0-9_]+_URL$/.test(k), 'CHRONOS_DB_<NAME>_URL is reserved for database logins'),
   label: z.string(),
   description: z.string().optional(),
   type: z.enum(['string', 'number', 'boolean', 'select', 'port', 'secret']),
-  default: z.union([z.string(), z.number(), z.boolean()]).optional(),
+  default: year(z.union([z.string(), z.number(), z.boolean()]).optional()),
   required: z.boolean().default(false),
   /** select */
   options: z.array(z.string()).optional(),
   /** string, secret (typed values): regex the value must match */
   pattern: z.string().optional(),
   /** number */
-  min: z.number().optional(),
-  max: z.number().optional(),
+  min: year(z.number().optional()),
+  max: year(z.number().optional()),
   /** port */
   protocol: z.enum(['tcp', 'udp']).default('tcp'),
   /** secret: generate a random value when left empty */
@@ -173,10 +176,12 @@ export function resolveTemplateValues(t: Template, input: Record<string, unknown
 }
 
 let cache: Map<string, Template> | undefined
+let cacheYear = 0
 
 /** Built-in templates from server/assets/templates (bundled into the server build). */
 export async function listTemplates(): Promise<Template[]> {
-  if (!cache) {
+  if (!cache || cacheYear !== new Date().getFullYear()) {
+    cacheYear = new Date().getFullYear()
     const storage = useStorage('assets:server')
     const keys = (await storage.getKeys('templates')).filter(k => k.endsWith('.yaml'))
     cache = new Map()

@@ -32,6 +32,12 @@ describe('built-in templates', () => {
     // With every optional service off, the rest still lints (no depends_on left on a removed service)
     expect(lintRawCompose(templateCompose(t, [])).issues).toEqual([])
   })
+
+  it('paper max players follows the current year', () => {
+    const v = builtins.find(([f]) => f === 'paper.yaml')![1].variables.find(x => x.key === 'MAX_PLAYERS')!
+    const y = new Date().getFullYear()
+    expect([v.default, v.max]).toEqual([y, y])
+  })
 })
 
 const t: Template = parseTemplate(`
