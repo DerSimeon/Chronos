@@ -10,10 +10,21 @@ export function formatDate(d: string | Date | null | undefined) {
   return new Date(d).toLocaleString('sv-SE', { timeZone: tryUseNuxtApp()?.$displayTz as string | undefined, hour12: false })
 }
 
+/**
+ * The clock relative times count from. SSR and hydration must render the same text, so both use the server's render
+ * time (carried in the payload); after hydration it is the live clock.
+ */
+function now() {
+  // Outside Nuxt (unit tests) neither flag is set: plain clock.
+  const app = import.meta.server || import.meta.client ? tryUseNuxtApp() : null
+  if (!app || !(import.meta.server || app.isHydrating)) return Date.now()
+  return useState('renderedAt', () => Date.now()).value
+}
+
 /** "3h ago" / "vor 3 Std.", future times "in 3m", in the UI language (compact columns and titles). */
 export function timeAgo(d: string | Date | null | undefined, locale = tryUseNuxtApp()?.$i18n.locale.value ?? 'en') {
   if (!d) return '—'
-  const diff = (new Date(d).getTime() - Date.now()) / 1000
+  const diff = (new Date(d).getTime() - now()) / 1000
   const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'narrow' })
   for (const [unit, n] of [['day', 86400], ['hour', 3600], ['minute', 60]] as const) {
     if (Math.abs(diff) >= n) return rtf.format(Math.trunc(diff / n), unit)

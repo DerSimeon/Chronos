@@ -96,7 +96,7 @@ export async function fireSchedule(id: string, trigger: 'schedule' | 'manual', a
   return job
 }
 
-type Stack = Parameters<typeof deployWork>[0] & { id: string, primaryService: string | null, templateSlug: string | null }
+type Stack = Parameters<typeof deployWork>[0] & { id: string, primaryService: string | null, templateSlug: string | null, backupPolicy: unknown }
 
 async function scheduleWork(stack: Stack, action: ScheduleAction, params: ScheduleBody['params'], scheduleId: string): Promise<JobWork> {
   const node = useNode(stack.nodeId)

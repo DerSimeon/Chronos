@@ -41,7 +41,7 @@ export interface NodeDriver {
   /** Backup files under CHRONOS_BACKUP_ROOT (default DATA_ROOT/backups); `rel` is <slug>/<file>. */
   backups: {
     /** tar.gz of volumes/ without `exclude` (relative paths). */
-    files(slug: string, rel: string, exclude: string[], log: (s: string) => void): Promise<BackupResult>
+    files(slug: string, rel: string, exclude: string[], log: (s: string) => void, include?: string[]): Promise<BackupResult & { exclude: string[] }>
     /** Swaps volumes/ for the archive's content; `keep` paths are carried over from the current data. */
     restoreFiles(slug: string, rel: string, keep: string[], log: (s: string) => void): Promise<void>
     /** Tar of non-superuser roles plus one `pg_dump -Fc` per database, run inside the service as `user` (connected to `db`). */

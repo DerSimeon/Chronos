@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { allocation, budgetProblem, limitTargets, parseMemoryMb, resourceOptionsSchema, resourceOverride, resourceProblem, toPrune } from '../../server/utils/backup-rules'
+import { allocation, backupPolicySchema, budgetProblem, filterPath, includeExcludes, limitPrune, limitRefusal, limitTargets, parseMemoryMb, resourceOptionsSchema, resourceOverride, resourceProblem, toPrune } from '../../server/utils/backup-rules'
 
 const now = new Date('2026-12-10T12:00:00Z')
 const day = 86_400_000
@@ -102,5 +102,74 @@ describe('resourceOverride extra ports', () => {
   })
   it('needs a primary service', () => {
     expect(parse(resourceOverride(['a', 'b'], none, {}, null, [{ port: 1, protocol: 'tcp' }]))).toEqual({ services: {} })
+  })
+})
+
+describe('backup limit', () => {
+  const day = (n: number) => new Date(Date.UTC(2026, 0, n))
+  const b = (n: number, o: { pinned?: boolean, kind?: string, status?: string } = {}) => ({ id: `b${n}`, kind: o.kind ?? 'files', status: o.status ?? 'ok', pinned: o.pinned ?? false, createdAt: day(n) })
+  const policy = (o: object) => backupPolicySchema.parse(o)
+
+  it('no limit: never refuses, never prunes', () => {
+    const list = [1, 2, 3].map(n => b(n))
+    expect(limitRefusal(list, policy({}), 'files')).toBeNull()
+    expect(limitPrune(list, policy({}), 'files')).toEqual([])
+  })
+  it('delete_oldest: allows the next one, then removes the oldest unpinned beyond the limit', () => {
+    const p = policy({ limits: { files: 2 } })
+    const list = [b(1), b(2, { pinned: true }), b(3), b(4)]
+    expect(limitRefusal(list, p, 'files')).toBeNull()
+    expect(limitPrune(list, p, 'files').map(x => x.id)).toEqual(['b1']) // pinned b2 neither counts nor goes
+  })
+  it('counts per kind; running and failed backups do not count', () => {
+    const p = policy({ limits: { files: 1, pg: 5 } })
+    const list = [b(1), b(2, { kind: 'pg' }), b(3, { status: 'failed' }), b(4, { status: 'running' })]
+    expect(limitPrune(list, p, 'files')).toEqual([])
+    expect(limitRefusal(list, policy({ limits: { files: 1 }, rule: 'stop' }), 'files')).toMatch(/limit reached \(1 files/)
+    expect(limitRefusal(list, policy({ limits: { pg: 1 }, rule: 'stop' }), 'files')).toBeNull()
+  })
+  it('stop: refuses at the limit and never prunes', () => {
+    const p = policy({ limits: { pg: 2 }, rule: 'stop' })
+    const list = [b(1, { kind: 'pg' }), b(2, { kind: 'pg' })]
+    expect(limitRefusal(list, p, 'pg')).toMatch(/delete some or raise the limit/)
+    expect(limitRefusal(list.slice(1), p, 'pg')).toBeNull()
+    expect(limitPrune([...list, b(3, { kind: 'pg' })], p, 'pg')).toEqual([])
+  })
+  it('countPinned: pinned ones fill the limit; delete_oldest refuses when only pinned are left', () => {
+    const p = policy({ limits: { files: 2 }, countPinned: true })
+    expect(limitRefusal([b(1, { pinned: true }), b(2, { pinned: true })], p, 'files')).toMatch(/rest are pinned/)
+    const list = [b(1, { pinned: true }), b(2), b(3)]
+    expect(limitRefusal(list, p, 'files')).toBeNull()
+    expect(limitPrune(list, p, 'files').map(x => x.id)).toEqual(['b2'])
+  })
+})
+
+describe('backup filter', () => {
+  it.each(['world', 'plugins/x', 'a b/c-d_e.f', 'world/'])('accepts %j', (p) => {
+    expect(filterPath.safeParse(p).success).toBe(true)
+  })
+  it.each(['', '/etc', '../x', 'a/../b', 'a//b', './a', 'w*', 'a?b', '[a]', 'a\\b', 'a\nb'])('refuses %j', (p) => {
+    expect(filterPath.safeParse(p).success).toBe(false)
+  })
+  it('include mode needs a path; defaults are exclude-nothing', () => {
+    expect(backupPolicySchema.safeParse({ filter: { mode: 'include' } }).success).toBe(false)
+    expect(backupPolicySchema.parse({})).toEqual({ limits: {}, rule: 'delete_oldest', countPinned: false, filter: { mode: 'exclude', paths: [] } })
+  })
+
+  // volumes/: world/{region,data,level.dat}, plugins/{a,b}, logs (file), link -> elsewhere
+  const tree: Record<string, { name: string, dir: boolean }[]> = {
+    '': [{ name: 'world', dir: true }, { name: 'plugins', dir: true }, { name: 'logs', dir: false }, { name: 'link', dir: false }],
+    'world': [{ name: 'region', dir: true }, { name: 'data', dir: true }, { name: 'level.dat', dir: false }],
+    'plugins': [{ name: 'a', dir: true }, { name: 'b', dir: true }]
+  }
+  const list = async (d: string) => {
+    if (!tree[d]) throw new Error(`listed ${d}`)
+    return tree[d]
+  }
+  it('include: excludes the siblings at every level', async () => {
+    expect(await includeExcludes(['world/region', 'world/level.dat', 'plugins'], list)).toEqual({ exclude: ['world/data', 'logs', 'link'], missing: [] })
+  })
+  it('include: never descends into a link or a file; reports what is missing', async () => {
+    expect(await includeExcludes(['link/x', 'logs/y', 'gone/z', 'world'], list)).toEqual({ exclude: ['plugins', 'logs', 'link'], missing: ['logs/y', 'link/x', 'gone/z'] })
   })
 })

@@ -122,6 +122,15 @@ No manual steps. Things that change:
 - Since 1.12.1, a restore loads each table as its owner; 1.12.0 pg backups restore with their roles read as data.
 - Since 1.12.2, restoring a pg backup drops each database in it first and disconnects its clients (the restore then recreates it), and every object is restored by its owner. Owners without LOGIN get it for the moment their objects load, then lose it again. Restores refuse an archive whose sha256 differs from the one recorded when it was made, and pg backups without a recorded sha256. Pre-1.12 single-database dumps go through the same owner-by-owner restore (no more `--no-owner`): every role that owns objects in them must exist.
 
+## Backup limits, filters and schedule tools (1.27)
+
+No manual steps (one migration runs on start). Things that change:
+
+- Backups → Backup settings: the most file and database backups to keep per stack, and what happens at the limit (delete the oldest, or stop making new ones). Pinned backups are never deleted and only count towards the limit when you switch that on. Changing the settings needs `backup:delete`.
+- File backups can leave paths out of volumes/ or take only some paths. The template's own exclusions still apply. A file backup made from now on remembers what it left out, and restoring it keeps exactly those paths from the current files. Backups from before 1.27 restore as before.
+- Restoring a file backup no longer carries a left-out path over when a folder on its way is a link.
+- New MCP tools: `delete_backups`, `create_schedule`, `update_schedule`, `delete_schedule`. Agents signed in before the upgrade see them after reconnecting; they still need the matching scopes.
+
 ## Database management and upload URLs (1.14)
 
 No manual steps. Things that change:

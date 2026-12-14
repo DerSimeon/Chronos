@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
   return createMcpHandler(() => server, { legacy: 'reject', responseMode: 'json', maxRequestBodySize: MCP_BODY_MAX }).fetch(req)
 })
 
-interface ApiOpts { method?: 'GET' | 'POST' | 'PUT' | 'DELETE', query?: Record<string, unknown>, body?: unknown, headers?: Record<string, string>, responseType?: 'text' | 'arrayBuffer' }
+interface ApiOpts { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', query?: Record<string, unknown>, body?: unknown, headers?: Record<string, string>, responseType?: 'text' | 'arrayBuffer' }
 type Api = <T>(path: string, opts?: ApiOpts) => Promise<T>
 interface StackDto { id: string, slug: string, name: string, compose?: string, staging?: boolean, primaryService?: string | null, env?: Record<string, Record<string, string>>, services?: string[] }
 interface Run { id: string, action: string, status: string, exitCode: number | null, output: string, finishedAt: string | null }
@@ -505,6 +505,89 @@ function mcpServer(api: Api, principal: string, files: { upload: boolean } | nul
   }, tool(async ({ stack, backup, database }: { stack: string, backup: string, database?: string }) => {
     const s = await findStack(stack)
     return waitJob(api, await api<Run>(`/api/v1/stacks/${s.id}/backups/${encodeURIComponent(backup)}/restore`, { method: 'POST', body: database !== undefined ? { database } : undefined }))
+  }))
+
+  server.registerTool('delete_backups', {
+    title: 'Delete backups',
+    description: 'Deletes backups of one stack (ids from list_backups): the file, its row and its off-site copy. Pinned and running backups are refused (unpin in the panel first). Gone for good: only on the user\'s explicit request.',
+    inputSchema: { stack: stackArg, backups: z.array(z.string()).min(1).max(100).describe('Backup ids') },
+    annotations: destructive
+  }, tool(async ({ stack, backups }: { stack: string, backups: string[] }) => {
+    const s = await findStack(stack)
+    const results: { id: string, deleted: boolean, error?: string }[] = []
+    for (const id of backups) {
+      try {
+        await api(`/api/v1/stacks/${s.id}/backups/${encodeURIComponent(id)}`, { method: 'DELETE' })
+        results.push({ id, deleted: true })
+      } catch (e) {
+        const err = e as { statusCode?: number, data?: { statusMessage?: string }, message?: string }
+        results.push({ id, deleted: false, error: `${err.statusCode ?? 'error'}: ${err.data?.statusMessage ?? err.message}` })
+      }
+    }
+    const failed = results.filter(r => !r.deleted).length
+    return { ...(failed ? { isError: true } : {}), ...json({ deleted: results.length - failed, failed, results }) }
+  }))
+
+  const cronArg = z.string().describe('5-field cron: minute hour day month weekday, e.g. "0 4 * * *" = daily at 04:00')
+  const scheduleFields = {
+    tz: z.string().optional().describe('IANA time zone for the cron, e.g. Europe/Berlin (default UTC)'),
+    service: z.string().optional().describe('restart / command: the service (default: the stack\'s main service)'),
+    command: z.string().optional().describe('command action: one console line'),
+    keepLast: z.number().int().min(1).optional().describe('backup actions: keep this schedule\'s newest N backups'),
+    keepDays: z.number().min(0.01).optional().describe('backup actions: delete this schedule\'s backups older than N days'),
+    offsite: z.boolean().optional().describe('backup actions: also send each backup off-site'),
+    enabled: z.boolean().optional()
+  }
+  type ScheduleArgs = { tz?: string, service?: string, command?: string, keepLast?: number, keepDays?: number, offsite?: boolean, enabled?: boolean }
+  type ScheduleRow = { id: string, stackId: string, params: Record<string, unknown> & { retention?: Record<string, unknown> } }
+  /** Tool fields onto the REST body; params merge into `base` (the schedule's current ones on update). */
+  const scheduleBodyOf = (a: ScheduleArgs, base: ScheduleRow['params'] = {}) => {
+    const retention = { ...base.retention, ...(a.keepLast !== undefined && { keepLast: a.keepLast }), ...(a.keepDays !== undefined && { keepDays: a.keepDays }) }
+    const params = {
+      ...base,
+      ...(a.service !== undefined && { service: a.service }),
+      ...(a.command !== undefined && { command: a.command }),
+      ...(a.offsite !== undefined && { offsite: a.offsite }),
+      ...(Object.keys(retention).length && { retention })
+    }
+    return { ...(a.tz !== undefined && { tz: a.tz }), ...(a.enabled !== undefined && { enabled: a.enabled }), params }
+  }
+  const findSchedule = async (id: string) => {
+    const sc = (await api<ScheduleRow[]>('/api/v1/schedules')).find(x => x.id === id)
+    if (!sc) throw Object.assign(new Error(`No schedule "${id}" (or no access to it)`), { statusCode: 404 })
+    return sc
+  }
+
+  server.registerTool('create_schedule', {
+    title: 'Create schedule',
+    description: `Adds a scheduled action to a stack: ${SCHEDULE_ACTIONS.join(', ')}. Backup actions take keepLast / keepDays (prunes only this schedule's backups) and offsite. Needs schedule:write plus the scope of the action itself.`,
+    inputSchema: { stack: stackArg, name: z.string().describe('Shown in the panel'), cron: cronArg, action: z.enum(SCHEDULE_ACTIONS), ...scheduleFields },
+    annotations: additive
+  }, tool(async ({ stack, name, cron, action, ...rest }: { stack: string, name: string, cron: string, action: string } & ScheduleArgs) => {
+    const s = await findStack(stack)
+    return json(await api(`/api/v1/stacks/${s.id}/schedules`, { method: 'POST', body: { name, cron, action, ...scheduleBodyOf(rest) } }))
+  }))
+
+  server.registerTool('update_schedule', {
+    title: 'Update schedule',
+    description: 'Changes a schedule (id from list_schedules). Only the fields given change; params such as command or keepLast merge into the current ones. enabled: false pauses it.',
+    inputSchema: { schedule: z.string().describe('Schedule id'), name: z.string().optional(), cron: cronArg.optional(), action: z.enum(SCHEDULE_ACTIONS).optional(), ...scheduleFields },
+    annotations: destructive
+  }, tool(async ({ schedule, name, cron, action, ...rest }: { schedule: string, name?: string, cron?: string, action?: string } & ScheduleArgs) => {
+    const sc = await findSchedule(schedule)
+    const body = { ...(name !== undefined && { name }), ...(cron !== undefined && { cron }), ...(action !== undefined && { action }), ...scheduleBodyOf(rest, sc.params) }
+    return json(await api(`/api/v1/stacks/${sc.stackId}/schedules/${sc.id}`, { method: 'PATCH', body }))
+  }))
+
+  server.registerTool('delete_schedule', {
+    title: 'Delete schedule',
+    description: 'Removes a schedule (id from list_schedules). Backups it made stay.',
+    inputSchema: { schedule: z.string().describe('Schedule id') },
+    annotations: destructive
+  }, tool(async ({ schedule }: { schedule: string }) => {
+    const sc = await findSchedule(schedule)
+    await api(`/api/v1/stacks/${sc.stackId}/schedules/${sc.id}`, { method: 'DELETE' })
+    return text(`Deleted schedule ${sc.id}.`)
   }))
 
   server.registerTool('run_schedule', {
