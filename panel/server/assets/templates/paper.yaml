@@ -37,9 +37,9 @@ variables:
   - key: MAX_PLAYERS
     label: Max players
     type: number
-    default: 20
+    default: $year
     min: 1
-    max: 1000
+    max: $year
   - key: ONLINE_MODE
     label: Online mode
     description: Turn off only behind a Velocity proxy with modern forwarding.
