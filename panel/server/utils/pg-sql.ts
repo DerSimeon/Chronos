@@ -233,16 +233,23 @@ const VERIFIER = /^(SCRAM-SHA-256\$\d{1,7}:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Z
  * The script that brings backed-up roles back (missing ones created, all get attributes and password from the
  * backup), plus the names it skipped. Nothing from the archive is used as SQL: names are checked and quoted,
  * verifiers checked and passed as psql variables. A role that is a superuser in the cluster is never touched
- * (a tampered backup could otherwise set its password).
+ * (a tampered backup could otherwise set its password). `missingOnly` (one-database restore): roles that exist are
+ * left alone entirely, so other databases' logins keep their current passwords and attributes; `created` names
+ * the roles the script creates.
  */
-export function restoreRolesSql(roles: readonly BackupRole[], cluster: readonly ClusterRole[]) {
+export function restoreRolesSql(roles: readonly BackupRole[], cluster: readonly ClusterRole[], { missingOnly = false } = {}) {
   const lines: string[] = []
   const skipped: string[] = []
+  const created: string[] = []
   roles.forEach((r, i) => {
     const have = cluster.find(c => c.name === r.name)
     if (!SAFE_ROLE.test(r.name) || r.name.startsWith('pg_') || have?.super) return skipped.push(r.name)
+    if (have && missingOnly) return
     const u = ident(r.name)
-    if (!have) lines.push(`CREATE ROLE ${u};`)
+    if (!have) {
+      lines.push(`CREATE ROLE ${u};`)
+      created.push(r.name)
+    }
     const attrs = [r.login ? 'LOGIN' : 'NOLOGIN', r.createdb ? 'CREATEDB' : 'NOCREATEDB', r.createrole ? 'CREATEROLE' : 'NOCREATEROLE', r.inherit ? 'INHERIT' : 'NOINHERIT', `CONNECTION LIMIT ${r.connlimit}`]
     if (r.password && VERIFIER.test(r.password)) {
       lines.push(setVar(`pw${i}`, r.password), `ALTER ROLE ${u} WITH ${attrs.join(' ')} PASSWORD :'pw${i}';`)
@@ -252,7 +259,18 @@ export function restoreRolesSql(roles: readonly BackupRole[], cluster: readonly 
     // Only the schemas marker comes back (it makes the login Chronos's), in its strict shape, as a psql variable.
     if (r.comment && SAFE_MARKER.test(r.comment)) lines.push(setVar(`c${i}`, r.comment), `COMMENT ON ROLE ${u} IS :'c${i}';`)
   })
-  return { sql: lines.join('\n'), skipped }
+  return { sql: lines.join('\n'), skipped, created }
+}
+
+/**
+ * The archive's databases a restore goes through: all of them, or with `only` just that one. Throws (before anything
+ * is dropped) when the archive has no such database, naming the ones it has.
+ */
+export function restoreSelection<T extends { name: string }>(databases: readonly T[], only?: string): readonly T[] {
+  if (only === undefined) return databases
+  const d = databases.filter(x => x.name === only)
+  if (!d.length) throw new Error(`The backup has no database "${only}" (it has: ${databases.map(x => x.name).join(', ') || 'none'})`)
+  return d
 }
 
 /**

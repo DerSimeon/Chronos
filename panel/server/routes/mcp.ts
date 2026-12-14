@@ -495,12 +495,16 @@ function mcpServer(api: Api, principal: string, files: { upload: boolean } | nul
 
   server.registerTool('restore_backup', {
     title: 'Restore backup',
-    description: 'Rolls the stack back to a backup (id from list_backups). Files: the stack stops, volumes/ is replaced, then it starts again. Current data is lost.',
-    inputSchema: { stack: stackArg, backup: z.string().describe('Backup id') },
+    description: 'Rolls the stack back to a backup (id from list_backups). Files: the stack stops, volumes/ is replaced, then it starts again. pg: every database in the backup is dropped and restored, unless database names one. Current data is lost.',
+    inputSchema: {
+      stack: stackArg,
+      backup: z.string().describe('Backup id'),
+      database: z.string().optional().describe('pg backups only: restore just this database; the others stay untouched, and existing logins keep their passwords')
+    },
     annotations: destructive
-  }, tool(async ({ stack, backup }: { stack: string, backup: string }) => {
+  }, tool(async ({ stack, backup, database }: { stack: string, backup: string, database?: string }) => {
     const s = await findStack(stack)
-    return waitJob(api, await api<Run>(`/api/v1/stacks/${s.id}/backups/${encodeURIComponent(backup)}/restore`, { method: 'POST' }))
+    return waitJob(api, await api<Run>(`/api/v1/stacks/${s.id}/backups/${encodeURIComponent(backup)}/restore`, { method: 'POST', body: database !== undefined ? { database } : undefined }))
   }))
 
   server.registerTool('run_schedule', {

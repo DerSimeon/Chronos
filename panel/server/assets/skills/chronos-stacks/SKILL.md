@@ -34,6 +34,8 @@ Chronos is a self-hosted panel. Each **stack** is one Docker Compose project (`c
   both only on the user's explicit request (suggest a pg `create_backup` before `dropData`).
 - Before anything risky (plugin swaps, world changes, version upgrades): `create_backup` (files), then act.
   `restore_backup` replaces volumes/ with a backup and loses current data: only on the user's request.
+  A pg restore drops and restores every database in the backup; to roll back just one, pass `database`
+  (`list_databases` shows the names). The others stay untouched and existing logins keep their passwords.
 
 ## Jobs
 

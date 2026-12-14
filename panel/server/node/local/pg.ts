@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises'
 import type Docker from 'dockerode'
 import tarStream from 'tar-stream'
 import * as z from 'zod'
-import { backupRoleSchema, clusterRoleSchema, clusterRolesSql, databasesSql, ident, ownerLoginSql, parseLegacyRoles, restorePlan, restoreRolesSql, rolesDumpSql, scrubPg, type BackupRole } from '../../utils/pg-sql'
+import { backupRoleSchema, clusterRoleSchema, clusterRolesSql, databasesSql, ident, ownerLoginSql, parseLegacyRoles, restorePlan, restoreRolesSql, restoreSelection, rolesDumpSql, scrubPg, type BackupRole } from '../../utils/pg-sql'
 import { abs, execIn, writeHashed } from './backups'
 
 /**
@@ -95,6 +95,32 @@ async function readAll(s: AsyncIterable<unknown>) {
   return Buffer.concat(chunks).toString()
 }
 
+/** Single-database backups from before M9: a bare pg_dump -Fc file of the main database, not a tar. */
+async function isLegacyDump(file: string) {
+  const fh = await open(file, 'r')
+  const head = Buffer.alloc(5)
+  await fh.read(head, 0, 5, 0).finally(() => fh.close())
+  return head.toString() === 'PGDMP'
+}
+
+/** Database names in a pg backup, from its manifest (the first tar entry); null for a pre-M9 single-file dump (only the main database). */
+export async function pgBackupDatabases(rel: string): Promise<string[] | null> {
+  if (await isLegacyDump(abs(rel))) return null
+  const extract = tarStream.extract()
+  const src = createReadStream(abs(rel))
+  src.on('error', e => extract.destroy(e))
+  src.pipe(extract)
+  try {
+    for await (const entry of extract) {
+      if (entry.header.name === 'manifest.json') return manifestSchema.parse(JSON.parse(await readAll(entry))).databases.map(d => d.name)
+      entry.resume()
+    }
+    throw new Error('Backup has no manifest')
+  } finally {
+    src.destroy()
+  }
+}
+
 /**
  * Roles first (so owners exist), then each database: its dump's entries in order, every entry restored by its
  * owner over a connection authenticated as that owner (restorePlan). Only the superuser's own entries and those
@@ -102,8 +128,10 @@ async function readAll(s: AsyncIterable<unknown>) {
  * code in many DDL paths (CHECKs validated in post-data, domain checks on an aggregate's initial value, casts in
  * FK checks), and a session authenticated as the superuser can always SET SESSION AUTHORIZATION back to it, so no
  * login-owned entry ever goes through one. The dump is checked before the old database is dropped.
+ * `only`: restore just that database; the others are skipped, and roles that already exist keep their password and
+ * attributes (only missing owners are created).
  */
-export async function pgRestore(docker: Docker, slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void) {
+export async function pgRestore(docker: Docker, slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void, only?: string) {
   const maint = 'template1' // never in a backup (templates are skipped), so it can stay connected while databases are dropped
   const sql = (script: string, on = maint) => pgExec(docker, slug, service, user, on, script)
   const clusterRoles = async () => clusterRoleSchema.array().parse(JSON.parse(await sql(clusterRolesSql)))
@@ -124,9 +152,10 @@ export async function pgRestore(docker: Docker, slug: string, service: string, u
   }
   const applyRoles = async (roles: BackupRole[]) => {
     if (!roles.length) return
-    const { sql: script, skipped } = restoreRolesSql(roles, await clusterRoles())
+    const { sql: script, skipped, created } = restoreRolesSql(roles, await clusterRoles(), { missingOnly: only !== undefined })
     if (skipped.length) log(`skipped ${skipped.length} roles (unsupported names or superusers)\n`)
-    log(`restoring ${roles.length - skipped.length} roles\n`)
+    if (only !== undefined) log(`created missing roles: ${created.join(', ') || 'none'}; existing roles untouched\n`)
+    else log(`restoring ${roles.length - skipped.length} roles\n`)
     if (script) await sql(script)
   }
   const restoreDb = async (name: string, file: string) => {
@@ -160,11 +189,11 @@ export async function pgRestore(docker: Docker, slug: string, service: string, u
     }
   }
 
-  // Single-database backups from before M9 (a bare pg_dump -Fc file of the main database): same owner-by-owner restore.
-  const fh = await open(abs(rel), 'r')
-  const head = Buffer.alloc(5)
-  await fh.read(head, 0, 5, 0).finally(() => fh.close())
-  if (head.toString() === 'PGDMP') return restoreDb(db, abs(rel))
+  // Single-database backups from before M9: same owner-by-owner restore.
+  if (await isLegacyDump(abs(rel))) {
+    restoreSelection([{ name: db }], only)
+    return restoreDb(db, abs(rel))
+  }
 
   // Each dump is read several times: staged next to the backup first.
   const parts = `${abs(rel)}.restore`
@@ -176,10 +205,13 @@ export async function pgRestore(docker: Docker, slug: string, service: string, u
   src.pipe(extract)
   try {
     let manifest: z.infer<typeof manifestSchema> | null = null
+    let selected: readonly { name: string, file: string }[] = []
     for await (const entry of extract) {
       const name = entry.header.name
       if (name === 'manifest.json') {
         manifest = manifestSchema.parse(JSON.parse(await readAll(entry)))
+        selected = restoreSelection(manifest.databases, only) // before roles or any drop
+        if (only !== undefined) log(`restoring only ${only}; other databases untouched\n`)
         if (manifest.format === 'chronos-pg-2') await applyRoles(manifest.roles)
         continue
       }
@@ -190,7 +222,7 @@ export async function pgRestore(docker: Docker, slug: string, service: string, u
         else entry.resume()
         continue
       }
-      const d = manifest.databases.find(x => x.file === name)
+      const d = selected.find(x => x.file === name)
       if (!d) {
         entry.resume()
         continue

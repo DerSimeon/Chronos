@@ -46,8 +46,10 @@ export interface NodeDriver {
     restoreFiles(slug: string, rel: string, keep: string[], log: (s: string) => void): Promise<void>
     /** Tar of non-superuser roles plus one `pg_dump -Fc` per database, run inside the service as `user` (connected to `db`). */
     pgDump(slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void): Promise<BackupResult>
-    /** Roles, then each database in place (`--clean --if-exists`, owners kept) or created when missing; old single-database dumps as before. */
-    pgRestore(slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void): Promise<void>
+    /** Roles, then each database dropped and restored owner by owner; old single-database dumps as before. `only`: just that database, existing roles untouched. */
+    pgRestore(slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void, only?: string): Promise<void>
+    /** Database names in a pg backup (its manifest); null for a pre-M9 single-file dump of the main database. */
+    pgDatabases(rel: string): Promise<string[] | null>
     read(rel: string): Promise<{ size: number, stream: NodeJS.ReadableStream }>
     exists(rel: string): Promise<boolean>
     sha256(rel: string): Promise<string>

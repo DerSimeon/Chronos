@@ -571,7 +571,12 @@
     "deleteTitle": "{name} löschen?",
     "restoreTitle": "{name} wiederherstellen?",
     "restoreFilesHint": "Der Stack wird gestoppt, volumes/ durch dieses Backup ersetzt und wieder gestartet. Änderungen seit dem Backup gehen verloren.",
-    "restorePgHint": "Die Datenbank wird durch diesen Dump ersetzt (pg_restore --clean). Der Datenbank-Dienst muss laufen.",
+    "restorePgHint": "Jede Datenbank in diesem Backup wird gelöscht und daraus wiederhergestellt; Änderungen seit dem Backup gehen verloren. Der Datenbank-Dienst muss laufen.",
+    "restorePgOneHint": "Nur {name} wird gelöscht und aus diesem Backup wiederhergestellt. Die anderen Datenbanken und bestehende Logins bleiben, wie sie sind.",
+    "restoreWhich": "Datenbanken",
+    "restoreAll": "Alle Datenbanken",
+    "restoreOneName": "Nur diese Datenbank",
+    "restoreOneNameHint": "Es gibt nur noch die Off-site-Kopie, die Datenbanknamen sind daher unbekannt. Leer lassen, um alle Datenbanken wiederherzustellen.",
     "status": {
       "ok": "OK",
       "running": "Läuft",
