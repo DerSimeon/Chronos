@@ -44,7 +44,7 @@ test('backup settings are saved and shown again', async () => {
   // A bad path is refused with the reason, the dialog stays open.
   await dialog.getByRole('textbox', { name: 'Paths under volumes/' }).fill('../etc')
   await dialog.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Settings not saved')).toBeVisible()
+  await expect(page.getByText('Settings not saved', { exact: true })).toBeVisible()
   await expect(dialog).toBeVisible()
   expect(errors).toEqual([])
 })
