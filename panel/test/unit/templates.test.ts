@@ -16,7 +16,9 @@ describe('built-in templates', () => {
     const declared = new Set(t.variables.map(v => v.key))
     expect(composeVarRefs(t.compose).filter(r => !declared.has(r))).toEqual([])
     // Secrets may be used only through secret files (${secret:<stack>/<VAR>}), not the compose.
-    const unused = t.variables.filter(v => v.type !== 'secret' && !composeVarRefs(t.compose).includes(v.key))
+    // Switches of optional services/volumes need not appear in the compose.
+    const switches = [...Object.values(t.optionalServices), ...Object.values(t.optionalVolumes)]
+    const unused = t.variables.filter(v => v.type !== 'secret' && !switches.includes(v.key) && !composeVarRefs(t.compose).includes(v.key))
     expect(unused.map(v => v.key)).toEqual([])
     expect(lintRawCompose(t.compose).issues).toEqual([])
     const services = Object.keys((lintRawCompose(t.compose).doc as { services: object }).services)
@@ -29,7 +31,11 @@ describe('built-in templates', () => {
       expect(services).toContain(svc)
       expect(t.variables.find(v => v.key === key)?.type).toBe('boolean')
     }
-    // With every optional service off, the rest still lints (no depends_on left on a removed service)
+    for (const [vol, key] of Object.entries(t.optionalVolumes)) {
+      expect(t.compose).toContain(`- ${vol}\n`)
+      expect(t.variables.find(v => v.key === key)?.type).toBe('boolean')
+    }
+    // With every optional service and volume off, the rest still lints (no depends_on left on a removed service)
     expect(lintRawCompose(templateCompose(t, [])).issues).toEqual([])
   })
 })
@@ -99,6 +105,16 @@ describe('templateCompose', () => {
   it('returns the compose untouched when nothing is off, and keeps comments', () => {
     expect(templateCompose(opt, [{ key: 'ON', value: 'true' }])).toBe(opt.compose)
     expect(templateCompose(opt, [])).toContain('# kept')
+  })
+
+  it('drops optional volume entries unless their variable is true', () => {
+    const t = { optionalServices: {}, optionalVolumes: { './volumes/b:/b:ro': 'ON' }, compose: 'services:\n  a:\n    image: x\n    volumes:\n      - ./volumes/b:/b:ro\n  c:\n    image: y\n    volumes:\n      - ./volumes/b:/b:ro\n      - ./volumes/d:/d\n' }
+    const vols = (vars: { key: string, value?: string }[]) => {
+      const doc = lintRawCompose(templateCompose(t, vars)).doc as { services: Record<string, { volumes?: string[] }> }
+      return Object.fromEntries(Object.entries(doc.services).map(([k, v]) => [k, v.volumes]))
+    }
+    expect(vols([])).toEqual({ a: undefined, c: ['./volumes/d:/d'] })
+    expect(vols([{ key: 'ON', value: 'true' }])).toEqual({ a: ['./volumes/b:/b:ro'], c: ['./volumes/b:/b:ro', './volumes/d:/d'] })
   })
 })
 

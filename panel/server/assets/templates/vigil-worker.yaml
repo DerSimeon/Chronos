@@ -23,6 +23,13 @@ variables:
     type: string
     default: latest
     pattern: '^[\w][\w.-]{0,127}$'
+  - key: BRANDING
+    label: Custom branding
+    description: Mount the branding folder (read-only) at /app/branding. Upload your logo to branding/ in the file manager, then restart.
+    type: boolean
+    default: false
+optionalVolumes:
+  ./volumes/branding:/app/branding:ro: BRANDING
 compose: |
   services:
     worker:
@@ -38,3 +45,5 @@ compose: |
       environment:
         VIGIL_URL: ${VIGIL_URL}
         VIGIL_WORKER_TOKEN: ${VIGIL_WORKER_TOKEN}
+      volumes:
+        - ./volumes/branding:/app/branding:ro
