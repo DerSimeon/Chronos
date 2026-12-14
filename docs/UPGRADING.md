@@ -122,6 +122,14 @@ No manual steps. Things that change:
 - Since 1.12.1, a restore loads each table as its owner; 1.12.0 pg backups restore with their roles read as data.
 - Since 1.12.2, restoring a pg backup drops each database in it first and disconnects its clients (the restore then recreates it), and every object is restored by its owner. Owners without LOGIN get it for the moment their objects load, then lose it again. Restores refuse an archive whose sha256 differs from the one recorded when it was made, and pg backups without a recorded sha256. Pre-1.12 single-database dumps go through the same owner-by-owner restore (no more `--no-owner`): every role that owns objects in them must exist.
 
+## Encrypted backup downloads (unreleased)
+
+No manual steps (one migration runs on start). New:
+
+- Stack → Configuration → Backup recipients: age public keys (`age1...`, from `age-keygen`; the private key stays with whoever keeps the copies). Needs `stack:edit`.
+- MCP tool `create_download_url`: a one-time link (15 minutes) to a finished backup, age-encrypted to those keys. Without a recipient the tool refuses; plaintext never leaves this way. The download is checked again as the agent's token, so revoking the agent kills open links.
+- Scope for an agent that only keeps copies: an account (or role) with `stack:read` and `backup:read`, limited to the stacks it copies. Leave out `database:read` until pg dumps may leave the server too: without it, pg backups are refused.
+
 ## Backup limits, filters and schedule tools (1.27)
 
 No manual steps (one migration runs on start). Things that change:

@@ -195,6 +195,8 @@ model Stack {
   env       Json       @default("{}")
   /// Backup limits and file filters (backupPolicySchema in server/utils/backup-rules.ts).
   backupPolicy Json    @default("{}")
+  /// age public keys (age1...) that one-time backup download links encrypt to (create_download_url).
+  backupRecipients String[] @default([])
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   vars      StackVar[]

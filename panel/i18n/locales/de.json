@@ -333,6 +333,13 @@
       "saved": "Stack umbenannt",
       "failed": "Stack konnte nicht umbenannt werden"
     },
+    "recipients": {
+      "title": "Backup-Empfänger",
+      "label": "age-Public-Keys, einer pro Zeile",
+      "hint": "Agents können Backups dieses Stacks dann über einen Einmal-Link abholen, verschlüsselt für diese Keys. Nur die Key-Inhaber können sie öffnen. Leer: keine solchen Links.",
+      "saved": "Backup-Empfänger gespeichert",
+      "failed": "Backup-Empfänger konnten nicht gespeichert werden"
+    },
     "staging": {
       "title": "Gestaffelte Deploys",
       "label": "Gestaffelte Deploys",

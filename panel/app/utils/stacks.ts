@@ -51,6 +51,7 @@ export interface Stack {
   ports?: StackPort[]
   /** Template port variables published to no host port */
   internalPorts: string[]
+  backupRecipients: string[]
   /** Shared networks the stack's services join */
   networks: string[]
   /** Custom plain env per service */

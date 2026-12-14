@@ -383,6 +383,17 @@ function mcpServer(api: Api, principal: string, files: { upload: boolean } | nul
     return json({ url, expiresAt: new Date(Date.now() + TARGET_TTL_MS).toISOString(), curl: `curl -sS --fail-with-body -T <local file> '${url}'` })
   }))
 
+  server.registerTool('create_download_url', {
+    title: 'Create an encrypted download URL for a backup',
+    description: 'For keeping copies of a backup off the server: returns a single-use URL valid 15 minutes. The file is age-encrypted to the stack\'s backup recipients (set by an admin in the stack configuration); you never get plaintext or a key. Run curl -fo <filename> \'<url>\' in your shell; the bytes go straight to disk, never through you. Only finished backups; pg backups also need database:read. sizeBytes and sha256Plain are of the plaintext: whoever holds the key decrypts (age -d -i key.txt file.age > file) and compares sha256sum with sha256Plain. Treat the URL like a password.',
+    inputSchema: { stack: stackArg, backup: z.string().describe('Backup id from list_backups') },
+    annotations: additive
+  }, tool(async ({ stack, backup }: { stack: string, backup: string }) => {
+    const s = await findStack(stack)
+    const r = await api<{ url: string, filename: string }>(`/api/v1/stacks/${s.id}/backups/${backup}/download-url`, { method: 'POST' })
+    return json({ ...r, curl: `curl -fsS -o '${r.filename}' '${r.url}'` })
+  }))
+
   server.registerTool('extract_archive', {
     title: 'Extract archive',
     description: 'Unpacks a zip, tar or tar.gz from the stack\'s files into a folder (default: the archive\'s own folder), replacing existing files. Entries outside that folder, links and the reserved .staged name are skipped and listed. With area staged, both the archive and the result are staged files. Waits up to 45 s, then returns the run id for job_status.',

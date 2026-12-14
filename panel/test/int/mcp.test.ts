@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
+import { Decrypter, generateIdentity, identityToRecipient } from 'age-encryption'
 import { describe, expect, it } from 'vitest'
 import { tar, zip } from '../archive-fixtures'
 
@@ -441,6 +442,35 @@ describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () 
     expect((await tool(bearer, 'list_schedules')).content[0]!.text).toContain(sc.id)
     expect((await tool(bearer, 'delete_schedule', { schedule: sc.id })).content[0]!.text).toBe(`Deleted schedule ${sc.id}.`)
     expect((await tool(bearer, 'delete_schedule', { schedule: sc.id })).content[0]!.text).toMatch(/^404/)
+  })
+
+  it('create_download_url: an agent gets a one-time link to age ciphertext, never plaintext', async () => {
+    const p = pkce()
+    const code = await consent(p.challenge, ['stack:read', 'backup:read', 'backup:create'])
+    const t = await token({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: p.verifier, resource: `${URL_}/mcp` })
+    const bearer = t.json.access_token as string
+    expect((await tool(bearer, 'create_backup', { stack: stackId })).isError).toBeFalsy()
+    const [b] = (await session('GET', `/api/v1/stacks/${stackId}/backups`)).json.items as { id: string, sha256: string }[]
+
+    await session('PUT', `/api/v1/stacks/${stackId}/backup-recipients`, { recipients: [] })
+    expect((await tool(bearer, 'create_download_url', { stack: stackId, backup: b!.id })).content[0]!.text).toMatch(/^409.*recipient/)
+
+    const identity = await generateIdentity()
+    await session('PUT', `/api/v1/stacks/${stackId}/backup-recipients`, { recipients: [await identityToRecipient(identity)] })
+    const r = await tool(bearer, 'create_download_url', { stack: stackId, backup: b!.id })
+    expect(r.isError, r.content[0]!.text).toBeFalsy()
+    const out = JSON.parse(r.content[0]!.text)
+    expect(out).toMatchObject({ encrypted: true, sha256Plain: b!.sha256 })
+    expect(out.curl).toContain(out.url)
+    // The agent token is only valid on /mcp, but the link it made works without credentials (once).
+    const res = await fetch(out.url)
+    expect(res.status).toBe(200)
+    const dec = new Decrypter()
+    dec.addIdentity(identity)
+    const plain = await dec.decrypt(new Uint8Array(await res.arrayBuffer()))
+    expect(createHash('sha256').update(plain).digest('hex')).toBe(b!.sha256)
+    expect((await fetch(out.url)).status).toBe(410)
+    await session('DELETE', `/api/v1/stacks/${stackId}/backups/${b!.id}`)
   })
 
   it('cleanup: purge the stacks', async () => {

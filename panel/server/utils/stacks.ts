@@ -99,7 +99,7 @@ export function toStackDto(s: StackRow) {
     templateSlug: s.templateSlug, primaryService: s.primaryService, cpuLimit: s.cpuLimit, memoryLimitMb: s.memoryLimitMb, resourceOptions: optionsOf(s), createdAt: s.createdAt, updatedAt: s.updatedAt,
     ...(s.vars ? { vars: s.vars.filter(v => !isDbVar(v)).map(toVarDto) } : {}),
     ...(s.ports ? { ports: s.ports.map(p => ({ key: p.varKey, port: p.port, protocol: p.protocol, kind: p.kind, purpose: p.purpose })) } : {}),
-    internalPorts: s.internalPorts, networks: s.networks, env: envOf(s), services: composeServices(s.compose)
+    internalPorts: s.internalPorts, networks: s.networks, backupRecipients: s.backupRecipients, env: envOf(s), services: composeServices(s.compose)
   }
 }
 

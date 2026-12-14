@@ -43,6 +43,14 @@ Chronos is a self-hosted panel. Each **stack** is one Docker Compose project (`c
 - Schedules: `list_schedules`, `create_schedule`, `update_schedule` (only the fields given change; `enabled: false`
   pauses), `delete_schedule`. Cron has 5 fields in the schedule's `tz`. A backup schedule's `keepLast`/`keepDays`
   prune only that schedule's own backups.
+- Copies off the server: `create_download_url` (stack, backup id from `list_backups`; only finished backups, pg
+  backups also need database:read) gives a one-time URL, valid 15 minutes. The file is age-encrypted to the stack's
+  backup recipients, so you only ever hold ciphertext and no key; it is refused when no recipient is set (ask an
+  admin). Run the returned curl line (`curl -fsS -o <filename> '<url>'`) in your shell; a second use gets 410, so
+  make a new URL to retry. Keep as many copies as the user asks (e.g. the newest 4 `.age` files per stack) and
+  delete older ones. To check one, the key holder runs `age -d -i key.txt file.age > file` and compares
+  `sha256sum file` with the `sha256Plain` you got (you cannot check the ciphertext against it). Never post the URL
+  anywhere: it works without a login.
 
 ## Jobs
 
