@@ -11,7 +11,18 @@ export const retentionSchema = z.object({
   keepDays: z.number().min(0.01).max(3650).optional()
 })
 
-type BackupStack = Parameters<typeof composeProject>[0] & { id: string, nodeId: string, compose: string, templateSlug: string | null, primaryService: string | null }
+type BackupStack = Parameters<typeof composeProject>[0] & { id: string, nodeId: string, compose: string, templateSlug: string | null, primaryService: string | null, backupPolicy: unknown }
+
+/** The stack's backup limits and filter; a stored value that no longer parses counts as none (no limits, no filter). */
+export function policyOf(stack: { backupPolicy: unknown }): BackupPolicy {
+  const r = backupPolicySchema.safeParse(stack.backupPolicy ?? {})
+  return r.success ? r.data : backupPolicySchema.parse({})
+}
+
+/** Why the stack may not get another backup of `kind` now (its limit), or null. */
+export async function backupLimitRefusal(stack: { id: string, backupPolicy: unknown }, kind: BackupKind) {
+  return limitRefusal(await usePrisma().backup.findMany({ where: { stackId: stack.id, kind } }), policyOf(stack), kind)
+}
 
 const EMPTY_SPEC = { files: { exclude: [] as string[], before: [] as string[], after: [] as string[], waitFor: undefined as string | undefined }, pg: undefined }
 
@@ -70,12 +81,18 @@ async function consoleHooks(stack: BackupStack, commands: string[], waitFor: str
   }
 }
 
-/** Job work that writes one backup and its row; with a retention, prunes that schedule's older backups after. */
+/**
+ * Job work that writes one backup and its row. Refuses when the stack's limit says so; afterwards prunes the
+ * schedule's older backups (its retention) and the stack's oldest ones beyond the limit (delete_oldest).
+ */
 export function backupWork(stack: BackupStack, kind: BackupKind, o: { scheduleId?: string, retention?: Retention, offsite?: boolean } = {}): JobWork {
   return async (log, runId) => {
     const db = usePrisma()
     const node = useNode(stack.nodeId)
     const spec = await backupSpec(stack)
+    const policy = policyOf(stack)
+    const refusal = await backupLimitRefusal(stack, kind)
+    if (refusal) throw new Error(refusal)
     const ext = kind === 'files' ? 'tar.gz' : 'pg.tar'
     const id = randomUUID()
     // The id suffix keeps two backups in the same second apart.
@@ -83,10 +100,15 @@ export function backupWork(stack: BackupStack, kind: BackupKind, o: { scheduleId
     try {
       let r: BackupResult
       if (kind === 'files') {
+        const { mode, paths } = policy.filter
+        const include = mode === 'include' && paths.length ? paths : undefined
+        const exclude = [...new Set([...spec.files.exclude, ...(mode === 'exclude' ? paths : [])])]
         await consoleHooks(stack, spec.files.before, spec.files.waitFor, log)
         try {
-          log(`archiving volumes/${spec.files.exclude.length ? ` (without ${spec.files.exclude.join(', ')})` : ''}\n`)
-          r = await node.backups.files(stack.slug, row.path, spec.files.exclude, log)
+          log(`archiving ${include ? `only ${include.join(', ')} in ` : ''}volumes/${exclude.length ? ` (without ${exclude.join(', ')})` : ''}\n`)
+          const f = await node.backups.files(stack.slug, row.path, exclude, log, include)
+          await db.backup.update({ where: { id: row.id }, data: { exclude: f.exclude } })
+          r = f
         } finally {
           await consoleHooks(stack, spec.files.after, undefined, log)
         }
@@ -111,27 +133,33 @@ export function backupWork(stack: BackupStack, kind: BackupKind, o: { scheduleId
         code = 1
       })
     }
-    if (o.scheduleId && o.retention && (o.retention.keepLast || o.retention.keepDays)) await prune(stack, o.scheduleId, o.retention, log)
+    if (o.scheduleId && o.retention && (o.retention.keepLast || o.retention.keepDays)) {
+      await prune(stack, toPrune(await db.backup.findMany({ where: { scheduleId: o.scheduleId } }), o.retention), { type: 'scheduler', id: o.scheduleId }, log)
+    }
+    const over = limitPrune(await db.backup.findMany({ where: { stackId: stack.id, kind } }), policy, kind)
+    if (over.length) {
+      log(`backup limit ${policy.limits[kind]} ${kind}: removing the oldest ${over.length}\n`)
+      await prune(stack, over, { type: 'system', name: 'backup limit' }, log)
+    }
     return code
   }
 }
 
-async function prune(stack: BackupStack, scheduleId: string, r: Retention, log: (s: string) => void) {
+async function prune(stack: BackupStack, gone: { id: string, path: string, offsiteSnapshot: string | null }[], actor: { type: string, id?: string, name?: string }, log: (s: string) => void) {
   const db = usePrisma()
-  const gone = toPrune(await db.backup.findMany({ where: { scheduleId } }), r)
   for (const b of gone) {
     await useNode(stack.nodeId).backups.remove(b.path)
     await db.backup.delete({ where: { id: b.id } })
-    log(`retention: removed ${b.path}\n`)
+    log(`removed ${b.path}\n`)
   }
   await forgetOffsite(stack.nodeId, gone.map(b => b.offsiteSnapshot), log)
   if (gone.length) {
-    await audit(null, { action: 'backup.prune', actor: { type: 'scheduler', id: scheduleId }, resourceType: 'stack', resourceId: stack.id, detail: { removed: gone.map(b => b.id) } })
+    await audit(null, { action: 'backup.prune', actor, resourceType: 'stack', resourceId: stack.id, detail: { removed: gone.map(b => b.id) } })
   }
 }
 
 /** Job work for a restore. Files: stop, swap volumes/, start again if it was running. pg: pg_restore into the running db (`database`: only that one). */
-export function restoreWork(stack: BackupStack, backup: { path: string, kind: string, offsiteSnapshot: string | null, sha256: string | null }, database?: string): JobWork {
+export function restoreWork(stack: BackupStack, backup: { path: string, kind: string, offsiteSnapshot: string | null, sha256: string | null, exclude: unknown }, database?: string): JobWork {
   return async (log) => {
     const node = useNode(stack.nodeId)
     if (!(await node.backups.exists(backup.path))) {
@@ -161,7 +189,9 @@ export function restoreWork(stack: BackupStack, backup: { path: string, kind: st
       if (r.exitCode !== 0) return r.exitCode
     }
     log(`restoring ${backup.path}\n`)
-    await node.backups.restoreFiles(stack.slug, backup.path, (await backupSpec(stack)).files.exclude, log)
+    // What the backup left out is carried over from the live data; backups from before 1.27 recorded nothing: the template's list.
+    const keep = Array.isArray(backup.exclude) ? backup.exclude.filter((e): e is string => typeof e === 'string') : (await backupSpec(stack)).files.exclude
+    await node.backups.restoreFiles(stack.slug, backup.path, keep, log)
     if (!wasRunning) return 0
     await prepareBinds(stack) // the archive may hold links where bind sources go
     await renderSecretFiles(stack, log) // the restored files may reference other secrets

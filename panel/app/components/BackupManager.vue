@@ -23,7 +23,13 @@ const toast = useToast()
 const { t } = useI18n()
 const { can } = useScopes()
 const base = computed(() => `/api/v1/stacks/${props.stackId}/backups`)
-const { data, refresh } = await useFetch<{ items: Backup[], kinds: Backup['kind'][], offsite: boolean }>(base, { default: () => ({ items: [], kinds: [], offsite: false }) })
+interface Policy {
+  limits: { files?: number | null, pg?: number | null }
+  rule: 'delete_oldest' | 'stop'
+  countPinned: boolean
+  filter: { mode: 'exclude' | 'include', paths: string[] }
+}
+const { data, refresh } = await useFetch<{ items: Backup[], kinds: Backup['kind'][], policy?: Policy, offsite: boolean }>(base, { default: () => ({ items: [], kinds: [], offsite: false }) })
 // A running backup flips to ok/failed on its own; poll only while one is in flight.
 onMounted(() => {
   const timer = setInterval(() => {
@@ -78,6 +84,32 @@ async function restore() {
   const database = restoreOne.value
   if (await job(`${base.value}/${restoring.value!.id}/restore`, database ? { database } : undefined)) restoring.value = null
 }
+// Limits and files filter (PUT backup-policy). Paths are one per line in the form.
+const settingsOpen = ref(false)
+const settings = reactive({ files: null as number | null, pg: null as number | null, rule: 'delete_oldest' as Policy['rule'], countPinned: false, mode: 'exclude' as Policy['filter']['mode'], paths: '' })
+function openSettings() {
+  const p = data.value.policy
+  Object.assign(settings, { files: p?.limits.files ?? null, pg: p?.limits.pg ?? null, rule: p?.rule ?? 'delete_oldest', countPinned: p?.countPinned ?? false, mode: p?.filter.mode ?? 'exclude', paths: (p?.filter.paths ?? []).join('\n') })
+  settingsOpen.value = true
+}
+async function saveSettings() {
+  try {
+    await $fetch(`/api/v1/stacks/${props.stackId}/backup-policy`, {
+      method: 'PUT',
+      body: {
+        limits: { files: settings.files, pg: settings.pg },
+        rule: settings.rule,
+        countPinned: settings.countPinned,
+        filter: { mode: settings.mode, paths: settings.paths.split('\n').map(s => s.trim()).filter(Boolean) }
+      }
+    })
+    settingsOpen.value = false
+    await refresh()
+  } catch (e) {
+    toast.add({ title: t('backup.settingsFailed'), description: errorMessage(e), color: 'error' })
+  }
+}
+
 const deleting = ref<Backup | null>(null)
 async function remove() {
   try {
@@ -110,21 +142,31 @@ const columns = computed<TableColumn<Backup>[]>(() => [
 <template>
   <div class="flex flex-col gap-3 pt-3">
     <div
-      v-if="can('backup:create')"
+      v-if="can('backup:create') || can('backup:delete')"
       class="flex flex-wrap items-center justify-end gap-3"
     >
-      <UCheckbox
-        v-if="data.offsite"
-        v-model="offsite"
-        :label="t('backup.alsoOffsite')"
-      />
       <UButton
-        v-for="k in data.kinds"
-        :key="k"
-        :label="t(`backup.create.${k}`)"
-        :icon="k === 'files' ? 'i-lucide-archive' : 'i-lucide-database'"
-        @click="create(k)"
+        v-if="can('backup:delete')"
+        :label="t('backup.settings')"
+        icon="i-lucide-sliders-horizontal"
+        color="neutral"
+        variant="outline"
+        @click="openSettings"
       />
+      <template v-if="can('backup:create')">
+        <UCheckbox
+          v-if="data.offsite"
+          v-model="offsite"
+          :label="t('backup.alsoOffsite')"
+        />
+        <UButton
+          v-for="k in data.kinds"
+          :key="k"
+          :label="t(`backup.create.${k}`)"
+          :icon="k === 'files' ? 'i-lucide-archive' : 'i-lucide-database'"
+          @click="create(k)"
+        />
+      </template>
     </div>
 
     <div
@@ -269,6 +311,83 @@ const columns = computed<TableColumn<Backup>[]>(() => [
             :label="t('backup.restore')"
             color="error"
             @click="restore"
+          />
+        </div>
+      </template>
+    </UModal>
+
+    <UModal
+      v-model:open="settingsOpen"
+      :title="t('backup.settingsTitle')"
+      :description="t('backup.settingsHint')"
+    >
+      <template #body>
+        <div class="flex flex-col gap-5">
+          <div class="grid gap-4 sm:grid-cols-2">
+            <UFormField
+              :label="t('backup.limitFiles')"
+              :help="t('backup.limitHint')"
+            >
+              <UInputNumber
+                v-model="settings.files"
+                :min="1"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              v-if="data.kinds.includes('pg')"
+              :label="t('backup.limitPg')"
+              :help="t('backup.limitHint')"
+            >
+              <UInputNumber
+                v-model="settings.pg"
+                :min="1"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+          <UFormField :label="t('backup.ruleLabel')">
+            <URadioGroup
+              v-model="settings.rule"
+              :items="[{ label: t('backup.ruleDelete'), description: t('backup.ruleDeleteHint'), value: 'delete_oldest' }, { label: t('backup.ruleStop'), description: t('backup.ruleStopHint'), value: 'stop' }]"
+            />
+          </UFormField>
+          <USwitch
+            v-model="settings.countPinned"
+            :label="t('backup.countPinned')"
+            :description="t('backup.countPinnedHint')"
+          />
+          <UFormField
+            :label="t('backup.filterLabel')"
+            :help="t('backup.filterHint')"
+          >
+            <URadioGroup
+              v-model="settings.mode"
+              orientation="horizontal"
+              class="mb-2"
+              :items="[{ label: t('backup.filterExclude'), value: 'exclude' }, { label: t('backup.filterInclude'), value: 'include' }]"
+            />
+            <UTextarea
+              v-model="settings.paths"
+              :rows="4"
+              autoresize
+              class="w-full font-mono"
+              :aria-label="t('backup.filterPaths')"
+            />
+          </UFormField>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            :label="t('common.cancel')"
+            color="neutral"
+            variant="ghost"
+            @click="settingsOpen = false"
+          />
+          <UButton
+            :label="t('common.save')"
+            @click="saveSettings"
           />
         </div>
       </template>

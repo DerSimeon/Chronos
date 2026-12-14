@@ -193,6 +193,8 @@ model Stack {
   networks  String[]   @default([])
   /// Custom plain env per service ({ service: { NAME: value } }), merged into chronos.override.yml.
   env       Json       @default("{}")
+  /// Backup limits and file filters (backupPolicySchema in server/utils/backup-rules.ts).
+  backupPolicy Json    @default("{}")
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   vars      StackVar[]
@@ -286,6 +288,9 @@ model Backup {
   /// restic snapshot id in the off-site repository, when a copy was sent there
   offsiteSnapshot String?
   offsiteAt       DateTime?
+  /// files backups: paths under volumes/ left out of the archive (template + stack filter), kept from the live
+  /// data on restore. null = written before 1.27 (restore uses the template's excludes).
+  exclude    Json?
   createdAt  DateTime  @default(now())
 
   @@index([stackId, createdAt])

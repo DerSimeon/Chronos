@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, rename, rm, stat } from 'node:fs/promises'
+import { lstat, mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { PassThrough, Transform, type Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type Docker from 'dockerode'
 import type { BackupResult } from '../driver'
+import { includeExcludes } from '../../utils/backup-rules'
 import { dataRoot, stackDir } from './compose'
 import { findContainer } from './containers'
 
@@ -67,16 +68,44 @@ function runTar(args: string[], log: (s: string) => void) {
   return { child, done }
 }
 
-/** tar.gz of the stack's volumes/, minus `exclude` (paths relative to volumes/). */
-export async function backupFiles(slug: string, rel: string, exclude: string[], log: (s: string) => void) {
+/** A literal path as a tar --exclude pattern (GNU tar and bsdtar both take a backslash before a wildcard character). */
+const tarLiteral = (p: string) => p.replace(/[\\*?[\]]/g, '\\$&')
+
+/**
+ * tar.gz of the stack's volumes/, minus `exclude` (paths relative to volumes/). With `include`, only those paths go
+ * in: everything beside them is excluded too. tar walks the tree itself and stores links as links; the listing here
+ * only decides names to leave out, so a link swapped in meanwhile can't pull outside files into the archive.
+ * Returns the exclude list actually used (the restore carries those paths over from the live data).
+ */
+export async function backupFiles(slug: string, rel: string, exclude: string[], log: (s: string) => void, include?: string[]) {
   const src = path.join(stackDir(slug), 'volumes')
   await mkdir(src, { recursive: true })
-  const { child, done } = runTar(['-czf', '-', ...exclude.map(e => `--exclude=./${e}`), '-C', src, '.'], log)
+  let all = exclude
+  if (include) {
+    const r = await includeExcludes(include, async dir => (await readdir(path.join(src, dir), { withFileTypes: true })).map(e => ({ name: e.name, dir: e.isDirectory() })))
+    if (r.missing.length) log(`not found, skipped: ${r.missing.join(', ')}\n`)
+    all = [...new Set([...exclude, ...r.exclude])]
+  }
+  const { child, done } = runTar(['-czf', '-', ...all.map(e => `--exclude=./${tarLiteral(e)}`), '-C', src, '.'], log)
   const [result] = await Promise.all([writeHashed(rel, child.stdout), done]).catch(async (e) => {
     await rm(abs(rel), { force: true })
     throw e
   })
-  return result
+  return { ...result, exclude: all }
+}
+
+/**
+ * Whether every folder between `root` and `root/rel` is a real directory (no link anywhere on the way). With
+ * `orMissing`, a folder that doesn't exist yet passes too (mkdir creates it).
+ */
+async function plainParents(root: string, rel: string, orMissing = false) {
+  const parts = rel.split('/').slice(0, -1)
+  for (let i = 1; i <= parts.length; i++) {
+    const s = await lstat(path.join(root, ...parts.slice(0, i))).catch(() => null)
+    if (!s) return orMissing
+    if (!s.isDirectory()) return false
+  }
+  return true
 }
 
 /**
@@ -95,7 +124,12 @@ export async function restoreFiles(slug: string, rel: string, keep: string[], lo
   await mkdir(live, { recursive: true })
   for (const k of keep) {
     const from = path.join(live, k)
-    if (!(await stat(from).catch(() => null))) continue
+    // The stack is stopped; a link on the way would move a file from elsewhere into volumes/.
+    if (!(await plainParents(live, k)) || !(await plainParents(fresh, k, true))) {
+      log(`not keeping ${k}: a folder on its path is a link or gone\n`)
+      continue
+    }
+    if (!(await lstat(from).catch(() => null))) continue
     await mkdir(path.dirname(path.join(fresh, k)), { recursive: true })
     await rm(path.join(fresh, k), { recursive: true, force: true })
     await rename(from, path.join(fresh, k))

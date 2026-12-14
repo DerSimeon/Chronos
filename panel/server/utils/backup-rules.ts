@@ -19,6 +19,91 @@ export function toPrune<B extends { id: string, createdAt: Date, pinned: boolean
   return candidates.filter((b, i) => (r.keepLast !== undefined && i >= r.keepLast) || (cutoff !== null && b.createdAt.getTime() < cutoff))
 }
 
+/**
+ * A path under volumes/ for a backup filter: plain segments (no "", ".", ".." or control characters) and no tar
+ * wildcard characters, so it can only ever name that one path. A trailing slash is dropped.
+ */
+// eslint-disable-next-line no-control-regex -- control characters are exactly what a segment must not hold
+const BAD_SEGMENT = /[\x00-\x1f\\*?[\]]/
+export const filterPath = z.string().trim().max(512).transform(p => p.replace(/\/+$/, ''))
+  .refine(p => p.split('/').every(s => s !== '' && s !== '.' && s !== '..' && !BAD_SEGMENT.test(s)), 'A path under volumes/ like world or plugins/x: no "..", no leading /, no wildcards')
+
+/** Stack-wide backup settings (Stack.backupPolicy). */
+export const backupPolicySchema = z.object({
+  /** Most finished backups to keep per kind; absent or null = no limit. */
+  limits: z.object({
+    files: z.number().int().min(1).max(10_000).nullish(),
+    pg: z.number().int().min(1).max(10_000).nullish()
+  }).prefault({}),
+  /** At the limit: delete the oldest unpinned backups of that kind after a new one is saved, or refuse new backups. */
+  rule: z.enum(['delete_oldest', 'stop']).default('delete_oldest'),
+  /** Pinned backups count towards the limit (they are still never deleted). */
+  countPinned: z.boolean().default(false),
+  /** files backups: everything except `paths`, or only `paths`. The template's own excludes always apply on top. */
+  filter: z.object({
+    mode: z.enum(['exclude', 'include']).default('exclude'),
+    paths: z.array(filterPath).max(100).default([])
+  }).prefault({})
+}).refine(p => p.filter.mode === 'exclude' || p.filter.paths.length > 0, { message: 'Name at least one path to back up', path: ['filter', 'paths'] })
+export type BackupPolicy = z.infer<typeof backupPolicySchema>
+
+type LimitBackup = { kind: string, status: string, pinned: boolean, createdAt: Date }
+const limitState = <B extends LimitBackup>(backups: B[], p: BackupPolicy, kind: 'files' | 'pg') => {
+  const ok = backups.filter(b => b.kind === kind && b.status === 'ok')
+  return {
+    limit: p.limits[kind] ?? null,
+    counted: ok.filter(b => p.countPinned || !b.pinned).length,
+    deletable: ok.filter(b => !b.pinned).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+  }
+}
+
+/** Why one more backup of `kind` may not be made, or null. delete_oldest only refuses when pinned backups fill the limit. */
+export function limitRefusal(backups: LimitBackup[], p: BackupPolicy, kind: 'files' | 'pg'): string | null {
+  const { limit, counted, deletable } = limitState(backups, p, kind)
+  if (limit === null || counted + 1 <= limit) return null
+  if (p.rule === 'stop') return `Backup limit reached (${limit} ${kind} backups): delete some or raise the limit`
+  if (deletable.length < counted + 1 - limit) return `Backup limit reached (${limit} ${kind} backups) and the rest are pinned: unpin or delete some, or raise the limit`
+  return null
+}
+
+/** delete_oldest: the oldest unpinned backups of `kind` to delete so the counted ones fit the limit again. */
+export function limitPrune<B extends LimitBackup>(backups: B[], p: BackupPolicy, kind: 'files' | 'pg'): B[] {
+  const { limit, counted, deletable } = limitState(backups, p, kind)
+  if (limit === null || p.rule !== 'delete_oldest') return []
+  return deletable.slice(0, Math.max(0, counted - limit))
+}
+
+/**
+ * Exclude list for an include filter: at every level of the tree, the siblings of the kept paths. `list(dir)`
+ * names a directory's entries ("" = volumes/) and whether each is a real directory (links are not followed).
+ * A kept path that is missing, or runs through something that is not a directory, is reported in `missing`.
+ */
+export async function includeExcludes(keep: string[], list: (dir: string) => Promise<{ name: string, dir: boolean }[]>) {
+  const exclude: string[] = []
+  const missing: string[] = []
+  const walk = async (dir: string, wanted: string[][]) => {
+    if (wanted.some(w => !w.length)) return // the whole of `dir` is kept
+    const entries = await list(dir)
+    const heads = new Map<string, string[][]>()
+    for (const w of wanted) heads.set(w[0]!, [...(heads.get(w[0]!) ?? []), w.slice(1)])
+    for (const e of entries) {
+      const rel = dir ? `${dir}/${e.name}` : e.name
+      const rest = heads.get(e.name)
+      heads.delete(e.name)
+      if (!rest) exclude.push(rel)
+      else if (rest.some(r => !r.length)) continue // kept whole, file or directory
+      else if (e.dir) await walk(rel, rest)
+      else {
+        exclude.push(rel) // a deeper path was asked for, but this is no directory
+        missing.push(...rest.map(r => [rel, ...r].join('/')))
+      }
+    }
+    for (const [name, rest] of heads) missing.push(...rest.map(r => [dir, name, ...r].filter(Boolean).join('/')))
+  }
+  await walk('', keep.map(k => k.split('/')))
+  return { exclude, missing }
+}
+
 /** "32G", "1536M", "512m", "2g" -> MiB. null if unparseable. */
 export function parseMemoryMb(s: string | undefined): number | null {
   const m = /^\s*(\d+(?:\.\d+)?)\s*([mg])i?b?\s*$/i.exec(s ?? '')
