@@ -44,7 +44,7 @@ export function createLocalDriver(): NodeDriver {
       files: backupFiles,
       restoreFiles: (slug, rel, keep, log) => restoreFiles(slug, rel, keep, log, dir => rmAsRoot(docker, dir)),
       pgDump: (slug, service, user, db, rel, log) => pgDump(docker, slug, service, user, db, rel, log),
-      pgRestore: (slug, service, user, db, rel, log) => pgRestore(docker, slug, service, user, db, rel, log),
+      pgRestore: (slug, service, user, db, rel, log, only) => pgRestore(docker, slug, service, user, db, rel, log, only),
       read: readBackup,
       exists: rel => stat(backupAbs(rel)).then(() => true, () => false),
       sha256: hashBackup,

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  adoptDatabaseSql, adoptIssue, connectionUrl, createDatabaseSql, createSchemasLoginSql, DB_VAR, dropOwnedSql, rollbackAdoptSql, schemasLoginsIn, schemasMarker, dropDatabaseSql, dropIssue, dropSchemaSql, ownerLoginSql, parseLegacyRoles, restorePlan, restoreRolesSql, rollbackLoginSql, createRoleSql, createSchemaLoginSql, deleteLoginSql, generatePgPassword, ident,
+  adoptDatabaseSql, adoptIssue, connectionUrl, createDatabaseSql, createSchemasLoginSql, DB_VAR, dropOwnedSql, rollbackAdoptSql, schemasLoginsIn, schemasMarker, dropDatabaseSql, dropIssue, dropSchemaSql, ownerLoginSql, parseLegacyRoles, restorePlan, restoreRolesSql, restoreSelection, rollbackLoginSql, createRoleSql, createSchemaLoginSql, deleteLoginSql, generatePgPassword, ident,
   loginsOf, loginVar, pairNetwork, pgNameIssue, pgPasswordSchema, scramVerifier, scrubPg
 } from '../../server/utils/pg-sql'
 import { NETWORK_NAME } from '../../server/utils/network-rules'
@@ -277,9 +277,24 @@ describe('backup roles are data, never SQL', () => {
     expect(sql).toContain('PASSWORD NULL')
     expect(sql).not.toContain(pw)
   })
+  it('one-database restore: creates only missing roles, never alters existing ones', () => {
+    const r = restoreRolesSql([role('owner_new'), role('haven_dev'), role('discord_bot', null)], [have('haven_dev'), have('discord_bot')], { missingOnly: true })
+    expect(r.created).toEqual(['owner_new'])
+    expect(r.skipped).toEqual([])
+    expect(r.sql).toBe([
+      'CREATE ROLE "owner_new";',
+      `\\set pw0 '${v}'`,
+      'ALTER ROLE "owner_new" WITH LOGIN NOCREATEDB NOCREATEROLE INHERIT CONNECTION LIMIT -1 PASSWORD :\'pw0\';'
+    ].join('\n'))
+    expect(r.sql).not.toContain('haven_dev')
+    expect(r.sql).not.toContain('discord_bot')
+  })
+  it('one-database restore with every role present runs no role SQL', () => {
+    expect(restoreRolesSql([role('app1')], [have('app1')], { missingOnly: true })).toEqual({ sql: '', skipped: [], created: [] })
+  })
   it('never touches a role that is a superuser in the cluster', () => {
     const r = restoreRolesSql([role('postgres'), role('admin2')], [have('postgres', true), have('admin2', true)])
-    expect(r).toEqual({ sql: '', skipped: ['postgres', 'admin2'] })
+    expect(r).toEqual({ sql: '', skipped: ['postgres', 'admin2'], created: [] })
   })
   it('reads v1.12.0 roles.sql as data and ignores anything else in it', () => {
     const text = [
@@ -371,5 +386,22 @@ describe('restore plan: every entry as its owner', () => {
   })
   it('refuses an owner name it cannot quote safely', () => {
     expect(() => ownerLoginSql({ name: 'a\b', super: false, login: false, connlimit: -1 })).toThrow()
+  })
+})
+
+describe('restoreSelection', () => {
+  const dbs = [{ name: 'app', file: 'db-0.dump' }, { name: 'haven_dev', file: 'db-1.dump' }, { name: 'haven_prod', file: 'db-2.dump' }]
+  it('restores everything without a name', () => {
+    expect(restoreSelection(dbs)).toEqual(dbs)
+  })
+  it('picks the one named database', () => {
+    expect(restoreSelection(dbs, 'haven_prod')).toEqual([{ name: 'haven_prod', file: 'db-2.dump' }])
+  })
+  it.each(['haven', 'HAVEN_PROD', ''])('refuses %j and lists what the backup has', (name) => {
+    expect(() => restoreSelection(dbs, name)).toThrow(`The backup has no database "${name}" (it has: app, haven_dev, haven_prod)`)
+  })
+  it('legacy single-file dumps: only the main database', () => {
+    expect(restoreSelection([{ name: 'app' }], 'app')).toEqual([{ name: 'app' }])
+    expect(() => restoreSelection([{ name: 'app' }], 'other')).toThrow('it has: app')
   })
 })

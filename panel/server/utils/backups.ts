@@ -130,8 +130,8 @@ async function prune(stack: BackupStack, scheduleId: string, r: Retention, log: 
   }
 }
 
-/** Job work for a restore. Files: stop, swap volumes/, start again if it was running. pg: pg_restore into the running db. */
-export function restoreWork(stack: BackupStack, backup: { path: string, kind: string, offsiteSnapshot: string | null, sha256: string | null }): JobWork {
+/** Job work for a restore. Files: stop, swap volumes/, start again if it was running. pg: pg_restore into the running db (`database`: only that one). */
+export function restoreWork(stack: BackupStack, backup: { path: string, kind: string, offsiteSnapshot: string | null, sha256: string | null }, database?: string): JobWork {
   return async (log) => {
     const node = useNode(stack.nodeId)
     if (!(await node.backups.exists(backup.path))) {
@@ -150,7 +150,7 @@ export function restoreWork(stack: BackupStack, backup: { path: string, kind: st
       const pg = await pgTarget(stack)
       if (!pg) throw new Error('This stack has no database to restore into')
       log(`pg restore on ${pg.service}\n`)
-      await node.backups.pgRestore(stack.slug, pg.service, pg.user, pg.db, backup.path, log)
+      await node.backups.pgRestore(stack.slug, pg.service, pg.user, pg.db, backup.path, log, database)
       return 0
     }
     const project = composeProject(stack)

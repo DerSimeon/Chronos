@@ -154,6 +154,23 @@ describe.skipIf(!RUN)('postgres logins + backups (real container)', { timeout: 2
     expect((await as(c, 'app1', pw1, DB, 'select count(*) from t1')).out).toBe('1')
   })
 
+  it('restores one database alone: the others keep their changes, existing logins keep their passwords', async () => {
+    expect((await as(c, 'app1', pw1, DB, 'insert into t1 values (2)')).code).toBe(0)
+    expect((await as(c, 'app2', pw2, 'app2', 'insert into t2 values (7)')).code).toBe(0)
+    await exec(`ALTER ROLE app1 PASSWORD '${scramVerifier(pw2)}';`)
+    const err = await pg.pgRestore(docker, slug, 'db', SUPER, DB, `${slug}/b.pg.tar`, () => {}, 'nope').catch((e: Error) => e.message)
+    expect(err).toMatch(/no database "nope" \(it has: .*app2/)
+    expect((await as(c, 'app2', pw2, 'app2', 'select count(*) from t2')).out).toBe('1') // nothing dropped
+    const log: string[] = []
+    await pg.pgRestore(docker, slug, 'db', SUPER, DB, `${slug}/b.pg.tar`, s => log.push(s), 'app2')
+    expect(log.join('')).toContain('restoring only app2; other databases untouched')
+    expect(log.join('')).toContain('created missing roles: none; existing roles untouched')
+    expect((await as(c, 'app2', pw2, 'app2', 'select count(*) from t2')).out).toBe('0')
+    expect((await as(c, 'app1', pw2, DB, 'select count(*) from t1')).out).toBe('2')
+    expect((await as(c, 'app1', pw1, DB, 'select 1')).code).not.toBe(0)
+    await exec(`ALTER ROLE app1 PASSWORD '${scramVerifier(pw1)}'; DELETE FROM app1.t1 WHERE x = 2;`)
+  })
+
   it('restores a pre-M9 single-file dump owner by owner too', async () => {
     const { abs, execIn } = await import('../../server/node/local/backups')
     const rel = `${slug}/legacy.pg`
