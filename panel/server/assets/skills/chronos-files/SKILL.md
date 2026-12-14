@@ -31,6 +31,8 @@ Pick the cheapest way in:
 If your client supports the MCP files extension, `upload_file` instead takes a `file` argument (a file the user picked,
 up to 2 GiB) next to `stack`, `path` and `area`; the client sends the bytes itself, outside your context.
 
+Backups leave the server only as age-encrypted copies through `create_download_url` (see chronos-stacks).
+
 ## Archives
 
 `extract_archive` unpacks a zip, tar or tar.gz into a folder (default: the archive's own folder), replacing files with

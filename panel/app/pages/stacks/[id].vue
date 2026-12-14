@@ -103,6 +103,17 @@ async function setStaging(enabled: boolean) {
     toast.add({ title: t('stack.staging.failed'), description: errorMessage(e), color: 'error' })
   }
 }
+const recipients = ref((stack.value?.backupRecipients ?? []).join('\n'))
+async function saveRecipients() {
+  try {
+    const list = recipients.value.split('\n').map(l => l.trim()).filter(Boolean)
+    stack.value = await $fetch<Stack>(`/api/v1/stacks/${id}/backup-recipients`, { method: 'PUT', body: { recipients: list } })
+    recipients.value = stack.value.backupRecipients.join('\n')
+    toast.add({ title: t('stack.recipients.saved'), color: 'success' })
+  } catch (e) {
+    toast.add({ title: t('stack.recipients.failed'), description: errorMessage(e), color: 'error' })
+  }
+}
 const newName = ref(stack.value?.name ?? '')
 async function rename() {
   try {
@@ -575,6 +586,36 @@ const composeLines = computed(() => composeText.value.split('\n').length)
                 :disabled="!can('stack:edit')"
                 @update:model-value="setStaging"
               />
+            </DeckPanel>
+
+            <DeckPanel
+              v-if="stack"
+              :title="t('stack.recipients.title')"
+            >
+              <form
+                class="flex flex-col gap-2"
+                @submit.prevent="saveRecipients"
+              >
+                <UFormField
+                  :label="t('stack.recipients.label')"
+                  :description="t('stack.recipients.hint')"
+                >
+                  <UTextarea
+                    v-model="recipients"
+                    :rows="2"
+                    autoresize
+                    placeholder="age1…"
+                    :disabled="!can('stack:edit')"
+                    class="w-full font-mono"
+                  />
+                </UFormField>
+                <UButton
+                  v-if="can('stack:edit')"
+                  type="submit"
+                  :label="t('common.save')"
+                  class="self-start"
+                />
+              </form>
             </DeckPanel>
 
             <ResourcesPanel

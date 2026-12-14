@@ -333,6 +333,13 @@
       "saved": "Stack renamed",
       "failed": "Could not rename the stack"
     },
+    "recipients": {
+      "title": "Backup recipients",
+      "label": "age public keys, one per line",
+      "hint": "Agents can then fetch backups of this stack through a one-time link, encrypted to these keys. Only the key holders can open them. Empty: no such links.",
+      "saved": "Backup recipients saved",
+      "failed": "Could not save the backup recipients"
+    },
     "staging": {
       "title": "Staged deploys",
       "label": "Staged deploys",

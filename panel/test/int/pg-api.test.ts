@@ -1,5 +1,6 @@
 import { PassThrough } from 'node:stream'
 import Docker from 'dockerode'
+import { generateIdentity, identityToRecipient } from 'age-encryption'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -227,6 +228,10 @@ describe.skipIf(!URL_ || !process.env.CHRONOS_PG_IT)('database logins via the AP
     expect(tok.status, JSON.stringify(tok.json)).toBe(201)
     const ro = await fetch(`${B}/stacks/${dbStack.id}/backups/${pgId}/databases`, { headers: { authorization: `Bearer ${tok.json.token}` } })
     expect(ro.status).toBe(403)
+    // ... nor get an encrypted download link for a pg backup (it holds every database): needs database:read.
+    expect((await api('PUT', `/stacks/${dbStack.id}/backup-recipients`, { recipients: [await identityToRecipient(await generateIdentity())] })).status).toBe(200)
+    const link = await fetch(`${B}/stacks/${dbStack.id}/backups/${pgId}/download-url`, { method: 'POST', headers: { authorization: `Bearer ${tok.json.token}` } })
+    expect(link.status).toBe(403)
     await api('DELETE', `/tokens/${tok.json.id}`)
 
     const missing = await job(await api('POST', `/stacks/${dbStack.id}/backups/${pgId}/restore`, { database: 'nope' }))
