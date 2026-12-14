@@ -166,7 +166,8 @@ No escalation: creating or editing a role, an invite, a user (role, stack access
 | `/stacks/:id/resources` | PUT `{cpus, memoryMb, options?}` (null = unlimited; options = memoryReservationMb, swapMb, oomKillDisable, cpuShares, restart, stopSignal, stopGraceSeconds, logMaxSizeMb, logMaxFiles, jvmOpts; omitted = keep) | stack:edit |
 | `/stacks/:id/backups` | GET (`{items, kinds, offsite}`; `offsite` = a repository is set up) / POST (`{kind, offsite?}`, 202 JobRun) | backup:read / backup:create |
 | `/stacks/:id/backups/:bid` | GET download / DELETE / PATCH pin | backup:read / backup:delete |
-| `/stacks/:id/backups/:bid/restore` | POST (202 JobRun; pulls the off-site copy first when the local file is gone) | backup:restore |
+| `/stacks/:id/backups/:bid/restore` | POST (202 JobRun; pulls the off-site copy first when the local file is gone); body `{ database? }`: pg only, restore just that database | backup:restore |
+| `/stacks/:id/backups/:bid/databases` | GET database names in a pg backup (`null` when only the off-site copy is left) | backup:restore |
 | `/stacks/:id/backups/:bid/offsite` | POST (202 JobRun): upload this backup to the off-site repo | backup:create |
 | `/offsite` | GET / PUT (`{repository: s3:https://host/bucket/path, accessKeyId, secretAccessKey?, password?, region?}`) / DELETE | admin:offsite |
 | `/offsite/test` | POST: connect, create the repository if missing | admin:offsite |

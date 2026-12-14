@@ -48,6 +48,8 @@ export interface NodeDriver {
     pgDump(slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void): Promise<BackupResult>
     /** Roles, then each database dropped and restored owner by owner; old single-database dumps as before. `only`: just that database, existing roles untouched. */
     pgRestore(slug: string, service: string, user: string, db: string, rel: string, log: (s: string) => void, only?: string): Promise<void>
+    /** Database names in a pg backup (its manifest); null for a pre-M9 single-file dump of the main database. */
+    pgDatabases(rel: string): Promise<string[] | null>
     read(rel: string): Promise<{ size: number, stream: NodeJS.ReadableStream }>
     exists(rel: string): Promise<boolean>
     sha256(rel: string): Promise<string>

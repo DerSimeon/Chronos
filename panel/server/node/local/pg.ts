@@ -95,6 +95,32 @@ async function readAll(s: AsyncIterable<unknown>) {
   return Buffer.concat(chunks).toString()
 }
 
+/** Single-database backups from before M9: a bare pg_dump -Fc file of the main database, not a tar. */
+async function isLegacyDump(file: string) {
+  const fh = await open(file, 'r')
+  const head = Buffer.alloc(5)
+  await fh.read(head, 0, 5, 0).finally(() => fh.close())
+  return head.toString() === 'PGDMP'
+}
+
+/** Database names in a pg backup, from its manifest (the first tar entry); null for a pre-M9 single-file dump (only the main database). */
+export async function pgBackupDatabases(rel: string): Promise<string[] | null> {
+  if (await isLegacyDump(abs(rel))) return null
+  const extract = tarStream.extract()
+  const src = createReadStream(abs(rel))
+  src.on('error', e => extract.destroy(e))
+  src.pipe(extract)
+  try {
+    for await (const entry of extract) {
+      if (entry.header.name === 'manifest.json') return manifestSchema.parse(JSON.parse(await readAll(entry))).databases.map(d => d.name)
+      entry.resume()
+    }
+    throw new Error('Backup has no manifest')
+  } finally {
+    src.destroy()
+  }
+}
+
 /**
  * Roles first (so owners exist), then each database: its dump's entries in order, every entry restored by its
  * owner over a connection authenticated as that owner (restorePlan). Only the superuser's own entries and those
@@ -163,11 +189,8 @@ export async function pgRestore(docker: Docker, slug: string, service: string, u
     }
   }
 
-  // Single-database backups from before M9 (a bare pg_dump -Fc file of the main database): same owner-by-owner restore.
-  const fh = await open(abs(rel), 'r')
-  const head = Buffer.alloc(5)
-  await fh.read(head, 0, 5, 0).finally(() => fh.close())
-  if (head.toString() === 'PGDMP') {
+  // Single-database backups from before M9: same owner-by-owner restore.
+  if (await isLegacyDump(abs(rel))) {
     restoreSelection([{ name: db }], only)
     return restoreDb(db, abs(rel))
   }

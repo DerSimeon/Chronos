@@ -158,6 +158,7 @@ describe.skipIf(!RUN)('postgres logins + backups (real container)', { timeout: 2
     expect((await as(c, 'app1', pw1, DB, 'insert into t1 values (2)')).code).toBe(0)
     expect((await as(c, 'app2', pw2, 'app2', 'insert into t2 values (7)')).code).toBe(0)
     await exec(`ALTER ROLE app1 PASSWORD '${scramVerifier(pw2)}';`)
+    expect(await pg.pgBackupDatabases(`${slug}/b.pg.tar`)).toEqual(expect.arrayContaining([DB, 'app2']))
     const err = await pg.pgRestore(docker, slug, 'db', SUPER, DB, `${slug}/b.pg.tar`, () => {}, 'nope').catch((e: Error) => e.message)
     expect(err).toMatch(/no database "nope" \(it has: .*app2/)
     expect((await as(c, 'app2', pw2, 'app2', 'select count(*) from t2')).out).toBe('1') // nothing dropped
@@ -182,6 +183,7 @@ describe.skipIf(!RUN)('postgres logins + backups (real container)', { timeout: 2
     out.end()
     await closed
     expect(r.exitCode).toBe(0)
+    expect(await pg.pgBackupDatabases(rel)).toBeNull()
     await pg.pgRestore(docker, slug, 'db', SUPER, DB, rel, () => {})
     expect(await exec('select rolsuper from pg_roles where rolname = \'app1\'')).toBe('f')
     expect((await as(c, 'app1', pw1, DB, 'select count(*) from app1.trap3')).out).toBe('1')
