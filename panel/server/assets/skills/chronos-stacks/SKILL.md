@@ -36,6 +36,13 @@ Chronos is a self-hosted panel. Each **stack** is one Docker Compose project (`c
   `restore_backup` replaces volumes/ with a backup and loses current data: only on the user's request.
   A pg restore drops and restores every database in the backup; to roll back just one, pass `database`
   (`list_databases` shows the names). The others stay untouched and existing logins keep their passwords.
+- `delete_backups` removes backups for good (file, row and off-site copy); pinned ones are refused. Only on the
+  user's explicit request. `list_backups` also shows the stack's `policy`: a per-kind limit ("delete_oldest" prunes
+  the oldest unpinned ones after each new backup; "stop" refuses new backups, then `create_backup` fails until some
+  are deleted) and the files filter (only or except some paths under volumes/).
+- Schedules: `list_schedules`, `create_schedule`, `update_schedule` (only the fields given change; `enabled: false`
+  pauses), `delete_schedule`. Cron has 5 fields in the schedule's `tz`. A backup schedule's `keepLast`/`keepDays`
+  prune only that schedule's own backups.
 
 ## Jobs
 

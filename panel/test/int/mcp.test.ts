@@ -412,6 +412,37 @@ describe.skipIf(!URL_)('mcp: agent sign-in and tools', { timeout: 120_000 }, () 
     expect(audit.map(a => a.action)).toContain('oauth.refresh_reused')
   })
 
+  it('delete_backups and schedule CRUD', async () => {
+    const p = pkce()
+    const code = await consent(p.challenge, ['stack:read', 'backup:read', 'backup:create', 'backup:delete', 'schedule:read', 'schedule:write'])
+    const t = await token({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: p.verifier, resource: `${URL_}/mcp` })
+    const bearer = t.json.access_token as string
+
+    for (let i = 0; i < 2; i++) expect((await tool(bearer, 'create_backup', { stack: stackId })).isError).toBeFalsy()
+    const [keep, drop] = (await session('GET', `/api/v1/stacks/${stackId}/backups`)).json.items as { id: string }[]
+    await session('PATCH', `/api/v1/stacks/${stackId}/backups/${keep!.id}`, { pinned: true })
+    const del = await tool(bearer, 'delete_backups', { stack: stackId, backups: [drop!.id, keep!.id, 'nope'] })
+    expect(del.isError).toBe(true)
+    const res = JSON.parse(del.content[0]!.text)
+    expect(res).toMatchObject({ deleted: 1, failed: 2 })
+    expect(res.results[1].error).toMatch(/^409.*pinned/)
+    expect(((await session('GET', `/api/v1/stacks/${stackId}/backups`)).json.items as { id: string }[]).map(b => b.id)).toEqual([keep!.id])
+    await session('PATCH', `/api/v1/stacks/${stackId}/backups/${keep!.id}`, { pinned: false })
+
+    const bad = await tool(bearer, 'create_schedule', { stack: stackId, name: 'nightly', cron: 'not a cron', action: 'backup_files' })
+    expect(bad.content[0]!.text).toMatch(/^400/)
+    const made = await tool(bearer, 'create_schedule', { stack: stackId, name: 'nightly', cron: '0 4 * * *', tz: 'Europe/Berlin', action: 'backup_files', keepLast: 3, enabled: false })
+    expect(made.isError, made.content[0]!.text).toBeFalsy()
+    const sc = JSON.parse(made.content[0]!.text)
+    expect(sc).toMatchObject({ name: 'nightly', tz: 'Europe/Berlin', enabled: false, params: { retention: { keepLast: 3 } } })
+    const upd = await tool(bearer, 'update_schedule', { schedule: sc.id, cron: '30 5 * * *', keepDays: 14 })
+    expect(upd.isError, upd.content[0]!.text).toBeFalsy()
+    expect(JSON.parse(upd.content[0]!.text)).toMatchObject({ cron: '30 5 * * *', name: 'nightly', params: { retention: { keepLast: 3, keepDays: 14 } } })
+    expect((await tool(bearer, 'list_schedules')).content[0]!.text).toContain(sc.id)
+    expect((await tool(bearer, 'delete_schedule', { schedule: sc.id })).content[0]!.text).toBe(`Deleted schedule ${sc.id}.`)
+    expect((await tool(bearer, 'delete_schedule', { schedule: sc.id })).content[0]!.text).toMatch(/^404/)
+  })
+
   it('cleanup: purge the stacks', async () => {
     expect((await session('DELETE', `/api/v1/stacks/${stackId}?purge=true`)).status).toBeLessThan(300)
     if (created) expect((await session('DELETE', `/api/v1/stacks/${created}?purge=true`)).status).toBeLessThan(300)
