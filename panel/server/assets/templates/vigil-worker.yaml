@@ -1,0 +1,40 @@
+slug: vigil-worker
+name: Vigil worker
+description: Vigil uptime worker (ghcr.io/dersimeon/vigil). Checks monitors inside networks Vigil can't reach and reports to Vigil over HTTPS; no open port needed. Attach the shared networks of the services it should check, then pick this worker under "Checked from" in each monitor and use the service names as hosts.
+kind: service
+version: 1
+icon: i-lucide-radar
+primaryService: worker
+variables:
+  - key: VIGIL_URL
+    label: Vigil URL
+    description: Address of your Vigil, e.g. https://status.example.com
+    type: string
+    required: true
+    pattern: '^https?://[^/\s]+(/\S*)?$'
+  - key: VIGIL_WORKER_TOKEN
+    label: Worker token
+    description: From Vigil, Admin, Workers, New worker (shown once).
+    type: secret
+    required: true
+  - key: VIGIL_TAG
+    label: Image tag
+    description: Keep it on the same version as Vigil.
+    type: string
+    default: latest
+    pattern: '^[\w][\w.-]{0,127}$'
+compose: |
+  services:
+    worker:
+      image: ghcr.io/dersimeon/vigil:${VIGIL_TAG}
+      command: ["bun", ".output/worker.mjs"]
+      restart: unless-stopped
+      # The image's own healthcheck is for the app (port 3000); this one checks the worker's last contact with Vigil (< 90 s).
+      healthcheck:
+        test: ["CMD", "bun", ".output/worker.mjs", "--healthcheck"]
+        interval: 30s
+        timeout: 5s
+        start_period: 30s
+      environment:
+        VIGIL_URL: ${VIGIL_URL}
+        VIGIL_WORKER_TOKEN: ${VIGIL_WORKER_TOKEN}
