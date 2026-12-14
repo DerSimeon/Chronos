@@ -204,6 +204,49 @@ describe.skipIf(!URL_ || !process.env.CHRONOS_PG_IT)('database logins via the AP
     expect(await shIn(dbStack.slug, `psql -U app -d ${game} -Atc "select count(*) from pg_namespace where nspname in ('bridge', 'discord')"`)).toBe('0')
   })
 
+  it('restores one database from a pg backup: lists the names, checks scope and kind, audits the name', async () => {
+    const q = (db: string, sql: string) => shIn(dbStack.slug, `psql -U app -d ${db} -v ON_ERROR_STOP=1 -Atc "${sql}"`)
+    await q('app', 'create database side')
+    await q('side', 'create table s(x int); insert into s values (1)')
+    await q('app', 'create table keep(x int); insert into keep values (1); create role lg login password \'one\'')
+    expect((await job(await api('POST', `/stacks/${dbStack.id}/backups`, { kind: 'pg' }))).status).toBe('success')
+    expect((await job(await api('POST', `/stacks/${dbStack.id}/backups`, { kind: 'files' }))).status).toBe('success')
+    const items = (await api('GET', `/stacks/${dbStack.id}/backups`)).json.items as { id: string, kind: string }[]
+    const pgId = items.find(b => b.kind === 'pg')!.id
+    const filesId = items.find(b => b.kind === 'files')!.id
+
+    const names = await api('GET', `/stacks/${dbStack.id}/backups/${pgId}/databases`)
+    expect(names.json.databases).toEqual(expect.arrayContaining(['app', 'side']))
+    expect((await api('GET', `/stacks/${dbStack.id}/backups/${filesId}/databases`)).status).toBe(400)
+    const files = await api('POST', `/stacks/${dbStack.id}/backups/${filesId}/restore`, { database: 'side' })
+    expect(files.status).toBe(400)
+    expect(files.json.data.code).toBe('unsupported')
+
+    // backup:read alone may not list a backup's databases (that is for restoring).
+    const tok = await api('POST', '/tokens', { name: `ro-${tag}`, scopes: ['backup:read'] })
+    expect(tok.status, JSON.stringify(tok.json)).toBe(201)
+    const ro = await fetch(`${B}/stacks/${dbStack.id}/backups/${pgId}/databases`, { headers: { authorization: `Bearer ${tok.json.token}` } })
+    expect(ro.status).toBe(403)
+    await api('DELETE', `/tokens/${tok.json.id}`)
+
+    const missing = await job(await api('POST', `/stacks/${dbStack.id}/backups/${pgId}/restore`, { database: 'nope' }))
+    expect(missing.status).toBe('failed')
+    expect(missing.output).toMatch(/no database "nope" \(it has: .*side/)
+
+    await q('side', 'insert into s values (2)')
+    await q('app', 'insert into keep values (2); alter role lg password \'two\'')
+    const verifier = await q('app', 'select rolpassword from pg_authid where rolname = \'lg\'')
+    const one = await job(await api('POST', `/stacks/${dbStack.id}/backups/${pgId}/restore`, { database: 'side' }))
+    expect(one.status, one.output).toBe('success')
+    expect(one.output).toContain('restoring only side; other databases untouched')
+    expect(await q('side', 'select count(*) from s')).toBe('1')
+    expect(await q('app', 'select count(*) from keep')).toBe('2')
+    expect(await q('app', 'select rolpassword from pg_authid where rolname = \'lg\'')).toBe(verifier)
+
+    const audit = (await api('GET', '/audit?action=backup.restore&limit=5')).json as { detail: { backupId?: string, database?: string } }[]
+    expect(audit.find(a => a.detail.backupId === pgId && a.detail.database === 'side')).toBeTruthy()
+  })
+
   it('cleanup', async () => {
     for (const id of ids) expect((await api('DELETE', `/stacks/${id}?purge=true`)).status).toBeLessThan(300)
     const nets = (await api('GET', '/networks')).json as { name: string }[]

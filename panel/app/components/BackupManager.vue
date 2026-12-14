@@ -56,13 +56,16 @@ async function pin(b: Backup) {
 }
 
 const restoring = ref<Backup | null>(null)
-// pg: the backup's own database names (not the live cluster's: the one to bring back may be gone). null = unknown.
+// pg: the backup's own database names (not the live cluster's: the one to bring back may be gone).
+// null: only the off-site copy is left, so the name is typed; undefined: loading or failed (restore all only).
 const ALL = 'all'
 const restoreTarget = ref(ALL)
-const restoreDbs = ref<string[] | null>(null)
+const restoreName = ref('')
+const restoreDbs = ref<string[] | null | undefined>()
 watch(restoring, async (b) => {
   restoreTarget.value = ALL
-  restoreDbs.value = null
+  restoreName.value = ''
+  restoreDbs.value = undefined
   if (b?.kind !== 'pg') return
   try {
     restoreDbs.value = (await $fetch<{ databases: string[] | null }>(`${base.value}/${b.id}/databases`)).databases
@@ -70,7 +73,7 @@ watch(restoring, async (b) => {
     // Names stay unknown; restoring everything is still offered, and the job reports a broken archive.
   }
 })
-const restoreOne = computed(() => restoreTarget.value.startsWith('db:') ? restoreTarget.value.slice(3) : undefined)
+const restoreOne = computed(() => restoreTarget.value.startsWith('db:') ? restoreTarget.value.slice(3) : restoreName.value.trim() || undefined)
 async function restore() {
   const database = restoreOne.value
   if (await job(`${base.value}/${restoring.value!.id}/restore`, database ? { database } : undefined)) restoring.value = null
@@ -226,10 +229,24 @@ const columns = computed<TableColumn<Backup>[]>(() => [
       @update:open="(v) => { if (!v) restoring = null }"
     >
       <template
-        v-if="restoring?.kind === 'pg' && restoreDbs && restoreDbs.length > 1"
+        v-if="restoring?.kind === 'pg' && (restoreDbs === null || (restoreDbs && restoreDbs.length > 1))"
         #body
       >
-        <UFormField :label="t('backup.restoreWhich')">
+        <UFormField
+          v-if="restoreDbs === null"
+          :label="t('backup.restoreOneName')"
+          :help="t('backup.restoreOneNameHint')"
+        >
+          <UInput
+            v-model="restoreName"
+            class="w-full font-mono"
+            maxlength="63"
+          />
+        </UFormField>
+        <UFormField
+          v-else-if="restoreDbs"
+          :label="t('backup.restoreWhich')"
+        >
           <URadioGroup
             v-model="restoreTarget"
             :items="[{ label: t('backup.restoreAll'), value: ALL }, ...restoreDbs.map(n => ({ label: n, value: `db:${n}` }))]"

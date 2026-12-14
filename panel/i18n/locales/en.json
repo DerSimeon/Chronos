@@ -575,6 +575,8 @@
     "restorePgOneHint": "Only {name} is dropped and restored from this backup. The other databases and existing logins stay as they are.",
     "restoreWhich": "Databases",
     "restoreAll": "All databases",
+    "restoreOneName": "Only this database",
+    "restoreOneNameHint": "Only the off-site copy is left, so its database names are unknown. Leave empty to restore every database.",
     "status": {
       "ok": "OK",
       "running": "Running",

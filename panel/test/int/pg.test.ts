@@ -1,11 +1,12 @@
-import { createWriteStream, mkdtempSync, rmSync } from 'node:fs'
+import { createReadStream, createWriteStream, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import Docker from 'dockerode'
+import tarStream from 'tar-stream'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
-  createDatabaseSql, createRoleSql, createSchemaLoginSql, deleteLoginSql, inventorySchema, inventorySql, loginsOf, rollbackLoginSql, scramVerifier
+  createDatabaseSql, createRoleSql, createSchemaLoginSql, deleteLoginSql, inventorySchema, inventorySql, loginsOf, rollbackLoginSql, scramVerifier, type BackupRole
 } from '../../server/utils/pg-sql'
 
 /**
@@ -170,6 +171,52 @@ describe.skipIf(!RUN)('postgres logins + backups (real container)', { timeout: 2
     expect((await as(c, 'app1', pw2, DB, 'select count(*) from t1')).out).toBe('2')
     expect((await as(c, 'app1', pw1, DB, 'select 1')).code).not.toBe(0)
     await exec(`ALTER ROLE app1 PASSWORD '${scramVerifier(pw1)}'; DELETE FROM app1.t1 WHERE x = 2;`)
+  })
+
+  /** Drops app2 (its database and its login), as if both were lost since the backup. */
+  const loseApp2 = () => exec('DROP DATABASE app2 WITH (FORCE);').then(() => exec('DROP ROLE app2;'))
+
+  it('one-database restore creates a missing owner with the password from the backup', async () => {
+    await loseApp2()
+    const log: string[] = []
+    await pg.pgRestore(docker, slug, 'db', SUPER, DB, `${slug}/b.pg.tar`, s => log.push(s), 'app2')
+    expect(log.join('')).toContain('created missing roles: app2; existing roles untouched')
+    expect((await as(c, 'app2', pw2, 'app2', 'select tableowner from pg_tables where tablename = \'t2\'')).out).toBe('app2')
+    expect(await exec('select rolsuper from pg_roles where rolname = \'app2\'')).toBe('f')
+  })
+
+  it('one-database restore of a v1.12.0 archive (roles.sql) creates missing roles and leaves existing ones', async () => {
+    // Rewrite b.pg.tar in the chronos-pg-1 shape: manifest without roles, then roles.sql, then the dumps.
+    const { abs } = await import('../../server/node/local/backups')
+    const entries = new Map<string, Buffer>()
+    const extract = tarStream.extract()
+    createReadStream(abs(`${slug}/b.pg.tar`)).pipe(extract)
+    for await (const e of extract) {
+      const chunks: Buffer[] = []
+      for await (const ch of e) chunks.push(ch as Buffer)
+      entries.set(e.header.name, Buffer.concat(chunks))
+    }
+    const m = JSON.parse(entries.get('manifest.json')!.toString()) as { roles: BackupRole[], databases: { name: string, file: string }[] }
+    const q = (n: string) => `"${n.replace(/"/g, '""')}"`
+    const rolesSql = m.roles.map(r => `ALTER ROLE ${q(r.name)} WITH ${r.login ? '' : 'NO'}LOGIN ${r.createdb ? '' : 'NO'}CREATEDB ${r.createrole ? '' : 'NO'}CREATEROLE ${r.inherit ? '' : 'NO'}INHERIT CONNECTION LIMIT ${r.connlimit} PASSWORD ${r.password ? `'${r.password}'` : 'NULL'};`).join('\n')
+    const pack = tarStream.pack()
+    const rel = `${slug}/v1.pg.tar`
+    const written = new Promise(resolve => pack.pipe(createWriteStream(abs(rel))).on('close', resolve))
+    pack.entry({ name: 'manifest.json' }, JSON.stringify({ format: 'chronos-pg-1', databases: m.databases }))
+    pack.entry({ name: 'roles.sql' }, rolesSql)
+    for (const d of m.databases) pack.entry({ name: d.file }, entries.get(d.file)!)
+    pack.finalize()
+    await written
+
+    await loseApp2()
+    await exec(`ALTER ROLE app1 PASSWORD '${scramVerifier(pw2)}';`)
+    const log: string[] = []
+    await pg.pgRestore(docker, slug, 'db', SUPER, DB, rel, s => log.push(s), 'app2')
+    expect(log.join('')).toContain('restoring only app2')
+    expect(log.join('')).toContain('created missing roles: app2;')
+    expect((await as(c, 'app2', pw2, 'app2', 'select tableowner from pg_tables where tablename = \'t2\'')).out).toBe('app2')
+    expect((await as(c, 'app1', pw2, DB, 'select 1')).out).toBe('1') // not reset to the backup's pw1
+    await exec(`ALTER ROLE app1 PASSWORD '${scramVerifier(pw1)}';`)
   })
 
   it('restores a pre-M9 single-file dump owner by owner too', async () => {
