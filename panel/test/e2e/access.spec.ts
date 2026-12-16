@@ -89,6 +89,37 @@ test('invite link: a viewer limited to one stack signs up with a password', asyn
   expect(errors).toEqual([])
 })
 
+test('new token limited to one stack only sees that stack', async ({ page, playwright, baseURL }) => {
+  const errors = watchConsole(page)
+  const api = await adminApi(baseURL!)
+  const created = await api.post('/api/v1/stacks', { data: { name: `e2e-tok-${tag}`, compose: 'services:\n  app:\n    image: alpine:3\n' } })
+  expect(created.status(), await created.text()).toBe(201)
+  const stack = await created.json() as { id: string, name: string }
+  const name = `e2e-scoped-${tag}`
+
+  await open(page, '/tokens')
+  await page.getByRole('button', { name: 'New token' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New API token' })
+  await dialog.getByLabel('Name').fill(name)
+  await dialog.locator('[id="token-scope-stack:read"]').click()
+  await dialog.getByRole('button', { name: 'Stack access' }).click()
+  await page.getByRole('option', { name: stack.name }).click()
+  await page.keyboard.press('Escape')
+  await dialog.getByRole('button', { name: 'Create' }).click()
+  const token = (await page.locator('code').filter({ hasText: /^chr_/ }).textContent())!.trim()
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByRole('row', { name: new RegExp(name) }).getByText('1 stack(s) only')).toBeVisible()
+
+  const asToken = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] }, extraHTTPHeaders: { authorization: `Bearer ${token}` } })
+  const visible = await (await asToken.get('/api/v1/stacks')).json() as { id: string }[]
+  expect(visible.map(s => s.id)).toEqual([stack.id])
+  await asToken.dispose()
+
+  const list = await (await page.request.get('/api/v1/tokens')).json() as { id: string, name: string }[]
+  await page.request.delete(`/api/v1/tokens/${list.find(x => x.name === name)!.id}`)
+  expect(errors).toEqual([])
+})
+
 test('Renew 90d extends an expiring token', async ({ page }) => {
   const name = `e2e-renew-${tag}`
   const t = await page.request.post('/api/v1/tokens', { data: { name, scopes: ['stack:read'], expiresInDays: 3 } })

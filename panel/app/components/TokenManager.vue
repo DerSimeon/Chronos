@@ -22,9 +22,16 @@ defineExpose({ openCreate: () => (createOpen.value = true) })
 
 const toast = useToast()
 const { t } = useI18n()
+const { can } = useScopes()
 const { data: all, refresh } = await useFetch<Token[]>(() => props.endpoint, { default: () => [] })
 // Agent sign-ins (kind oauth) have their own section, AgentGrants.
 const tokens = computed(() => all.value.filter(tk => tk.kind !== 'oauth'))
+
+const { data: stacks, execute: loadStacks } = useFetch<{ id: string, name: string }[]>('/api/v1/stacks', { default: () => [], immediate: false })
+const stackItems = computed(() => stacks.value.map(s => ({ label: s.name, value: s.id })))
+watch(createOpen, (open) => {
+  if (open && can('stack:read')) loadStacks()
+})
 
 const columns = computed<TableColumn<Token>[]>(() => [
   { accessorKey: 'name', header: t('common.name') },
@@ -37,7 +44,7 @@ const columns = computed<TableColumn<Token>[]>(() => [
 ])
 
 const created = ref<string | null>(null)
-const form = reactive({ name: '', scopes: [] as string[], expiresInDays: undefined as number | undefined })
+const form = reactive({ name: '', scopes: [] as string[], resourceIds: [] as string[], expiresInDays: undefined as number | undefined })
 const saving = ref(false)
 
 async function create() {
@@ -45,11 +52,11 @@ async function create() {
   try {
     const res = await $fetch<{ token: string }>(props.endpoint, {
       method: 'POST',
-      body: { name: form.name, scopes: form.scopes, expiresInDays: form.expiresInDays || null }
+      body: { name: form.name, scopes: form.scopes, resourceIds: form.resourceIds, expiresInDays: form.expiresInDays || null }
     })
     created.value = res.token
     createOpen.value = false
-    Object.assign(form, { name: '', scopes: [], expiresInDays: undefined })
+    Object.assign(form, { name: '', scopes: [], resourceIds: [], expiresInDays: undefined })
     await refresh()
   } catch (e) {
     toast.add({ title: t('tokens.createFailed'), description: errorMessage(e), color: 'error' })
@@ -217,6 +224,20 @@ const allScopes = (tk: Token) => props.allowedScopes.length > 0 && props.allowed
                 />
               </fieldset>
             </div>
+          </UFormField>
+          <UFormField
+            v-if="can('stack:read')"
+            :label="t('users.stacks')"
+            :help="t('oauth.stacksHelp')"
+          >
+            <USelectMenu
+              v-model="form.resourceIds"
+              :items="stackItems"
+              value-key="value"
+              multiple
+              :placeholder="t('users.allStacks')"
+              class="w-full"
+            />
           </UFormField>
           <UFormField
             :label="t('tokens.expires')"

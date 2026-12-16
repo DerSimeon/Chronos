@@ -10,7 +10,7 @@ export default defineEventHandler(async (event) => {
   const { token, record } = await createApiToken(input, { serviceAccountId }, [...p.scopes])
   await audit(event, {
     action: 'token.create', resourceType: 'api_token', resourceId: record.id,
-    detail: { owner: `sa:${sa.name}`, name: record.name, scopes: record.scopes }
+    detail: { owner: `sa:${sa.name}`, name: record.name, scopes: record.scopes, resourceIds: record.resourceIds }
   })
   setResponseStatus(event, 201)
   return { token, ...record }
