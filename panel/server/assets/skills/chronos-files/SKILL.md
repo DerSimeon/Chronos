@@ -31,6 +31,17 @@ Pick the cheapest way in:
 If your client supports the MCP files extension, `upload_file` instead takes a `file` argument (a file the user picked,
 up to 2 GiB) next to `stack`, `path` and `area`; the client sends the bytes itself, outside your context.
 
+## Copy a folder to your machine
+
+`create_folder_download_url` (stack, `path` of the folder, `area`) returns a `curl` line for your shell. The URL works
+once, for 15 minutes. Chronos packs the folder to a tar.gz when the URL is fetched, so nothing arrives for up to 80 s.
+
+- The archive is not encrypted and can hold player data or passwords. Take the smallest folder that does the job (for
+  a map `.../dimensions/<ns>/<world>`, not all of `data`) and don't show the URL to anyone.
+- 409 `busy`: a backup or other job is running. The URL is used up; wait and create a new one.
+- 413: over 10 GiB, or too slow to pack. Take a subfolder.
+- 409 naming a console command: world saving may still be off. Run that command with `console_command` right away.
+
 Backups leave the server only as age-encrypted copies through `create_download_url` (see chronos-stacks).
 
 ## Archives

@@ -3,9 +3,11 @@ import type { H3Event } from 'h3'
 import { Readable } from 'node:stream'
 import { Encrypter } from 'age-encryption'
 import * as z from 'zod'
+import type { FileArea } from '../node/driver'
 
 /**
- * One-time encrypted backup downloads (create_download_url): the link carries a random token, only its sha256 is
+ * One-time downloads: encrypted backups (create_download_url) and folders (create_folder_download_url, see
+ * folder-download.ts). The link carries a random token, only its sha256 is
  * kept (in memory, like upload URLs; a panel restart drops open links). The bearer of the MCP request that made the
  * link is kept with it, so the download re-checks every right as that principal (token revoked = link dead).
  */
@@ -28,12 +30,15 @@ export const backupRecipientsSchema = z.object({
     .transform(list => [...new Set(list)])
 })
 
-export interface PendingDownload { stackId: string, backupId: string, bearer: string, expires: number, used: boolean }
+/** What a link gives out: a backup (always age-encrypted) or a folder of the stack's files (plain tar.gz). */
+export type DownloadTarget = { backupId: string } | { folder: { path: string, area: FileArea } }
+export type DownloadRequest = { stackId: string, bearer: string } & DownloadTarget
+export type PendingDownload = DownloadRequest & { expires: number, used: boolean }
 
 const pending = new Map<string, PendingDownload>()
 const hashOf = (token: string) => createHash('sha256').update(token).digest('hex')
 
-export function issueDownload(d: Omit<PendingDownload, 'expires' | 'used'>, now = Date.now()) {
+export function issueDownload(d: DownloadRequest, now = Date.now()) {
   for (const [k, v] of pending) if (v.expires < now) pending.delete(k)
   const token = randomBytes(32).toString('base64url')
   pending.set(hashOf(token), { ...d, expires: now + DOWNLOAD_TTL_MS, used: false })

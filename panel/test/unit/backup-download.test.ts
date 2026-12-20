@@ -34,6 +34,14 @@ describe('download links', () => {
     expect(claimDownload(token)).toBe('gone')
   })
 
+  it('a folder link carries only its folder, a backup link only its backup', () => {
+    const folder = { path: 'data/world', area: 'volumes' as const }
+    const f = claimDownload(issueDownload({ stackId: 's', folder, bearer: 'Bearer x' }).token)
+    expect(f).toMatchObject({ stackId: 's', folder })
+    expect(f).not.toHaveProperty('backupId')
+    expect(claimDownload(issueDownload(d).token)).not.toHaveProperty('folder')
+  })
+
   it('expire after 15 minutes', () => {
     const now = Date.now()
     const { token, expiresAt } = issueDownload(d, now)

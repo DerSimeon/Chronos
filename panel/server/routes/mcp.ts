@@ -394,6 +394,17 @@ function mcpServer(api: Api, principal: string, files: { upload: boolean } | nul
     return json({ ...r, curl: `curl -fsS -o '${r.filename}' '${r.url}'` })
   }))
 
+  server.registerTool('create_folder_download_url', {
+    title: 'Create a download URL for a folder',
+    description: `For copying a folder of the stack's files (a world, a config folder) to your machine: returns a single-use URL valid 15 minutes. Run the returned curl line in your shell; the bytes go straight to disk, never through you. The archive is a plain, unencrypted tar.gz, packed when the URL is fetched (nothing for up to ${PACK_MS / 1000} s, then the download starts). Links and special files are left out. Up to ${FOLDER_MAX / 1024 ** 3} GiB of content; a folder that takes longer to pack is refused: take a smaller one. On Minecraft, world saving is paused while packing. A 409 busy means a backup or other job is running: wait, then create a new URL (the old one is used up). The folder can hold player data or passwords in configs: take only what is needed and treat the URL like a password.`,
+    inputSchema: { stack: stackArg, path: z.string().describe('Folder, e.g. data/world; "" = everything'), area: areaArg },
+    annotations: additive
+  }, tool(async ({ stack, path, area }: { stack: string, path: string, area: string }) => {
+    const s = await findStack(stack)
+    const r = await api<{ url: string, filename: string }>(`/api/v1/stacks/${s.id}/files/folder-url`, { method: 'POST', body: { path, area } })
+    return json({ ...r, curl: `curl -fsS -o '${r.filename}' '${r.url}'` })
+  }))
+
   server.registerTool('extract_archive', {
     title: 'Extract archive',
     description: 'Unpacks a zip, tar or tar.gz from the stack\'s files into a folder (default: the archive\'s own folder), replacing existing files. Entries outside that folder, links and the reserved .staged name are skipped and listed. With area staged, both the archive and the result are staged files. Waits up to 45 s, then returns the run id for job_status.',

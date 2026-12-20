@@ -170,6 +170,9 @@ const extract = (e: Entry) => call(async () => {
 })
 
 const downloadUrl = (e: Entry) => `${base}/content?path=${encodeURIComponent(join(cwd.value, e.name))}&area=${area.value}`
+const folderUrl = (path: string) => `${base}/folder?path=${encodeURIComponent(path)}&area=${area.value}`
+// The browser waits without a sign until the archive is packed, and shows a refusal only as a failed download.
+const packing = () => toast.add({ title: t('files.packing'), description: t('files.packingHint') })
 const icon = (e: Entry) => (e.type === 'dir' ? 'i-lucide-folder' : e.type === 'symlink' ? 'i-lucide-link' : 'i-lucide-file')
 function formatSize(n: number) {
   return n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KiB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MiB` : `${(n / 1024 ** 3).toFixed(2)} GiB`
@@ -240,6 +243,17 @@ const columns = computed<TableColumn<Entry>[]>(() => [
       <UBreadcrumb
         :items="crumbs.map(c => ({ label: c.label, onClick: () => (cwd = c.path) }))"
         class="flex-1"
+      />
+      <UButton
+        :to="folderUrl(cwd)"
+        external
+        download
+        :label="t('files.downloadFolder')"
+        icon="i-lucide-folder-down"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        @click="packing"
       />
       <template v-if="canWrite">
         <UButton
@@ -353,6 +367,19 @@ const columns = computed<TableColumn<Entry>[]>(() => [
             variant="ghost"
             size="xs"
             :aria-label="t('files.download')"
+          />
+          <UButton
+            v-else-if="row.original.type === 'dir'"
+            :to="folderUrl(join(cwd, row.original.name))"
+            external
+            download
+            icon="i-lucide-folder-down"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :aria-label="t('files.downloadFolder')"
+            :title="t('files.downloadFolder')"
+            @click="packing"
           />
           <template v-if="canWrite">
             <UButton
