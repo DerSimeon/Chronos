@@ -6,6 +6,7 @@ import { extractArchive } from './archive'
 import { listDir, makeDir, move, openFile, readFile, remove, statPath, writeChunk, writeFile } from './files'
 import { hostStats } from './host'
 import { abs as backupAbs, backupFiles, hashBackup, readBackup, removeBackup, restoreFiles } from './backups'
+import { packFolder } from './pack'
 import { pgBackupDatabases, pgDump, pgExec, pgRestore } from './pg'
 import { offsiteForget, offsiteInit, offsitePull, offsitePush } from './offsite'
 import { stagedApply, stagedCheck, stagedClear, stagedRemove } from './staged'
@@ -55,7 +56,7 @@ export function createLocalDriver(): NodeDriver {
     offsite: { init: offsiteInit, push: offsitePush, pull: offsitePull, forget: offsiteForget },
     secrets: { configured: secretsConfigured, hostDir: secretsHostDir, write: writeSecretFiles, clear: clearSecretFiles },
     staged: { check: stagedCheck, apply: stagedApply, clear: stagedClear, remove: stagedRemove },
-    files: { list: listDir, read: readFile, write: writeFile, writeChunk, mkdir: makeDir, move, remove, stat: statPath, open: openFile, extract: extractArchive },
+    files: { list: listDir, read: readFile, write: writeFile, writeChunk, mkdir: makeDir, move, remove, stat: statPath, open: openFile, extract: extractArchive, pack: packFolder },
     networks: {
       async ensure(name) {
         // Internal: containers talk to each other on it, but it has no route out (stacks keep their own default network for that).

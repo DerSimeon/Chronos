@@ -11,7 +11,7 @@ export const retentionSchema = z.object({
   keepDays: z.number().min(0.01).max(3650).optional()
 })
 
-type BackupStack = Parameters<typeof composeProject>[0] & { id: string, nodeId: string, compose: string, templateSlug: string | null, primaryService: string | null, backupPolicy: unknown }
+export type BackupStack = Parameters<typeof composeProject>[0] & { id: string, nodeId: string, compose: string, templateSlug: string | null, primaryService: string | null, backupPolicy: unknown }
 
 /** The stack's backup limits and filter; a stored value that no longer parses counts as none (no limits, no filter). */
 export function policyOf(stack: { backupPolicy: unknown }): BackupPolicy {
@@ -47,10 +47,10 @@ export async function supportsKind(stack: BackupStack, kind: BackupKind) {
 
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
 
-/** Sends console commands, optionally waiting (max 60 s) for a log line that says they took effect. */
-async function consoleHooks(stack: BackupStack, commands: string[], waitFor: string | undefined, log: (s: string) => void) {
+/** Sends console commands, optionally waiting (max waitMs) for a log line that says they took effect. False = not all were sent. */
+export async function consoleHooks(stack: BackupStack, commands: string[], waitFor: string | undefined, log: (s: string) => void, waitMs = 60_000) {
   const service = stack.primaryService
-  if (!service || !commands.length) return
+  if (!service || !commands.length) return true
   const node = useNode(stack.nodeId)
   let stop = () => {}
   const seen = waitFor
@@ -58,7 +58,7 @@ async function consoleHooks(stack: BackupStack, commands: string[], waitFor: str
         const re = new RegExp(waitFor)
         // --since: `logs --follow` takes a moment to attach; the save line can come before that.
         const since = new Date()
-        const timer = setTimeout(() => resolve(false), 60_000)
+        const timer = setTimeout(() => resolve(false), waitMs)
         stop = node.composeLogs(composeProject(stack), service, { tail: 0, follow: true, since }, (l) => {
           if (re.test(l)) {
             clearTimeout(timer)
@@ -72,10 +72,12 @@ async function consoleHooks(stack: BackupStack, commands: string[], waitFor: str
       log(`[${service}] > ${c}\n`)
       await node.sendInput(stack.slug, service, c)
     }
-    if (seen) log((await seen) ? `saw "${waitFor}"\n` : `did not see "${waitFor}" within 60 s, continuing\n`)
+    if (seen) log((await seen) ? `saw "${waitFor}"\n` : `did not see "${waitFor}" within ${waitMs / 1000} s, continuing\n`)
+    return true
   } catch (e) {
     // Server not running (or no console): nothing to flush, the files are at rest.
     log(`console hooks skipped: ${(e as Error).message}\n`)
+    return false
   } finally {
     stop()
   }

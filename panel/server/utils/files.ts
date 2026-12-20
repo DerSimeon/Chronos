@@ -12,7 +12,8 @@ const FS_ERRORS: Record<string, [number, string, string]> = {
   ENOTEMPTY: [409, 'not_empty', 'Directory not empty'],
   EACCES: [403, 'permission_denied', 'The panel (uid 1000) may not access this file; it belongs to another container user'],
   EPERM: [403, 'permission_denied', 'The panel (uid 1000) may not access this file; it belongs to another container user'],
-  EFBIG: [413, 'too_large', 'File too large']
+  EFBIG: [413, 'too_large', 'File too large'],
+  ENOSPC: [507, 'no_space', 'Not enough free disk space on the server']
 }
 
 /**

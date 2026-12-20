@@ -97,6 +97,31 @@ describe.skipIf(!URL_)('encrypted one-time backup downloads', { timeout: 120_000
     expect(audit.find(a => a.detail.backupId === backup.id && a.detail.via === 'mcp-url' && a.detail.encrypted)).toBeTruthy()
   })
 
+  it('folders: the panel gets a tar.gz; a token gets a one-time link, with its own scope', async () => {
+    const root = async (r: Response) => {
+      expect(r.status).toBe(200)
+      expect(r.headers.get('content-disposition')).toContain('world.tar.gz')
+      const gz = Buffer.from(await r.arrayBuffer())
+      expect(gz.length).toBe(Number(r.headers.get('content-length')))
+      return gunzipSync(gz).toString()
+    }
+    expect(await root(await fetch(`${B}/stacks/${id}/files/folder?path=world`, { headers: { cookie } }))).toContain('players')
+    expect((await api('GET', `/stacks/${id}/files/folder?path=nope`)).status).toBe(404)
+    expect((await api('GET', `/stacks/${id}/files/folder?path=${encodeURIComponent('../x')}`)).json.data.code).toBe('path_denied')
+    expect((await api('POST', `/stacks/${id}/files/folder-url`, { path: 'world' })).json.data.code).toBe('token_required')
+    // backup:read alone opens no files.
+    expect((await api('POST', `/stacks/${id}/files/folder-url`, { path: 'world' }, undefined, token.token)).status).toBe(403)
+
+    const t = (await api('POST', '/tokens', { name: `fdl-${Date.now().toString(36)}`, scopes: ['server:files:read'] })).json as { id: string, token: string }
+    const link = async () => (await api('POST', `/stacks/${id}/files/folder-url`, { path: 'world' }, undefined, t.token)).json as { url: string }
+    const { url } = await link()
+    expect(await root(await fetch(url))).toContain('players')
+    expect((await fetch(url)).status).toBe(410)
+    const dead = await link()
+    await api('DELETE', `/tokens/${t.id}`)
+    expect((await fetch(dead.url)).status).toBe(401)
+  })
+
   it('a link dies with its token', async () => {
     const r = await link()
     expect(r.status).toBe(200)

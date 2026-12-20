@@ -1,3 +1,4 @@
+import type { Readable } from 'node:stream'
 import type { StagedPlan } from '../utils/staged-rules'
 
 /**
@@ -113,6 +114,8 @@ export interface NodeDriver {
     writeChunk(slug: string, rel: string, id: string, offset: number, body: ReadableStream<Uint8Array>, last: boolean, maxBytes: number, area?: FileArea): Promise<number>
     /** Unpacks a zip, tar or tar.gz into the folder `dest` of the same area; unsafe entries and links are skipped and logged. */
     extract(slug: string, rel: string, dest: string, area: FileArea, log: (s: string) => void): Promise<ExtractResult>
+    /** tar.gz of a folder in an unnamed temp file (destroy the stream to free it); links and special files are left out (`skipped`), more than maxBytes is EFBIG. */
+    pack(slug: string, rel: string, area: FileArea, maxBytes: number, signal: AbortSignal): Promise<{ size: number, stream: Readable, skipped: number }>
   }
 }
 

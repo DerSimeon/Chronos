@@ -1,10 +1,10 @@
 import type { H3Event } from 'h3'
 
 /**
- * One-time encrypted backup download (create_download_url): `curl -fo file.age <url>`. No credentials on the
+ * One-time download (create_download_url, create_folder_download_url): `curl -fo <file> <url>`. No credentials on the
  * request: the unguessable token is the credential, single use, 15 minutes. Rights are checked again as the token
- * that made the link (revoked or narrowed since = refused). The file goes out age-encrypted to the stack's
- * recipients, streamed; plaintext never leaves this way. Errors answer as JSON (not under /api), like /uploads.
+ * that made the link (revoked or narrowed since = refused). A backup goes out age-encrypted to the stack's
+ * recipients, streamed; its plaintext never leaves this way. A folder is a plain tar.gz, packed now. Errors answer as JSON (not under /api), like /uploads.
  */
 export default defineEventHandler(async (event) => {
   try {
@@ -22,8 +22,14 @@ async function download(event: H3Event) {
   if (d === 'missing') throw createError({ statusCode: 404, statusMessage: 'No such download link', data: { code: 'not_found' } })
   if (d === 'gone') throw createError({ statusCode: 410, statusMessage: 'Download link already used or expired', data: { code: 'gone' } })
   event.context.principal = await principalFromBearer(d.bearer, true)
-  await requireScope(event, 'backup:read', d.stackId)
   const db = usePrisma()
+  if ('folder' in d) {
+    await requireScope(event, 'server:files:read', d.stackId)
+    const stack = await db.stack.findUnique({ where: { id: d.stackId }, include: { vars: true } })
+    if (!stack) throw createError({ statusCode: 404, statusMessage: 'Stack not found', data: { code: 'not_found' } })
+    return sendFolder(event, stack, d.folder, 'mcp-url')
+  }
+  await requireScope(event, 'backup:read', d.stackId)
   const stack = await db.stack.findUnique({ where: { id: d.stackId } })
   const b = await db.backup.findFirst({ where: { id: d.backupId, stackId: d.stackId } })
   if (!stack || !b) throw createError({ statusCode: 404, statusMessage: 'Backup not found', data: { code: 'not_found' } })
