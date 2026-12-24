@@ -46,14 +46,14 @@ describe('containerTargets', () => {
 })
 
 describe('secretOverride', () => {
-  it('binds read-only unless writable', () => {
+  it('binds read-only unless writable, and never lets Docker create a missing source', () => {
     const y = parse(secretOverride([
       { service: 'server', target: '/data/a', source: '/run/s/mc/1', writable: false },
       { service: 'server', target: '/data/b', source: '/run/s/mc/2', writable: true }
     ]))
     expect(y).toEqual({ services: { server: { volumes: [
-      { type: 'bind', source: '/run/s/mc/1', target: '/data/a', read_only: true },
-      { type: 'bind', source: '/run/s/mc/2', target: '/data/b', read_only: false }
+      { type: 'bind', source: '/run/s/mc/1', target: '/data/a', read_only: true, bind: { create_host_path: false } },
+      { type: 'bind', source: '/run/s/mc/2', target: '/data/b', read_only: false, bind: { create_host_path: false } }
     ] } } })
   })
   it('file names are stable and flat', () => {
@@ -102,7 +102,7 @@ describe('secret env', () => {
   })
   it('override merges mounts and env on one service', () => {
     const y = parse(secretOverride([{ service: 'server', target: '/data/config', source: '/run/s/mc/1', writable: true }], { service: 'server', names: ['X'] }))
-    expect(y).toEqual({ services: { server: { volumes: [{ type: 'bind', source: '/run/s/mc/1', target: '/data/config', read_only: false }], environment: ['X'] } } })
+    expect(y).toEqual({ services: { server: { volumes: [{ type: 'bind', source: '/run/s/mc/1', target: '/data/config', read_only: false, bind: { create_host_path: false } }], environment: ['X'] } } })
   })
   it('no env, no environment key', () => expect(parse(secretOverride([], null))).toEqual({ services: {} }))
 })

@@ -122,6 +122,23 @@ No manual steps. Things that change:
 - Since 1.12.1, a restore loads each table as its owner; 1.12.0 pg backups restore with their roles read as data.
 - Since 1.12.2, restoring a pg backup drops each database in it first and disconnects its clients (the restore then recreates it), and every object is restored by its owner. Owners without LOGIN get it for the moment their objects load, then lose it again. Restores refuse an archive whose sha256 differs from the one recorded when it was made, and pg backups without a recorded sha256. Pre-1.12 single-database dumps go through the same owner-by-owner restore (no more `--no-owner`): every role that owns objects in them must exist.
 
+## Secret files after a host reboot (after 1.31)
+
+Stacks that could not start after a reboot (`EACCES: permission denied, rm '/run/chronos/secrets/...'`) repair themselves. Only stacks with **writable** secret files need manual steps. Until then, a reboot can start their containers with an empty config folder:
+
+1. If the host rebooted while such a stack was set up, remove the empty folders Docker may have left on disk under the secrets volume. The check makes sure the volume is unmounted first (your `CHRONOS_SECRETS_HOST_DIR`):
+
+   ```sh
+   docker compose stop chronos
+   mountpoint /var/lib/docker/volumes/chronos_secrets/_data   # must say "is not a mountpoint"
+   sudo sh -c 'rm -rf /var/lib/docker/volumes/chronos_secrets/_data/*'
+   docker compose up -d
+   ```
+
+2. Run **Up** once on each of these stacks.
+
+The first Up after the upgrade recreates the containers of every stack with secret files, even if they are running: their mounts changed.
+
 ## Encrypted backup downloads (1.28)
 
 No manual steps (one migration runs on start). New:
