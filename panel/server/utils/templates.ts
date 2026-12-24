@@ -180,18 +180,22 @@ let cacheYear = 0
 
 /** Built-in templates from server/assets/templates (bundled into the server build). */
 export async function listTemplates(): Promise<Template[]> {
-  if (!cache || cacheYear !== new Date().getFullYear()) {
-    cacheYear = new Date().getFullYear()
+  const year = new Date().getFullYear()
+  let templates = cache
+  if (!templates || cacheYear !== year) {
     const storage = useStorage('assets:server')
     const keys = (await storage.getKeys('templates')).filter(k => k.endsWith('.yaml'))
-    cache = new Map()
+    templates = new Map()
     for (const key of keys) {
       const raw = await storage.getItemRaw(key)
       const t = parseTemplate(typeof raw === 'string' ? raw : new TextDecoder().decode(raw as Uint8Array))
-      cache.set(t.slug, t)
+      templates.set(t.slug, t)
     }
+    // Only once complete: callers during the load must not see a partial cache, and a failed load is retried.
+    cache = templates
+    cacheYear = year
   }
-  return [...cache.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
+  return [...templates.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
 }
 
 export async function getTemplate(slug: string) {

@@ -116,12 +116,14 @@ export function secretEnvNameIssue(name: string, stackVarKeys: readonly string[]
 
 /**
  * chronos.secrets.yml: one bind per rendered file and service, plus secret env names without values (compose
- * takes a bare `environment` entry from its own env, which the panel fills on Up).
+ * takes a bare `environment` entry from its own env, which the panel fills on Up). Docker must not create a missing
+ * source: after a reboot a container would start with an empty folder (on disk, if the RAM dir is not mounted yet)
+ * instead of failing, and only a failed start is repeated by the refill (server/plugins/secrets.ts).
  */
 export function secretOverride(mounts: SecretMount[], env: { service: string, names: string[] } | null = null): string {
   const services: Record<string, { volumes?: unknown[], environment?: string[] }> = {}
   for (const m of mounts) {
-    ((services[m.service] ??= {}).volumes ??= []).push({ type: 'bind', source: m.source, target: m.target, read_only: !m.writable })
+    ((services[m.service] ??= {}).volumes ??= []).push({ type: 'bind', source: m.source, target: m.target, read_only: !m.writable, bind: { create_host_path: false } })
   }
   if (env?.names.length) (services[env.service] ??= {}).environment = [...env.names].sort()
   return `# Written by Chronos: secret files rendered in RAM, secret env names. Do not edit.\n${stringify({ services })}`
