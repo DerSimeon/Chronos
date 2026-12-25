@@ -1,9 +1,10 @@
+import { parse } from 'yaml'
 import { stackLayout } from './network-rules'
 import { composeServices, envOf, escapeEnv } from './env-rules'
 
 interface ResourceStack { compose: string, primaryService: string | null, cpuLimit: number | null, memoryLimitMb: number | null, resourceOptions: unknown }
 /** `ports` is required: an override written without them would drop the stack's extra ports. */
-type OverrideStack = ResourceStack & { slug: string, internalPorts: string[], networks: string[], ports: { port: number, protocol: string, kind: string }[], env: unknown }
+type OverrideStack = ResourceStack & { slug: string, templateSlug: string | null, internalPorts: string[], networks: string[], ports: { port: number, protocol: string, kind: string }[], env: unknown }
 
 /** Stored options; a row that no longer parses (schema changed) counts as no options. */
 export const optionsOf = (s: ResourceStack): ResourceOptions => resourceOptionsSchema.catch({}).parse(s.resourceOptions ?? {})
@@ -16,8 +17,32 @@ function targets(s: ResourceStack) {
   }
 }
 
+/**
+ * The image's own check (mc-health) fails when the ping reports max players 0, which our servers do on purpose during
+ * maintenance. In the override, not in paper.yaml: stacks keep their own copy of the template's compose.
+ */
+const PAPER_HEALTHCHECK = {
+  test: ['CMD', 'mc-monitor', 'status', '--skip-readiness-check', '--host', 'localhost', '--port', '25565'],
+  interval: '30s',
+  timeout: '20s',
+  retries: 3,
+  start_period: '3m'
+}
+
+/** service -> healthcheck the override adds: the primary of a Paper stack, unless its compose sets one. */
+function healthchecks(s: OverrideStack): Record<string, object> {
+  if (s.templateSlug !== 'paper' || !s.primaryService) return {}
+  try {
+    const doc = parse(s.compose, { merge: true }) as { services?: Record<string, { healthcheck?: unknown } | null> } | null
+    const svc = doc?.services?.[s.primaryService]
+    return svc && !svc.healthcheck ? { [s.primaryService]: PAPER_HEALTHCHECK } : {}
+  } catch {
+    return {} // unparseable compose never reaches deploy (validateCompose)
+  }
+}
+
 /** chronos.override.yml content for a stack. */
-export const stackOverride = (s: OverrideStack) => resourceOverride(targets(s), limitsOf(s), optionsOf(s), s.primaryService, s.ports.filter(p => p.kind === 'extra'), stackLayout(s), escapeEnv(envOf(s), composeServices(s.compose)))
+export const stackOverride = (s: OverrideStack) => resourceOverride(targets(s), limitsOf(s), optionsOf(s), s.primaryService, s.ports.filter(p => p.kind === 'extra'), stackLayout(s), escapeEnv(envOf(s), composeServices(s.compose)), healthchecks(s))
 
 /** What the stack reserves (limits x the services they apply to). */
 export const stackAllocation = (s: ResourceStack) => allocation(limitsOf(s), targets(s).length)
