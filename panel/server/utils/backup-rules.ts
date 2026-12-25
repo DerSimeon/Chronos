@@ -220,9 +220,9 @@ function extraPortsOverride(extras: ExtraPort[]) {
 
 /**
  * chronos.override.yml: limits + options on the target services, extra ports on the primary, internal ports and shared
- * networks from `layout`, custom `env` per service. Empty services map when nothing is set.
+ * networks from `layout`, custom `env` and `healthchecks` per service. Empty services map when nothing is set.
  */
-export function resourceOverride(targets: string[], l: Limits, o: ResourceOptions = {}, primaryService: string | null = null, extras: ExtraPort[] = [], layout: Layout = { ports: {}, networks: {}, external: [] }, env: Record<string, Record<string, string>> = {}): string {
+export function resourceOverride(targets: string[], l: Limits, o: ResourceOptions = {}, primaryService: string | null = null, extras: ExtraPort[] = [], layout: Layout = { ports: {}, networks: {}, external: [] }, env: Record<string, Record<string, string>> = {}, healthchecks: Record<string, object> = {}): string {
   const services: Record<string, Record<string, unknown>> = Object.fromEntries(targets.map(s => [s, serviceOverride(l, o, s === primaryService)] as const).filter(([, v]) => Object.keys(v).length))
   const extra = primaryService && extras.length ? extraPortsOverride(extras) : null
   if (primaryService && extra) {
@@ -240,6 +240,7 @@ export function resourceOverride(targets: string[], l: Limits, o: ResourceOption
     const quoted = Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, Object.assign(new Scalar(v), { type: Scalar.QUOTE_DOUBLE })]))
     services[name] = { ...services[name], environment: { ...(services[name]?.environment as object | undefined), ...quoted } }
   }
+  for (const [name, healthcheck] of Object.entries(healthchecks)) services[name] = { ...services[name], healthcheck }
   const networks = Object.fromEntries(layout.external.map(n => [n, { external: true }]))
   const doc = new Document(layout.external.length ? { services, networks } : { services }, { aliasDuplicateObjects: false })
   for (const name of Object.keys(layout.ports)) {
