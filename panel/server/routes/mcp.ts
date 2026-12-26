@@ -23,14 +23,15 @@ export default defineEventHandler(async (event) => {
   const files = filesDeclared(msg?.params?._meta?.[CLIENT_CAPABILITIES_META_KEY])
   const server = mcpServer(<T>(path: string, opts: ApiOpts = {}) => $fetch<T>(path, { ...opts, headers: { ...opts.headers, ...headers } } as never) as Promise<T>, p.id, files, headers.authorization)
   ;(await mcpSkills()).attach(server)
-  // Per request: the tools carry this caller's token. JSON answers for both protocol eras (no SSE needed: no
-  // server-initiated messages), and room for upload_file's base64.
+  // Per request: the tools carry this caller's token. JSON answers for both protocol eras: the default response mode
+  // only streams when a tool sends notifications, and none do ('json' logs an SDK warning on every request).
+  // The body limit leaves room for upload_file's base64.
   if (await isLegacyRequest(req.clone(), undefined, { maxRequestBodySize: MCP_BODY_MAX })) {
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
     await server.connect(transport)
     return transport.handleRequest(req)
   }
-  return createMcpHandler(() => server, { legacy: 'reject', responseMode: 'json', maxRequestBodySize: MCP_BODY_MAX }).fetch(req)
+  return createMcpHandler(() => server, { legacy: 'reject', maxRequestBodySize: MCP_BODY_MAX }).fetch(req)
 })
 
 interface ApiOpts { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', query?: Record<string, unknown>, body?: unknown, headers?: Record<string, string>, responseType?: 'text' | 'arrayBuffer' }
