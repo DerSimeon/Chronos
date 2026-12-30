@@ -922,7 +922,17 @@
     "modeSchemas": "Schemas in a database",
     "inDatabase": "Database",
     "schemaNames": "Schemas (comma-separated)",
-    "adopt": "Take over the existing database {name}"
+    "adopt": "Take over the existing database {name}",
+    "query": "Read-only queries",
+    "queryOn": "Agents may query {database} as {role}.",
+    "queryNone": "Off: nobody can query this database through Chronos.",
+    "queryRole": "Postgres role",
+    "queryDatabase": "Database",
+    "queryDisable": "Switch off",
+    "querySaved": "Read-only queries are on",
+    "queryOff": "Read-only queries are off",
+    "queryFailed": "Could not change the query setting",
+    "queryHint": "Who has the scope database:query can read everything this role may read. Use a login role that has only SELECT on what is meant to be seen. Superusers, roles with extra rights and members of other roles are refused. Every query is in the audit log."
   },
   "mc": {
     "title": "Minecraft",

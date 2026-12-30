@@ -139,6 +139,17 @@ Stacks that could not start after a reboot (`EACCES: permission denied, rm '/run
 
 The first Up after the upgrade recreates the containers of every stack with secret files, even if they are running: their mounts changed.
 
+## Read-only database queries (after 1.33)
+
+No manual steps (one migration runs on start), and no stack needs a restart or redeploy. Queries are off until you switch them on:
+
+1. Create a login role in Postgres that has only `SELECT` on what may be seen (`CREATE ROLE reader LOGIN NOINHERIT CONNECTION LIMIT 3;` plus `GRANT USAGE ON SCHEMA` and `GRANT SELECT`). It needs no password. Superusers, roles with CREATEROLE, CREATEDB, REPLICATION or BYPASSRLS, and members of other roles are refused.
+2. Stack → Databases tab → Read-only queries: enter the role, pick the database, save. The stack must be running.
+3. The new scope `database:query` goes to admin only (admin always holds every scope); no other role, token or agent sign-in gets it. A role applies to all stacks its user can access, so make one for this (Access → Roles, e.g. `stack:read` + `database:query`) and limit the user to the stack (Access → Users).
+4. The person signs their agent in again and ticks `database:query` under "Admin-level" on the consent page.
+
+The new MCP tools are `describe_database` and `query_database`. Every query is in the audit log as `pg.query` with its SQL text. The Postgres image must have `nc` (the alpine images of the built-in templates do).
+
 ## Encrypted backup downloads (1.28)
 
 No manual steps (one migration runs on start). New:

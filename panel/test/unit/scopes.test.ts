@@ -10,6 +10,10 @@ describe('default role scopes (seeded by the roles migration)', () => {
     expect(D.operator).not.toContain('template:write')
     expect(D.operator).toContain('stack:deploy')
   })
+  it('database:query comes with no role but admin', () => {
+    expect(D.operator).not.toContain('database:query')
+    expect(D.viewer).not.toContain('database:query')
+  })
   it('viewer is read-only', () => {
     expect(D.viewer.every(s => s.endsWith(':read'))).toBe(true)
     expect(D.viewer).toContain('server:files:read')
@@ -91,7 +95,9 @@ describe('read scopes in pickers', () => {
     ['network:write', 'network:read'],
     ['stack:read', undefined],
     ['server:power', undefined],
-    ['admin:users', undefined]
+    ['admin:users', undefined],
+    ['database:write', 'database:read'],
+    ['database:query', undefined] // must not bring pg backup downloads along
   ])('%s builds on %s', (s, read) => expect(readScopeOf(s)).toBe(read))
 
   it('ticking adds the read scope only if the picker offers it', () => {

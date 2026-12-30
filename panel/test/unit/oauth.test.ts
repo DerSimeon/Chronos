@@ -75,12 +75,13 @@ describe('authorization codes', () => {
 })
 
 describe('admin-level scopes for agents', () => {
-  it.each(['stack:unsafe', 'stack:secrets', 'admin:users', 'admin:tokens', 'admin:audit', 'admin:offsite'])('%s is not advertised', s =>
+  it.each(['stack:unsafe', 'stack:secrets', 'database:query', 'admin:users', 'admin:tokens', 'admin:audit', 'admin:offsite'])('%s is not advertised', s =>
     expect((AGENT_SCOPES as readonly string[]).includes(s)).toBe(false))
   it.each([
     [['stack:read'], false, false],
     [['stack:read', 'admin:users'], false, true],
     [['stack:secrets'], false, true],
+    [['database:query'], false, true],
     [['admin:tokens'], true, false],
     [[], false, false]
   ])('%j confirmed=%s -> refused=%s', (scopes, confirmed, refused) => expect(elevatedUnconfirmed(scopes, confirmed)).toBe(refused))

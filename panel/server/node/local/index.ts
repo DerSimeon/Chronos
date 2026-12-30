@@ -8,6 +8,7 @@ import { hostStats } from './host'
 import { abs as backupAbs, backupFiles, hashBackup, readBackup, removeBackup, restoreFiles } from './backups'
 import { packFolder } from './pack'
 import { pgBackupDatabases, pgDump, pgExec, pgRestore } from './pg'
+import { pgQuery } from './pg-query'
 import { offsiteForget, offsiteInit, offsitePull, offsitePush } from './offsite'
 import { stagedApply, stagedCheck, stagedClear, stagedRemove } from './staged'
 import { clearSecretFiles, secretsConfigured, secretsHostDir, writeSecretFiles } from './secrets'
@@ -52,7 +53,10 @@ export function createLocalDriver(): NodeDriver {
       sha256: hashBackup,
       remove: removeBackup
     },
-    pg: { exec: (slug, service, user, db, script) => pgExec(docker, slug, service, user, db, script) },
+    pg: {
+      exec: (slug, service, user, db, script) => pgExec(docker, slug, service, user, db, script),
+      query: (slug, service, q) => pgQuery(docker, slug, service, q)
+    },
     offsite: { init: offsiteInit, push: offsitePush, pull: offsitePull, forget: offsiteForget },
     secrets: { configured: secretsConfigured, hostDir: secretsHostDir, write: writeSecretFiles, clear: clearSecretFiles },
     staged: { check: stagedCheck, apply: stagedApply, clear: stagedClear, remove: stagedRemove },

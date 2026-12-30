@@ -922,7 +922,17 @@
     "modeSchemas": "Schemas in einer Datenbank",
     "inDatabase": "Datenbank",
     "schemaNames": "Schemas (durch Komma getrennt)",
-    "adopt": "Bestehende Datenbank {name} übernehmen"
+    "adopt": "Bestehende Datenbank {name} übernehmen",
+    "query": "Leseabfragen",
+    "queryOn": "Agents dürfen {database} als {role} abfragen.",
+    "queryNone": "Aus: Niemand kann diese Datenbank über Chronos abfragen.",
+    "queryRole": "Postgres-Rolle",
+    "queryDatabase": "Datenbank",
+    "queryDisable": "Ausschalten",
+    "querySaved": "Leseabfragen sind an",
+    "queryOff": "Leseabfragen sind aus",
+    "queryFailed": "Einstellung konnte nicht geändert werden",
+    "queryHint": "Wer den Scope database:query hat, kann alles lesen, was diese Rolle lesen darf. Nimm eine Login-Rolle, die nur SELECT auf das hat, was sichtbar sein soll. Superuser, Rollen mit Sonderrechten und Mitglieder anderer Rollen werden abgelehnt. Jede Abfrage steht im Audit-Log."
   },
   "mc": {
     "title": "Minecraft",
