@@ -366,3 +366,55 @@ export function connectionUrl(o: { user: string, password: string, host: string,
 
 /** Shared network for one database stack + app stack pair (fits NETWORK_NAME). */
 export const pairNetwork = (dbStackId: string, targetStackId: string) => `pg-${dbStackId.slice(0, 8)}-${targetStackId.slice(0, 8)}`
+
+// --- read-only queries (query_database) ------------------------------------------------------------------------------
+
+/** A role or database name for the query setting: any existing one, also names this panel would not create. */
+// eslint-disable-next-line no-control-regex -- control characters are exactly what the name must not hold
+const pgAnyName = z.string().min(1).regex(/^[^\x00-\x1f\x7f]+$/).refine(s => Buffer.byteLength(s) <= 63, 'At most 63 bytes')
+
+/** `Stack.queryAccess`: the one role and database query_database may use. */
+export const queryAccessSchema = z.object({ role: pgAnyName, database: pgAnyName })
+export type QueryAccess = z.infer<typeof queryAccessSchema>
+
+/** null = nothing (valid) configured, so queries are refused. */
+export const queryAccessOf = (stack: { queryAccess: unknown }): QueryAccess | null => queryAccessSchema.safeParse(stack.queryAccess).data ?? null
+
+/** The connected role's attributes as JSON, read over its own connection before any user SQL. */
+export const queryRoleSql = `SELECT pg_catalog.json_build_object(
+  'superuser', r.rolsuper, 'createrole', r.rolcreaterole, 'createdb', r.rolcreatedb, 'replication', r.rolreplication, 'bypassrls', r.rolbypassrls,
+  'member', EXISTS (SELECT FROM pg_catalog.pg_auth_members m WHERE m.member = r.oid))
+FROM pg_catalog.pg_roles r WHERE r.rolname = session_user`
+
+export const queryRoleSchema = z.object({ superuser: z.boolean(), createrole: z.boolean(), createdb: z.boolean(), replication: z.boolean(), bypassrls: z.boolean(), member: z.boolean() })
+
+/** Why a role must not run queries ("Role x ..."), or null. Membership counts even with NOINHERIT: SET ROLE would work. */
+export function queryRoleIssue(r: z.infer<typeof queryRoleSchema>): string | null {
+  if (r.superuser) return 'is a superuser'
+  const has = (['createrole', 'createdb', 'replication', 'bypassrls'] as const).filter(k => r[k])
+  if (has.length) return `has ${has.join(', ').toUpperCase()}`
+  return r.member ? 'is a member of another role' : null
+}
+
+/** Tables and columns the connected role can SELECT, one row per column. */
+export const readableColumnsSql = `SELECT n.nspname, c.relname,
+  CASE c.relkind WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized view' WHEN 'f' THEN 'foreign table' ELSE 'table' END,
+  a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod)
+FROM pg_catalog.pg_attribute a
+JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND a.attnum > 0 AND NOT a.attisdropped
+  AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+  AND pg_catalog.has_schema_privilege(n.oid, 'USAGE') AND pg_catalog.has_column_privilege(c.oid, a.attnum, 'SELECT')
+ORDER BY n.nspname, c.relname, a.attnum`
+
+/** readableColumnsSql's rows, grouped per table. */
+export function readableTables(rows: readonly (string | null)[][]) {
+  const tables = new Map<string, { schema: string, name: string, kind: string, columns: { name: string, type: string }[] }>()
+  for (const [schema, name, kind, column, type] of rows as string[][]) {
+    const key = JSON.stringify([schema, name])
+    if (!tables.has(key)) tables.set(key, { schema: schema!, name: name!, kind: kind!, columns: [] })
+    tables.get(key)!.columns.push({ name: column!, type: type! })
+  }
+  return [...tables.values()]
+}

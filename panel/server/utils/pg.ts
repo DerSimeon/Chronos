@@ -3,7 +3,7 @@ import type { PgInventory } from './pg-sql'
 
 /** Database management (M9) on stacks whose template sets `backup.pg`. Pure rules live in pg-sql.ts. */
 
-type PgStack = Awaited<ReturnType<typeof loadStack>>
+export type PgStack = Awaited<ReturnType<typeof loadStack>>
 export type PgTarget = NonNullable<Awaited<ReturnType<typeof pgTarget>>>
 
 /** The stack's database target, or 409 when its template has none. */

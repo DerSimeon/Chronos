@@ -8,8 +8,9 @@ const { rows } = useFleet()
 
 interface PgObject { name: string, owner: string, droppable: boolean }
 interface Login { name: string, mode: 'schema' | 'database' | 'schemas' | 'other', database: string, targets: { id: string, slug: string, name: string, envName: string }[] }
-type PgInfo = { available: false } | { available: true, running: false, database: string, superuser: string }
-  | { available: true, running: true, database: string, superuser: string, databases: (PgObject & { sizeBytes: number })[], schemas: PgObject[], logins: Login[] }
+interface PgBase { available: true, database: string, superuser: string, queryAccess: { role: string, database: string } | null }
+type PgInfo = { available: false } | (PgBase & { running: false })
+  | PgBase & { running: true, databases: (PgObject & { sizeBytes: number })[], schemas: PgObject[], logins: Login[] }
 
 const { data, refresh } = useFetch<PgInfo>(`/api/v1/stacks/${props.stack.id}/pg`, { key: `pg-${props.stack.id}` })
 const info = computed(() => data.value?.available && data.value.running ? data.value : null)
@@ -299,6 +300,14 @@ const copy = (s: string) => navigator.clipboard.writeText(s)
           @click="dropping = { kind: 'schema', name: sc.name }"
         />
       </div>
+
+      <QueryAccess
+        :stack-id="stack.id"
+        :access="info.queryAccess"
+        :databases="info.databases.map(d => d.name)"
+        :can-edit="canEdit"
+        @changed="refresh()"
+      />
     </template>
 
     <UModal

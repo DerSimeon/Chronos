@@ -4,7 +4,7 @@ export default defineEventHandler(async (event) => {
   await requireScope(event, 'database:read', stack.id)
   const pg = await pgTarget(stack)
   if (!pg) return { available: false as const }
-  const base = { available: true as const, database: pg.db, superuser: pg.user }
+  const base = { available: true as const, database: pg.db, superuser: pg.user, queryAccess: queryAccessOf(stack) }
   let inv
   try {
     inv = await pgInventory(stack, pg)

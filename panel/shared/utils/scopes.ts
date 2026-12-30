@@ -6,7 +6,7 @@ export const SCOPES = [
   'template:read', 'template:write',
   'node:read',
   'network:read', 'network:write',
-  'database:read', 'database:write',
+  'database:read', 'database:write', 'database:query',
   'mc:read', 'mc:report',
   'admin:users', 'admin:tokens', 'admin:audit', 'admin:offsite'
 ] as const
@@ -14,7 +14,7 @@ export const SCOPES = [
 export type Scope = (typeof SCOPES)[number]
 
 /** Admin-level for agents: never advertised or pre-ticked, granted only when the user ticks them and confirms. */
-export const AGENT_ELEVATED: readonly Scope[] = ['stack:unsafe', 'stack:secrets', 'admin:users', 'admin:tokens', 'admin:audit', 'admin:offsite']
+export const AGENT_ELEVATED: readonly Scope[] = ['stack:unsafe', 'stack:secrets', 'database:query', 'admin:users', 'admin:tokens', 'admin:audit', 'admin:offsite']
 
 /** Built-in roles: seeded by the roles migration, can't be deleted. admin can't be edited either. */
 export const BUILTIN_ROLES = ['admin', 'operator', 'viewer'] as const
@@ -38,6 +38,8 @@ export function roleScopes(role: { name: string, scopes: readonly string[] }): S
 
 /** The read scope a scope builds on ("server:files:write" -> "server:files:read", "stack:edit" -> "stack:read"), if any. */
 export function readScopeOf(s: string): Scope | undefined {
+  // Queries run as a restricted role; database:read (every login, pg backup downloads) must not come along with them.
+  if (s === 'database:query') return undefined
   const read = `${s.slice(0, s.lastIndexOf(':'))}:read`
   return read !== s && isScope(read) ? read : undefined
 }

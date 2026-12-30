@@ -60,6 +60,11 @@ export interface NodeDriver {
   pg: {
     /** psql script on stdin, ON_ERROR_STOP; returns stdout (-At). Errors carry psql's stderr with password literals scrubbed. */
     exec(slug: string, service: string, user: string, db: string, script: string): Promise<string>
+    /**
+     * One statement from a user, as a read-only role over the wire protocol (never through psql), in a READ ONLY
+     * transaction that is rolled back. Throws PgQueryError; without `sql` it only checks the connection and the role.
+     */
+    query(slug: string, service: string, q: PgQuery): Promise<PgQueryResult>
   }
   /** Off-site copies in a restic repository (S3). Credentials reach restic only through its environment. */
   offsite: {
@@ -212,6 +217,31 @@ export class PathDenied extends Error {}
 
 /** ensureBindDirs: the panel user may not open or create a bind source (message: the source relative to the stack dir). */
 export class BindDenied extends Error {}
+
+export interface PgQuery {
+  role: string
+  database: string
+  sql?: string
+  timeoutMs: number
+  maxRows: number
+  /** Limit for the rows as JSON. */
+  maxBytes: number
+}
+
+export interface PgQueryResult {
+  columns: string[]
+  /** Values as Postgres prints them; null = SQL NULL. */
+  rows: (string | null)[][]
+  /** Why rows are missing, or null when the result is complete. */
+  truncated: 'rows' | 'size' | null
+}
+
+/** role: the role has rights it must not have; auth: Postgres wants a password; `sqlstate` only for Postgres' own errors. */
+export class PgQueryError extends Error {
+  constructor(readonly kind: 'postgres' | 'role' | 'auth' | 'connect' | 'timeout', message: string, readonly sqlstate?: string) {
+    super(message)
+  }
+}
 
 /** restic repository settings, unsealed. */
 export interface ResticRepo { repository: string, accessKeyId: string, secretAccessKey: string, password: string, region?: string | null }

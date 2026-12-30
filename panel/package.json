@@ -29,6 +29,7 @@
     "dockerode": "^5.0.1",
     "nuxt": "^4.7.1",
     "nuxt-auth-utils": "^0.6.2",
+    "pg-protocol": "^1.16.1",
     "ssh2": "^1",
     "tailwindcss": "^4.3.5",
     "tar-stream": "^3.3.0",
