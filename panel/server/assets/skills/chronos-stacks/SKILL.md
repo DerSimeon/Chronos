@@ -18,8 +18,9 @@ Chronos is a self-hosted panel. Each **stack** is one Docker Compose project (`c
 
 ## Change carefully
 
-- `power` start / stop / restart / kill one service. A restart through Chronos also applies staged files.
+- `power` start / stop / restart / kill one service. A restart of the primary service also applies staged files.
 - `deploy` acts on the whole stack: `up` (create/start), `pull`, `redeploy` (pull + up), `down` (containers go, files stay).
+  Staged files apply on a restart or `redeploy`. `deploy up` on a **running** stack does not apply them: they keep waiting.
 - Ports: `add_port` / `remove_port` change extra ports of the main service; they apply on the next `deploy up` or `redeploy`.
 - Environment: `set_env` adds or changes plain env vars on a service (they override the template's); they apply on the
   next `deploy up` or `redeploy` (a restart keeps the old values). Never put tokens or passwords there: those go into secret env, which the user sets in the Secrets panel (on a template stack, a secret the template doesn't ask for is a custom secret there, injected as an env var of the same name).
@@ -47,6 +48,16 @@ Chronos is a self-hosted panel. Each **stack** is one Docker Compose project (`c
   user's explicit request. `list_backups` also shows the stack's `policy`: a per-kind limit ("delete_oldest" prunes
   the oldest unpinned ones after each new backup; "stop" refuses new backups, then `create_backup` fails until some
   are deleted) and the files filter (only or except some paths under volumes/).
+- Restart backups: when the policy has `restart`, every restart of the primary service or whole stack and every `redeploy`
+  through Chronos stops the stack, backs up its files (and dumps the databases of the stack `pgStackId`), applies staged
+  files, then starts it. So no manual `create_backup` is needed before one, unless the last restart backup is younger than
+  `minHours` (then none is made). `deploy up`, and a `power start` after a separate stop, make none.
+  The restart runs as a job. If the backup fails, the job fails, staged files are **not** applied and the old state runs
+  again: read the output, fix the cause, restart once more. After a good one a second job (backup finish) uploads
+  and prunes; while it runs, another restart gets 409 busy. Wait for it.
+- `offsiteDays` in the policy: how long off-site copies are kept. A backup with `offsiteOnly: true` has no local file any
+  more: `restore_backup` fetches it by itself, `create_download_url` refuses it. Only a user can change the policy, in the
+  panel (Backups, Backup settings).
 - Schedules: `list_schedules`, `create_schedule`, `update_schedule` (only the fields given change; `enabled: false`
   pauses), `delete_schedule`. Cron has 5 fields in the schedule's `tz`. A backup schedule's `keepLast`/`keepDays`
   prune only that schedule's own backups.
@@ -61,9 +72,9 @@ Chronos is a self-hosted panel. Each **stack** is one Docker Compose project (`c
 
 ## Jobs
 
-`deploy`, `create_backup`, `restore_backup`, `run_schedule`, `extract_archive` and `fetch_url` run as jobs. The tool
+`deploy`, `power restart` with restart backups on, `create_backup`, `restore_backup`, `run_schedule`, `extract_archive` and `fetch_url` run as jobs. The tool
 waits up to 45 s; a longer job answers with a run id. Poll it with `job_status` instead of starting it again: a stack
-runs one job at a time, a second one is skipped while the first runs.
+runs one job at a time, a second one is refused (409) or, from a schedule, skipped while the first runs.
 
 ## Players are on these servers
 

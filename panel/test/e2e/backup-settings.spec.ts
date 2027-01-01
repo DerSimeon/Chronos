@@ -32,6 +32,8 @@ test('backup settings are saved and shown again', async () => {
   await dialog.getByRole('switch', { name: 'Pinned backups count towards the limit' }).click()
   await dialog.getByRole('radio', { name: 'Only', exact: true }).click()
   await dialog.getByRole('textbox', { name: 'Paths under volumes/' }).fill('world\nplugins/x')
+  await dialog.getByRole('switch', { name: 'Back up on restart' }).click()
+  await dialog.getByRole('spinbutton', { name: 'At most every (hours)' }).fill('24')
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog).toBeHidden()
 
@@ -40,6 +42,9 @@ test('backup settings are saved and shown again', async () => {
   await expect(dialog.getByRole('radio', { name: /Stop backing up/ })).toBeChecked()
   await expect(dialog.getByRole('switch', { name: 'Pinned backups count towards the limit' })).toBeChecked()
   await expect(dialog.getByRole('textbox', { name: 'Paths under volumes/' })).toHaveValue('world\nplugins/x')
+  await expect(dialog.getByRole('switch', { name: 'Back up on restart' })).toBeChecked()
+  await expect(dialog.getByRole('spinbutton', { name: 'At most every (hours)' })).toHaveValue('24')
+  await expect(dialog.getByRole('combobox', { name: 'Also dump the database of' })).toContainText('No other stack')
 
   // A bad path is refused with the reason, the dialog stays open.
   await dialog.getByRole('textbox', { name: 'Paths under volumes/' }).fill('../etc')

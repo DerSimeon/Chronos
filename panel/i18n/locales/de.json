@@ -252,6 +252,7 @@
     "backup_pg": "pg_dump",
     "restore": "Wiederherstellen",
     "backup_offsite": "Off-site senden",
+    "backup_finish": "Backup hochladen und aufräumen",
     "extract": "Entpacken",
     "fetch": "Herunterladen"
   },
@@ -619,13 +620,26 @@
     "sendOffsite": "Off-site senden",
     "offsiteAt": "Off-site seit {when}",
     "offsiteShort": "off-site",
+    "offsiteOnly": "nur off-site",
+    "restartLabel": "Backup beim Neustart",
+    "restartHint": "Jeder Neustart und jedes Neu-Ausrollen über Chronos stoppt den Stack, sichert seine Dateien, übernimmt bereitgelegte Dateien und startet ihn wieder. Schlägt das Backup fehl, wird nichts übernommen und der alte Stand gestartet.",
+    "restartHours": "Höchstens alle (Stunden)",
+    "restartHoursHint": "0: bei jedem Neustart.",
+    "restartDb": "Auch die Datenbank sichern von",
+    "restartDbHint": "Der Stack mit der Datenbank, die dieser nutzt. Dort brauchst du das Recht, Backups zu erstellen.",
+    "restartNoDb": "Kein anderer Stack",
+    "restartOffsite": "Neustart-Backups off-site senden",
+    "restartOffsiteHint": "Hochgeladen wird erst, wenn der Stack wieder läuft.",
+    "offsiteDays": "Off-site-Kopien behalten (Tage)",
+    "offsiteDaysHint": "So lange bleiben Kopien, auch wenn ein Limit die lokale Datei schon gelöscht hat. Leer: Sie werden mit der lokalen Datei gelöscht.",
     "contents": {
       "files": "Dateien",
       "pg": "Datenbank"
     },
     "trigger": {
       "manual": "manuell",
-      "schedule": "geplant"
+      "schedule": "geplant",
+      "restart": "beim Neustart"
     },
     "stack": "Stack"
   },

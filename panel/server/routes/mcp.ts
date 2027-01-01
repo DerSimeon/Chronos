@@ -182,7 +182,7 @@ function mcpServer(api: Api, principal: string, files: { upload: boolean } | nul
 
   server.registerTool('list_backups', {
     title: 'List backups',
-    description: 'Backups of one stack, newest first.',
+    description: 'Backups of one stack, newest first, and its policy: limits, files filter, restart = a backup on every restart or redeploy (at most every minHours, pgStackId = the stack whose database is dumped with it), offsiteDays = how long off-site copies are kept. offsiteOnly: true = only the off-site copy is left; it can be restored but not downloaded.',
     inputSchema: { stack: stackArg },
     annotations: readOnly
   }, tool(async ({ stack }: { stack: string }) => {
@@ -227,14 +227,15 @@ function mcpServer(api: Api, principal: string, files: { upload: boolean } | nul
 
   server.registerTool('power', {
     title: 'Start, stop, restart or kill',
-    description: 'Power action on one service, or kill every service of the stack when service is left out (kill only).',
+    description: 'Power action on one service, or kill every service of the stack when service is left out (kill only). With restart backups on (policy.restart in list_backups), a restart of the main service runs as a job: waits up to 45 s, then returns the run id for job_status.',
     inputSchema: { stack: stackArg, action: z.enum(['start', 'stop', 'restart', 'kill']), service: z.string().optional().describe('Compose service name') },
     annotations: destructive
   }, tool(async ({ stack, action, service }: { stack: string, action: string, service?: string }) => {
     const s = await findStack(stack)
     if (!service && action !== 'kill') throw Object.assign(new Error('Name the service (only kill works on the whole stack)'), { statusCode: 400 })
     const path = service ? `/api/v1/stacks/${s.id}/services/${encodeURIComponent(service)}/${action}` : `/api/v1/stacks/${s.id}/kill`
-    const r = await api<{ output: string }>(path, { method: 'POST' })
+    const r = await api<{ output: string } | Run>(path, { method: 'POST' })
+    if ('status' in r) return waitJob(api, r)
     return text(`${action} done\n${r.output}`.trim())
   }))
 
@@ -266,7 +267,7 @@ function mcpServer(api: Api, principal: string, files: { upload: boolean } | nul
 
   server.registerTool('write_file', {
     title: 'Write file',
-    description: `Creates or replaces a text file under the stack's volumes/ folder (up to ${WRITE_MAX / 1024} KiB). Restart the service for config changes to apply. With area staged the file waits and replaces the live one on the next start through Chronos (deploy up/redeploy, restart of the primary service, a scheduled restart); an empty <path>.del in staged deletes the live file or the whole folder then (before staged files are placed, so world.del plus world/... swaps in a fresh folder). Use staged for files a running server must not see change.`,
+    description: `Creates or replaces a text file under the stack's volumes/ folder (up to ${WRITE_MAX / 1024} KiB). Restart the service for config changes to apply. With area staged the file waits and replaces the live one on the next start through Chronos (deploy redeploy, restart of the primary service, a scheduled restart; deploy up only when the stack is stopped); an empty <path>.del in staged deletes the live file or the whole folder then (before staged files are placed, so world.del plus world/... swaps in a fresh folder). Use staged for files a running server must not see change.`,
     inputSchema: { stack: stackArg, path: z.string().min(1), content: z.string().max(WRITE_MAX), area: areaArg },
     annotations: destructive
   }, tool(async ({ stack, path, content, area }: { stack: string, path: string, content: string, area: string }) => {

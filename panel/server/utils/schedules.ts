@@ -103,7 +103,7 @@ async function scheduleWork(stack: Stack, action: ScheduleAction, params: Schedu
   const service = params.service ?? stack.primaryService ?? undefined
   if (action === 'redeploy') {
     // A refused deploy (over budget) still shows up as a failed run, not just a server log line.
-    return deployWork(stack, 'redeploy').catch((e: Error) => async (log: (s: string) => void) => {
+    return deployWork(stack, 'redeploy').catch((e: Error): JobWork => async (log) => {
       log(`${e.message}\n`)
       return 1
     })
@@ -126,7 +126,7 @@ async function scheduleWork(stack: Stack, action: ScheduleAction, params: Schedu
     }
     // Staged files apply on whole-stack restarts and restarts of the primary service (they target the shared volumes/).
     if (!params.service || params.service === stack.primaryService) {
-      return log => startWithStaged(stack, log, (_vars, stopped) => run(log, stopped ? ['start'] : args))
+      return (log, runId) => startWithStaged(stack, log, (_vars, stopped) => run(log, stopped ? ['start'] : args), { restartRun: runId })
     }
     return async (log) => {
       await prepareBinds(stack)

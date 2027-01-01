@@ -71,8 +71,9 @@ const pending = ref<string | null>(null)
 async function serviceAction(service: string, action: 'start' | 'stop' | 'restart' | 'kill') {
   pending.value = `${service}:${action}`
   try {
-    await $fetch(`/api/v1/stacks/${id}/services/${encodeURIComponent(service)}/${action}`, { method: 'POST' })
-    toast.add({ title: t('stack.serviceDone', { service, action: t(`action.${action}`) }), color: 'success' })
+    const r = await $fetch<{ ok: true } | JobRun>(`/api/v1/stacks/${id}/services/${encodeURIComponent(service)}/${action}`, { method: 'POST' })
+    if ('status' in r) activeRun.value = r.id // with a restart backup it runs as a job
+    else toast.add({ title: t('stack.serviceDone', { service, action: t(`action.${action}`) }), color: 'success' })
   } catch (e) {
     toast.add({ title: t('stack.serviceFailed', { service, action: t(`action.${action}`) }), description: errorMessage(e), color: 'error' })
   } finally {

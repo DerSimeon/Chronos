@@ -16,10 +16,14 @@ export async function pushOffsite(nodeId: string, b: { id: string, path: string,
   log(`off-site: snapshot ${snapshot.slice(0, 8)}\n`)
 }
 
-/** Forgets off-site copies of deleted backups. Best effort: a failure is logged, the local delete stands. */
-export async function forgetOffsite(nodeId: string, snapshots: (string | null)[], log: (s: string) => void) {
+/** Forgets off-site copies. Best effort: a failure is logged and returns false, a local delete stands. */
+export async function forgetOffsite(nodeId: string, snapshots: (string | null)[], log: (s: string) => void): Promise<boolean> {
   const ids = snapshots.filter((s): s is string => !!s)
-  const repo = ids.length ? await offsiteRepo() : null
-  if (!repo) return
-  await useNode(nodeId).offsite.forget(repo, ids, log).catch(e => log(`off-site: forget failed: ${(e as Error).message}\n`))
+  if (!ids.length) return true
+  const repo = await offsiteRepo()
+  if (!repo) return false
+  return useNode(nodeId).offsite.forget(repo, ids, log).then(() => true, (e) => {
+    log(`off-site: forget failed: ${(e as Error).message}\n`)
+    return false
+  })
 }

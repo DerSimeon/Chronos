@@ -10,11 +10,11 @@ export interface Retention {
 }
 
 /**
- * Backups to delete: beyond the newest `keepLast`, or older than `keepDays`. Pinned and unfinished
+ * Backups to delete: beyond the newest `keepLast`, or older than `keepDays`. Pinned, unfinished and off-site-only
  * backups never go and don't use up a keepLast slot. No rule = keep everything.
  */
-export function toPrune<B extends { id: string, createdAt: Date, pinned: boolean, status: string }>(backups: B[], r: Retention, now = new Date()): B[] {
-  const candidates = backups.filter(b => !b.pinned && b.status === 'ok').sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+export function toPrune<B extends { id: string, createdAt: Date, pinned: boolean, status: string, offsiteOnly?: boolean }>(backups: B[], r: Retention, now = new Date()): B[] {
+  const candidates = backups.filter(b => !b.pinned && !b.offsiteOnly && b.status === 'ok').sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
   const cutoff = r.keepDays ? now.getTime() - r.keepDays * 86_400_000 : null
   return candidates.filter((b, i) => (r.keepLast !== undefined && i >= r.keepLast) || (cutoff !== null && b.createdAt.getTime() < cutoff))
 }
@@ -43,13 +43,45 @@ export const backupPolicySchema = z.object({
   filter: z.object({
     mode: z.enum(['exclude', 'include']).default('exclude'),
     paths: z.array(filterPath).max(100).default([])
-  }).prefault({})
+  }).prefault({}),
+  /** Back up on every restart and redeploy, while the stack is stopped and before staged files apply. Absent or null = off. */
+  restart: z.object({
+    /** Skip it when the last good one is younger than this; 0 = every restart. */
+    minHours: z.number().min(0).max(8760).default(0),
+    /** Send it off-site once the server runs again. */
+    offsite: z.boolean().default(false),
+    /** Stack whose databases are dumped at the same moment (the app's database lives there). */
+    pgStackId: z.uuid().nullish()
+  }).nullish(),
+  /** Days to keep off-site copies, also after the local file was pruned. Absent or null = they go with the local file. */
+  offsiteDays: z.number().int().min(1).max(3650).nullish()
 }).refine(p => p.filter.mode === 'exclude' || p.filter.paths.length > 0, { message: 'Name at least one path to back up', path: ['filter', 'paths'] })
 export type BackupPolicy = z.infer<typeof backupPolicySchema>
 
-type LimitBackup = { kind: string, status: string, pinned: boolean, createdAt: Date }
+/** Restarts on a daily timer drift by seconds: without the slack, "every 24 h" would skip every other day. */
+const RESTART_SLACK_MS = 10 * 60_000
+
+/** Whether a restart makes a new backup: `last` = when the last good restart backup was made. */
+export function restartBackupDue(last: Date | null | undefined, minHours: number, now = new Date()): boolean {
+  return !last || now.getTime() - last.getTime() >= minHours * 3_600_000 - RESTART_SLACK_MS
+}
+
+type OffsiteBackup = { pinned: boolean, createdAt: Date, offsiteSnapshot: string | null, offsiteAt: Date | null, offsiteOnly: boolean }
+const offsitePast = (b: OffsiteBackup, days: number, now: Date) => (b.offsiteAt ?? b.createdAt).getTime() < now.getTime() - days * 86_400_000
+
+/** Whether pruning the local file leaves the backup as an off-site-only one: a recorded copy still inside its period. */
+export function keepsOffsite(b: OffsiteBackup, p: BackupPolicy, now = new Date()): boolean {
+  return !!p.offsiteDays && !!b.offsiteSnapshot && !offsitePast(b, p.offsiteDays, now)
+}
+
+/** Backups whose off-site copy is past the period. Pinned ones stay; no period = none. */
+export function offsiteExpired<B extends OffsiteBackup>(backups: B[], p: BackupPolicy, now = new Date()): B[] {
+  return p.offsiteDays ? backups.filter(b => !b.pinned && (b.offsiteSnapshot || b.offsiteOnly) && offsitePast(b, p.offsiteDays!, now)) : []
+}
+
+type LimitBackup = { kind: string, status: string, pinned: boolean, createdAt: Date, offsiteOnly?: boolean }
 const limitState = <B extends LimitBackup>(backups: B[], p: BackupPolicy, kind: 'files' | 'pg') => {
-  const ok = backups.filter(b => b.kind === kind && b.status === 'ok')
+  const ok = backups.filter(b => b.kind === kind && b.status === 'ok' && !b.offsiteOnly)
   return {
     limit: p.limits[kind] ?? null,
     counted: ok.filter(b => p.countPinned || !b.pinned).length,

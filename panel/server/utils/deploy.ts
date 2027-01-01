@@ -23,7 +23,7 @@ export async function deployWork(stack: DeployStack, action: string): Promise<Jo
     // external in the override: compose refuses to start if one was removed outside the panel
     for (const n of stack.networks) await node.networks.ensure(dockerNetwork(n))
   }
-  return async (log) => {
+  return async (log, runId) => {
     if (action === 'up' || action === 'redeploy') {
       const up = steps.at(-1)!
       if (action === 'redeploy') {
@@ -39,7 +39,7 @@ export async function deployWork(stack: DeployStack, action: string): Promise<Jo
       }
       // Staged files never change under a running server: `up` on a running stack leaves them for the next restart.
       const running = action === 'up' && (await node.projectContainers()).some(c => c.project === `chr-${stack.slug}` && c.state === 'running')
-      if (!running) return startWithStaged(stack, log, runUp)
+      if (!running) return startWithStaged(stack, log, runUp, { restartRun: action === 'redeploy' ? runId : undefined })
       if (await hasStaged(stack)) log('staged files wait for the next restart\n')
       return runUp(await renderSecretFiles(stack))
     }

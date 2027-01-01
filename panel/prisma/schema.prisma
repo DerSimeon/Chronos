@@ -292,6 +292,10 @@ model Backup {
   /// restic snapshot id in the off-site repository, when a copy was sent there
   offsiteSnapshot String?
   offsiteAt       DateTime?
+  /// The local file was pruned, only the off-site copy is left (backupPolicy.offsiteDays); not counted in the limits.
+  offsiteOnly     Boolean   @default(false)
+  /// Made during a restart or redeploy (backupPolicy.restart), with the server stopped.
+  restart         Boolean   @default(false)
   /// files backups: paths under volumes/ left out of the archive (template + stack filter), kept from the live
   /// data on restore. null = written before 1.27 (restore uses the template's excludes).
   exclude    Json?

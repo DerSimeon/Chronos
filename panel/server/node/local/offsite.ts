@@ -70,11 +70,14 @@ export async function offsiteInit(r: ResticRepo, log: (s: string) => void): Prom
   return 'exists'
 }
 
+/** `forget --prune` locks the repository alone: other stacks' uploads and prunes wait for it instead of failing. */
+const RETRY_LOCK = ['--retry-lock', '10m']
+
 /** Uploads one backup file as its own snapshot (stdin, so the snapshot holds only the file name). Returns the snapshot id. */
 export async function offsitePush(r: ResticRepo, rel: string, tags: string[], log: (s: string) => void) {
   const file = abs(rel)
   await stat(file)
-  const args = ['backup', '--json', '--quiet', '--host', 'chronos', '--stdin', '--stdin-filename', path.basename(rel), ...tags.flatMap(t => ['--tag', t])]
+  const args = ['backup', ...RETRY_LOCK, '--json', '--quiet', '--host', 'chronos', '--stdin', '--stdin-filename', path.basename(rel), ...tags.flatMap(t => ['--tag', t])]
   const res = await restic(r, args, log, { stdin: createReadStream(file) })
   if (res.code !== 0) throw new Error(`restic backup exited with ${res.code}`)
   const summary = res.stdout.split('\n').map((l) => {
@@ -92,7 +95,7 @@ export async function offsitePush(r: ResticRepo, rel: string, tags: string[], lo
 export async function offsitePull(r: ResticRepo, snapshot: string, rel: string, log: (s: string) => void): Promise<BackupResult> {
   if (!SNAPSHOT_ID.test(snapshot)) throw new Error('Bad snapshot id')
   let result: BackupResult | undefined
-  const res = await restic(r, ['dump', '--quiet', snapshot, `/${path.basename(rel)}`], log, {
+  const res = await restic(r, ['dump', ...RETRY_LOCK, '--quiet', snapshot, `/${path.basename(rel)}`], log, {
     onStdout: async s => (result = await writeHashed(rel, s))
   })
   if (res.code !== 0 || !result) throw new Error(`restic dump exited with ${res.code}`)
@@ -103,6 +106,6 @@ export async function offsitePull(r: ResticRepo, snapshot: string, rel: string, 
 export async function offsiteForget(r: ResticRepo, snapshots: string[], log: (s: string) => void) {
   const ids = snapshots.filter(s => SNAPSHOT_ID.test(s))
   if (!ids.length) return
-  const res = await restic(r, ['forget', '--prune', '--quiet', ...ids], log)
+  const res = await restic(r, ['forget', ...RETRY_LOCK, '--prune', '--quiet', ...ids], log)
   if (res.code !== 0) throw new Error(`restic forget exited with ${res.code}`)
 }

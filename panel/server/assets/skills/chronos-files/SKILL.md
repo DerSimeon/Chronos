@@ -54,7 +54,8 @@ Typical: `fetch_url` → `extract_archive` → delete the archive if not needed.
 
 With staging on for a stack (`stack_status` shows staged files), use `area: "staged"` on `write_file`, `upload_file`,
 `fetch_url`, `extract_archive`, `list_files` and `read_file`. Staged files wait and replace the live ones on the next
-start through Chronos (deploy up/redeploy, restart of the primary service, a scheduled restart). Use it for anything a
+start through Chronos (`deploy redeploy`, restart of the primary service, a scheduled restart; `deploy up` only when the
+stack is stopped: on a running stack it leaves them waiting). Use it for anything a
 running server must not see change: plugin jars, worlds, mod folders.
 
 - **Delete on next start**: write an empty file `<path>.del` in staged. It deletes the live file, or the whole live

@@ -252,6 +252,7 @@
     "backup_pg": "pg_dump",
     "restore": "Restore",
     "backup_offsite": "Send off-site",
+    "backup_finish": "Upload and prune backup",
     "extract": "Extract",
     "fetch": "Download"
   },
@@ -619,13 +620,26 @@
     "sendOffsite": "Send off-site",
     "offsiteAt": "Off-site since {when}",
     "offsiteShort": "off-site",
+    "offsiteOnly": "off-site only",
+    "restartLabel": "Back up on restart",
+    "restartHint": "Every restart or redeploy through Chronos stops the stack, backs up its files, applies staged files, then starts it again. If the backup fails, nothing staged is applied and the old state starts.",
+    "restartHours": "At most every (hours)",
+    "restartHoursHint": "0: on every restart.",
+    "restartDb": "Also dump the database of",
+    "restartDbHint": "The stack with the database this one uses. Needs the right to create backups there.",
+    "restartNoDb": "No other stack",
+    "restartOffsite": "Send restart backups off-site",
+    "restartOffsiteHint": "Uploaded after the stack runs again.",
+    "offsiteDays": "Keep off-site copies (days)",
+    "offsiteDaysHint": "Copies stay this long, also after the local file was removed by a limit. Empty: they are deleted with the local file.",
     "contents": {
       "files": "Files",
       "pg": "Database"
     },
     "trigger": {
       "manual": "manual",
-      "schedule": "scheduled"
+      "schedule": "scheduled",
+      "restart": "at restart"
     },
     "stack": "Stack"
   },
