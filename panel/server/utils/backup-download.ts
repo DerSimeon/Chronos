@@ -69,8 +69,9 @@ export async function encryptStream(input: NodeJS.ReadableStream, size: number, 
  * What both the link and its download require on top of backup:read: database:read for pg backups (every database
  * and the logins' password hashes), a finished backup, and at least one recipient (never plaintext this way).
  */
-export async function assertEncryptable(event: H3Event, stack: { id: string, backupRecipients: string[] }, backup: { kind: string, status: string }) {
+export async function assertEncryptable(event: H3Event, stack: { id: string, backupRecipients: string[] }, backup: { kind: string, status: string, offsiteOnly: boolean }) {
   if (backup.kind === 'pg') await requireScope(event, 'database:read', stack.id)
   if (backup.status !== 'ok') throw createError({ statusCode: 409, statusMessage: 'Backup is not complete', data: { code: 'not_ready' } })
+  assertLocalFile(backup)
   if (!stack.backupRecipients.length) throw createError({ statusCode: 409, statusMessage: 'This stack has no age recipient for encrypted downloads; ask an admin to set one first (stack configuration, Backup recipients)', data: { code: 'no_recipients' } })
 }

@@ -15,6 +15,7 @@ async function bootstrap() {
   await ensureLocalNode()
   await failOrphanedJobs()
   await useNode().checkStorage()
+  await recoverBackups()
 
   if (await db.user.count() > 0) return
   const username = process.env.CHRONOS_ADMIN_USERNAME || 'admin'

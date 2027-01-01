@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { allocation, backupPolicySchema, budgetProblem, filterPath, includeExcludes, limitPrune, limitRefusal, limitTargets, parseMemoryMb, resourceOptionsSchema, resourceOverride, resourceProblem, toPrune } from '../../server/utils/backup-rules'
+import { allocation, backupPolicySchema, budgetProblem, filterPath, includeExcludes, keepsOffsite, limitPrune, limitRefusal, limitTargets, offsiteExpired, parseMemoryMb, resourceOptionsSchema, resourceOverride, resourceProblem, restartBackupDue, toPrune } from '../../server/utils/backup-rules'
 
 const now = new Date('2026-12-10T12:00:00Z')
 const day = 86_400_000
@@ -141,6 +141,43 @@ describe('backup limit', () => {
     const list = [b(1, { pinned: true }), b(2), b(3)]
     expect(limitRefusal(list, p, 'files')).toBeNull()
     expect(limitPrune(list, p, 'files').map(x => x.id)).toEqual(['b2'])
+  })
+})
+
+describe('restart backup due', () => {
+  const now = new Date(Date.UTC(2026, 0, 10, 5))
+  const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000)
+  it.each([
+    ['never made one', null, 24, true],
+    ['0 h: every restart', ago(0), 0, true],
+    ['younger', ago(12 * 60), 24, false],
+    ['older', ago(25 * 60), 24, true],
+    ['daily restart a little early', ago(24 * 60 - 2), 24, true],
+    ['clearly too early', ago(24 * 60 - 30), 24, false]
+  ])('%s', (_n, last, hours, due) => expect(restartBackupDue(last, hours, now)).toBe(due))
+})
+
+describe('off-site retention', () => {
+  const now = new Date(Date.UTC(2026, 1, 1))
+  const ago = (d: number) => new Date(now.getTime() - d * 86_400_000)
+  const b = (o: object = {}) => ({ id: 'b', kind: 'files', status: 'ok', pinned: false, createdAt: ago(10), offsiteSnapshot: 'abc' as string | null, offsiteAt: ago(10) as Date | null, offsiteOnly: false, ...o })
+  const p = (o: object) => backupPolicySchema.parse(o)
+  it.each([
+    ['copy inside the period', b(), { offsiteDays: 30 }, true, false],
+    ['copy past the period', b(), { offsiteDays: 5 }, false, true],
+    ['the period starts at the upload', b({ createdAt: ago(40) }), { offsiteDays: 30 }, true, false],
+    ['no recorded copy', b({ offsiteSnapshot: null, offsiteAt: null }), { offsiteDays: 5 }, false, false],
+    ['no setting', b(), {}, false, false],
+    ['pinned, past the period', b({ pinned: true }), { offsiteDays: 5 }, false, false]
+  ])('%s', (_n, backup, policy, keeps, expired) => {
+    expect(keepsOffsite(backup, p(policy), now)).toBe(keeps)
+    expect(offsiteExpired([backup], p(policy), now)).toEqual(expired ? [backup] : [])
+  })
+  it('off-site-only backups take no local slot and are not pruned again', () => {
+    const list = [b({ id: 'old', offsiteOnly: true }), b({ id: 'new' })]
+    expect(limitPrune(list, p({ limits: { files: 1 } }), 'files')).toEqual([])
+    expect(limitRefusal(list, p({ limits: { files: 2 }, rule: 'stop' }), 'files')).toBeNull()
+    expect(toPrune(list, { keepLast: 1, keepDays: 5 }, now).map(x => x.id)).toEqual(['new'])
   })
 })
 

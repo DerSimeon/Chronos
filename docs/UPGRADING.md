@@ -150,6 +150,16 @@ No manual steps (one migration runs on start), and no stack needs a restart or r
 
 The new MCP tools are `describe_database` and `query_database`. Every query is in the audit log as `pg.query` with its SQL text. The Postgres image must have `nc` (the alpine images of the built-in templates do).
 
+## Backups on restart and off-site retention (after 1.34)
+
+No manual steps (one migration runs on start), and nothing changes until you switch it on. Don't upgrade the panel while a stack is restarting. New under Backups → Backup settings, per stack:
+
+- **Back up on restart**: every restart of the primary service or the whole stack and every redeploy through Chronos stops the stack, backs up its files, applies staged files, then starts it. The stack is down for that long. Optionally at most every N hours, also dumping the databases of another stack (picking it needs `backup:create` there), and sending both off-site once the stack runs again. If the backup fails (or takes over 10 minutes), staged files are not applied, the old state starts and the job is marked failed. The stack's own database can't be dumped this way: it is stopped too.
+- With it on, `POST /stacks/:id/services/:service/restart` for the primary service answers `202` with the job run (`ok: true` plus its fields) instead of waiting. Scripts that need the result poll `GET /runs/:id`.
+- After such a restart a second job uploads and prunes. Until it ends, another restart of the stack is refused (409 `busy`), and a scheduled one skipped.
+- **Keep off-site copies (days)**: a limit or a schedule's retention then removes only the local file; the backup stays listed as off-site only, can be restored but not downloaded, and no longer counts towards the limits. Copies past the period are removed after the stack's next backup. Set it on the database stack too: each stack's own settings apply to its backups.
+- An old panel does not know off-site-only backups: after a rollback it shows them like normal ones, and its limits may remove them together with their off-site copy.
+
 ## Encrypted backup downloads (1.28)
 
 No manual steps (one migration runs on start). New:

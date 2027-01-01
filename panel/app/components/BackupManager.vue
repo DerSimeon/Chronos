@@ -16,6 +16,8 @@ interface Backup {
   scheduleId: string | null
   offsiteSnapshot: string | null
   offsiteAt: string | null
+  offsiteOnly: boolean
+  restart: boolean
   createdAt: string
 }
 
@@ -28,6 +30,8 @@ interface Policy {
   rule: 'delete_oldest' | 'stop'
   countPinned: boolean
   filter: { mode: 'exclude' | 'include', paths: string[] }
+  restart?: { minHours: number, offsite: boolean, pgStackId?: string | null } | null
+  offsiteDays?: number | null
 }
 const { data, refresh } = await useFetch<{ items: Backup[], kinds: Backup['kind'][], policy?: Policy, offsite: boolean }>(base, { default: () => ({ items: [], kinds: [], offsite: false }) })
 // A running backup flips to ok/failed on its own; poll only while one is in flight.
@@ -84,12 +88,27 @@ async function restore() {
   const database = restoreOne.value
   if (await job(`${base.value}/${restoring.value!.id}/restore`, database ? { database } : undefined)) restoring.value = null
 }
-// Limits and files filter (PUT backup-policy). Paths are one per line in the form.
+const NO_STACK = 'none'
+// Limits, files filter, restart backups and off-site retention (PUT backup-policy). Paths are one per line in the form.
 const settingsOpen = ref(false)
-const settings = reactive({ files: null as number | null, pg: null as number | null, rule: 'delete_oldest' as Policy['rule'], countPinned: false, mode: 'exclude' as Policy['filter']['mode'], paths: '' })
+const settings = reactive({ files: null as number | null, pg: null as number | null, rule: 'delete_oldest' as Policy['rule'], countPinned: false, mode: 'exclude' as Policy['filter']['mode'], paths: '', restart: false, minHours: 0 as number | null, restartOffsite: false, pgStackId: NO_STACK, offsiteDays: null as number | null })
+// Stacks whose template has a database, for the dump made along with a restart backup.
+const pgStacks = ref<{ label: string, value: string }[]>([])
+async function loadPgStacks(current?: string | null) {
+  const [stacks, templates] = await Promise.all([
+    $fetch<Stack[]>('/api/v1/stacks'),
+    $fetch<(Template & { backup?: { pg?: object } })[]>('/api/v1/templates')
+  ]).catch(() => [[], []])
+  const pg = new Set(templates.filter(x => x.backup?.pg).map(x => x.slug))
+  const items = stacks.filter(s => s.id !== props.stackId && s.templateSlug && pg.has(s.templateSlug)).map(s => ({ label: s.name, value: s.id }))
+  // Set by someone with access to that stack: keep it selectable, or saving would fail or drop it.
+  if (current && !items.some(i => i.value === current)) items.push({ label: current, value: current })
+  pgStacks.value = [{ label: t('backup.restartNoDb'), value: NO_STACK }, ...items]
+}
 function openSettings() {
   const p = data.value.policy
-  Object.assign(settings, { files: p?.limits.files ?? null, pg: p?.limits.pg ?? null, rule: p?.rule ?? 'delete_oldest', countPinned: p?.countPinned ?? false, mode: p?.filter.mode ?? 'exclude', paths: (p?.filter.paths ?? []).join('\n') })
+  Object.assign(settings, { files: p?.limits.files ?? null, pg: p?.limits.pg ?? null, rule: p?.rule ?? 'delete_oldest', countPinned: p?.countPinned ?? false, mode: p?.filter.mode ?? 'exclude', paths: (p?.filter.paths ?? []).join('\n'), restart: !!p?.restart, minHours: p?.restart?.minHours ?? 0, restartOffsite: p?.restart?.offsite ?? false, pgStackId: p?.restart?.pgStackId ?? NO_STACK, offsiteDays: p?.offsiteDays ?? null })
+  void loadPgStacks(p?.restart?.pgStackId)
   settingsOpen.value = true
 }
 async function saveSettings() {
@@ -100,7 +119,9 @@ async function saveSettings() {
         limits: { files: settings.files, pg: settings.pg },
         rule: settings.rule,
         countPinned: settings.countPinned,
-        filter: { mode: settings.mode, paths: settings.paths.split('\n').map(s => s.trim()).filter(Boolean) }
+        filter: { mode: settings.mode, paths: settings.paths.split('\n').map(s => s.trim()).filter(Boolean) },
+        restart: settings.restart ? { minHours: settings.minHours ?? 0, offsite: settings.restartOffsite, pgStackId: settings.pgStackId === NO_STACK ? null : settings.pgStackId } : null,
+        offsiteDays: settings.offsiteDays
       }
     })
     settingsOpen.value = false
@@ -193,7 +214,7 @@ const columns = computed<TableColumn<Backup>[]>(() => [
           class="font-mono text-highlighted"
           :title="formatDate(b.createdAt)"
         >{{ timeAgo(b.createdAt) }}</span>
-        <span class="ms-2 text-xs text-muted">{{ t(`backup.trigger.${b.scheduleId ? 'schedule' : 'manual'}`) }}</span>
+        <span class="ms-2 text-xs text-muted">{{ t(`backup.trigger.${b.restart ? 'restart' : b.scheduleId ? 'schedule' : 'manual'}`) }}</span>
       </template>
       <template #contents-cell="{ row: { original: b } }">
         <span class="flex items-center gap-1.5">
@@ -222,7 +243,7 @@ const columns = computed<TableColumn<Backup>[]>(() => [
         ><UIcon
           name="i-lucide-cloud"
           class="size-3.5"
-        />{{ t('backup.offsiteShort') }}</span>
+        />{{ b.offsiteOnly ? t('backup.offsiteOnly') : t('backup.offsiteShort') }}</span>
       </template>
       <template #actions-cell="{ row: { original: b } }">
         <div
@@ -230,7 +251,7 @@ const columns = computed<TableColumn<Backup>[]>(() => [
           class="flex justify-end gap-1.5"
         >
           <UButton
-            v-if="b.kind !== 'pg' || can('database:read')"
+            v-if="!b.offsiteOnly && (b.kind !== 'pg' || can('database:read'))"
             :href="`${base}/${b.id}`"
             external
             download
@@ -373,6 +394,54 @@ const columns = computed<TableColumn<Backup>[]>(() => [
               autoresize
               class="w-full font-mono"
               :aria-label="t('backup.filterPaths')"
+            />
+          </UFormField>
+          <USwitch
+            v-model="settings.restart"
+            :label="t('backup.restartLabel')"
+            :description="t('backup.restartHint')"
+          />
+          <template v-if="settings.restart">
+            <div class="grid gap-4 sm:grid-cols-2">
+              <UFormField
+                :label="t('backup.restartHours')"
+                :help="t('backup.restartHoursHint')"
+              >
+                <UInputNumber
+                  v-model="settings.minHours"
+                  :min="0"
+                  :max="8760"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                :label="t('backup.restartDb')"
+                :help="t('backup.restartDbHint')"
+              >
+                <USelect
+                  v-model="settings.pgStackId"
+                  :items="pgStacks"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+            <USwitch
+              v-if="data.offsite || settings.restartOffsite"
+              v-model="settings.restartOffsite"
+              :label="t('backup.restartOffsite')"
+              :description="t('backup.restartOffsiteHint')"
+            />
+          </template>
+          <UFormField
+            v-if="data.offsite || settings.offsiteDays"
+            :label="t('backup.offsiteDays')"
+            :help="t('backup.offsiteDaysHint')"
+          >
+            <UInputNumber
+              v-model="settings.offsiteDays"
+              :min="1"
+              :max="3650"
+              class="w-full"
             />
           </UFormField>
         </div>
